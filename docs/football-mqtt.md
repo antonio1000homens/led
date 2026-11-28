@@ -298,3 +298,28 @@ retained as a fallback.
     }
 
 No score, live clock, goal event or changing countdown is embedded in PRE.
+
+## Match-event overlays (#358)
+
+Optional local settings FOOTBALL_EVENT_OVERLAYS_ENABLED (default true),
+FOOTBALL_GOAL_OVERLAY_SECONDS (4), FOOTBALL_STATUS_OVERLAY_SECONDS (3),
+and FOOTBALL_EVENT_OVERLAYS_DISABLED (tuple of event keys) control the overlay.
+Durations are clamped to 1–8 seconds. The 256x32 renderer uses a cached indexed
+bitmap, a 1 Hz colour/white pulse without blanking, and shared glyphs for the
+fixture renderer. A bounded eight-entry FIFO drops the oldest pending event on
+overflow, expires events 45 seconds from original source time, pauses behind
+reminders and allows two seconds between overlays. Timers keep counting and
+their carousel is hidden during an active overlay. The existing scoreboard
+and final card remain intact. Local semantic dedup state is not persistent
+across reboot. No status is inferred from the match clock.
+
+Verified PRE→IN or explicit Goal API match.started can trigger GAME STARTED.
+A first mid-match snapshot does not; a recent explicit goal with valid previous
+score can. FULL TIME requires an accepted transition from IN. Optional producer
+phase values half_time, second_half, extra_time, penalties, postponed, suspended,
+resumed and cancelled are supported on accepted IN snapshots when observed in
+an existing session; producers must establish the actual semantics first
+(nrwindsor #10). Explicit changed score shows SCORE CORRECTED, not GOAL
+CANCELLED without cancellation evidence. Existing score reconciliation bugs
+remain tracked in #357; do not deploy this overlay ahead of that fix and
+physical acceptance. No admin backend schema change in this draft.

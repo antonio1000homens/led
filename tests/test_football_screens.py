@@ -1569,3 +1569,60 @@ process.stdout.write(JSON.stringify(results));
 
 if __name__ == "__main__":
     unittest.main()
+
+class FootballEventOverlayTests(unittest.TestCase):
+    def setUp(self):
+        from football_events import FootballEventQueue
+        self.queue = FootballEventQueue()
+        self.now = epoch("2026-10-26T20:00:00Z")
+        self.topic = "led/football/sporting_cp"
+        self.state = FootballScreenState()
+    def send(self, offset, home, away=0, provider="teamtracker", **extra):
+        stamp = datetime.fromtimestamp(self.now + offset, timezone.utc).isoformat()
+        source = "nrwindsor" if provider == "goalapi" else "homeassistant"
+        item = snapshot(published=stamp, source=source, provider=provider,
+                        status="IN", home_score=home, away_score=away, **extra)
+        before = self.state._teams.get("sporting_cp")
+        if self.state.accept(self.topic, item):
+            self.queue.observe(self.topic, item, before,
+                               self.state._teams.get("sporting_cp"), self.now + offset)
+    def test_tracker_first_goal_confirmation_does_not_replay(self):
+        self.send(0, 0)
+        self.send(1, 1)
+        self.send(2, 1, provider="goalapi", event_id="a", event_type="goal.scored",
+                  previous_home_score=0, previous_away_score=0)
+        self.assertEqual(len(self.queue.pending), 1)
+        event, phase = self.queue.current(2, self.now+2)
+        self.assertEqual((event["title"], phase), ("GOAL!", 0))
+        self.assertIsNone(self.queue.current(6, self.now+6)[0])
+    def test_goalapi_first_and_lagging_tracker(self):
+        self.send(0, 0)
+        self.send(1, 1, provider="goalapi", event_id="a", event_type="goal.scored",
+                  previous_home_score=0, previous_away_score=0)
+        self.send(2, 0)
+        self.send(3, 1)
+        self.assertEqual(len(self.queue.pending), 1)
+    def test_correction_cancels_pending_goal(self):
+        self.send(0, 0)
+        self.send(1, 1, provider="goalapi", event_id="a", event_type="goal.scored",
+                  previous_home_score=0, previous_away_score=0)
+        self.send(2, 0, provider="goalapi", event_id="b", event_type="score.changed")
+        self.assertEqual([e["title"] for e in self.queue.pending], ["SCORE CORRECTED"])
+    def test_flash_pause_and_stale_expiry(self):
+        self.send(0, 0)
+        self.send(1, 1)
+        self.assertIsNotNone(self.queue.current(1, self.now+1)[0])
+        self.assertIsNone(self.queue.current(2, self.now+2, hidden=True)[0])
+        self.assertEqual(self.queue.current(12, self.now+12)[1], 1)
+        self.assertIsNone(self.queue.current(15, self.now+15)[0])
+        self.send(16, 2)
+        self.assertIsNone(self.queue.current(70, self.now+70)[0])
+    def test_render_geometry(self):
+        from football_events import draw_overlay, LABELS
+        for title in LABELS.values():
+            points = []
+            draw_overlay(lambda x,y,index: points.append((x,y,index)),
+                         {"title": title, "score": (12, 10), "scorer": "A"*40})
+            self.assertTrue(points)
+            self.assertTrue(all(0 <= x < 256 and 0 <= y < 32 and 1 <= i <= 3
+                                for x,y,i in points))

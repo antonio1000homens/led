@@ -61,3 +61,9 @@ WIFI_SSID = _web_workflow_value("WIFI_SSID")
 WIFI_PASSWORD = _web_workflow_value("WIFI_PASSWORD")
 WIFI_STARTUP_DELAY_SECONDS = 10
 WIFI_TX_POWER_DBM = 8
+
+# Football transition overlays (local board overrides).
+FOOTBALL_EVENT_OVERLAYS_ENABLED = True
+FOOTBALL_GOAL_OVERLAY_SECONDS = 4
+FOOTBALL_STATUS_OVERLAY_SECONDS = 3
+FOOTBALL_EVENT_OVERLAYS_DISABLED = ()  # e.g. ("goal", "half_time")
