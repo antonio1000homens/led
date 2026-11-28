@@ -10,11 +10,15 @@ documented in the [Home Assistant football LED contract](https://github.com/anto
 The board accepts schema version 1 snapshots from either Home Assistant
 Team Tracker (`source: homeassistant`, `provider: teamtracker`) or Node-RED
 Goal API (`source: nrwindsor`, `provider: goalapi`). The topic's final segment
-must match `team_key`. Home Assistant remains limited to the tracked club keys;
-Node-RED may use any lowercase topic-safe key. Each topic has independent
-live state. MQTT does not replay snapshots on boot or reconnect; an incoming
-update requests a presentation, and malformed or out-of-order live snapshots
-leave the current state untouched.
+must match the payload `team_key`. Home Assistant remains limited to the tracked
+club keys; Node-RED may use any lowercase topic-safe key. Goal API fixtures
+whose home or away team identifies Sporting CP or Millwall are reconciled into
+that club's live state even though their source topic remains match-specific.
+The other provider's match ID is retained separately in firmware session state;
+matching kickoff and team names provide fixture evidence across providers.
+Unmapped Goal API fixtures keep their match-specific state. MQTT does not replay
+snapshots on boot or reconnect; an incoming update requests a presentation, and
+malformed, stale, or conflicting snapshots leave accepted match state intact.
 
 ## Goal API to Node-RED MQTT
 
@@ -65,6 +69,9 @@ In a Node-RED **Change** node, add these rules:
     "provider": "goalapi",
     "team_key": "goalapi_" & $id,
     "status": $finished ? "POST" : "IN",
+    "event": payload.event,
+    "event_id": payload.id,
+    "source_event_at": payload.createdAt,
     "match_id": $exists($fixtureId) ? $string($fixtureId) : null,
     "team_name": $home,
     "opponent": $away,
@@ -87,10 +94,12 @@ In a Node-RED **Change** node, add these rules:
 The test delivery confirms `payload.event`, `payload.createdAt`, and
 `payload.data.{fixtureId,homeTeam,awayTeam,score:{home,away},league.name,status}`.
 The normalized `match_id` uses `data.fixtureId`, not the outer webhook delivery
-`id`, so all updates for the same fixture share a topic. The board allows Goal API live
-snapshots to remain current for up to four hours between event-driven updates;
-the ten-minute stale limit remains in place for Home Assistant's polling
-snapshots. The official [Goal API webhook docs](https://goal-api.com/documentation)
+`id`, so all updates for the same fixture share a topic. Goal API snapshots
+remain current for ten minutes after the bridge publishes an event. For Goal
+API, `published_at` governs freshness while `source_event_at` orders score
+events; a delayed webhook cannot make a recent delivery immediately stale or
+move the match clock backwards. Home Assistant snapshots use
+`source_updated_at` for the ten-minute stale limit. The official [Goal API webhook docs](https://goal-api.com/documentation)
 describe the signed event/data envelope and delivery types.
 
 ## Screen behavior
@@ -195,8 +204,9 @@ with `FULL TIME`, positioned 2 pixels lower and farther right. Longer fixtures
 are horizontally condensed to fit the left column without overlapping the clock
 or score. Scores retain home/away ordering.
 BYE, NOT_FOUND, UNKNOWN, and UNAVAILABLE each have a distinct safe label. A
-live snapshot whose `source_updated_at` is missing or more than ten minutes
-old is shown as UNAVAILABLE and its score and clock are hidden.
+live snapshot whose freshness timestamp is missing or more than ten minutes
+old is shown as UNAVAILABLE and its score and clock are hidden. Goal API uses
+`published_at`; Team Tracker uses `source_updated_at`.
 
 Score changes are considered for a short goal highlight only when both
 snapshots are IN for the same non-empty `match_id`, both prior and current

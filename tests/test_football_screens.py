@@ -822,6 +822,239 @@ process.stdout.write(JSON.stringify(results));
         self.assertTrue(self.state.accept("led/football/sporting_cp", rollover))
         self.assertNotIn("goal_flash_active", score_screen(self.state, self.now + 15))
 
+    def test_tracker_catch_up_cannot_roll_back_event_feed_score(self):
+        def update(minute, home, away, source="homeassistant", provider="teamtracker"):
+            value = snapshot(
+                status="IN", published="2026-10-26T20:{:02d}:00Z".format(minute),
+                source_updated_at="2026-10-26T20:{:02d}:00Z".format(minute),
+                home_score=home, away_score=away, clock="{}'".format(minute),
+                source=source, provider=provider,
+            )
+            self.assertTrue(self.state.accept("led/football/sporting_cp", value))
+
+        update(0, 0, 0)
+        update(1, 1, 0, "nrwindsor", "goalapi")
+        update(2, 2, 0, "nrwindsor", "goalapi")
+        update(3, 1, 0)
+        shown = score_screen(self.state, self.now + 180)
+        self.assertEqual((shown["home_score"], shown["away_score"]), (2, 0))
+        self.assertEqual(shown["clock"], "3'")
+
+    def test_mixed_score_regression_is_rejected_until_explicit_correction(self):
+        start = snapshot(status="IN", home_score=2, away_score=1)
+        self.assertTrue(self.state.accept("led/football/sporting_cp", start))
+        rollback = snapshot(status="IN", published="2026-10-26T20:00:10Z",
+                            home_score=1, away_score=2)
+        self.assertTrue(self.state.accept("led/football/sporting_cp", rollback))
+        shown = score_screen(self.state, self.now + 10)
+        self.assertEqual((shown["home_score"], shown["away_score"]), (2, 1))
+        correction = snapshot(status="IN", published="2026-10-26T20:00:20Z",
+                              source_updated_at="2026-10-26T20:00:20Z",
+                              source_event_at="2026-10-26T20:00:20Z",
+                              home_score=1, away_score=2, event="score.changed",
+                              event_id="correction-1")
+        self.assertTrue(self.state.accept("led/football/sporting_cp", correction))
+        shown = score_screen(self.state, self.now + 20)
+        self.assertEqual((shown["home_score"], shown["away_score"]), (1, 2))
+        rescore = snapshot(status="IN", published="2026-10-26T20:00:30Z",
+                           source_updated_at="2026-10-26T20:00:30Z",
+                           home_score=2, away_score=2)
+        self.assertTrue(self.state.accept("led/football/sporting_cp", rescore))
+        self.assertTrue(score_screen(self.state, self.now + 30)["goal_flash_active"])
+
+    def test_tracker_replay_of_revoked_score_waits_for_new_goal_event(self):
+        initial = snapshot(status="IN", home_score=1, away_score=0)
+        self.assertTrue(self.state.accept("led/football/sporting_cp", initial))
+        correction = snapshot(
+            status="IN", published="2026-10-26T20:00:10Z",
+            source_updated_at="2026-10-26T20:00:10Z",
+            source_event_at="2026-10-26T20:00:10Z", home_score=0, away_score=0,
+            source="nrwindsor", provider="goalapi", event="score.changed",
+            event_id="correction-1", team_key="sporting_cp",
+        )
+        self.assertTrue(self.state.accept("led/football/sporting_cp", correction))
+        stale_tracker = snapshot(
+            status="IN", published="2026-10-26T20:00:20Z",
+            source_updated_at="2026-10-26T20:00:20Z", home_score=1, away_score=0,
+        )
+        self.assertTrue(self.state.accept("led/football/sporting_cp", stale_tracker))
+        self.assertEqual((score_screen(self.state, self.now + 20)["home_score"],
+                          score_screen(self.state, self.now + 20)["away_score"]), (0, 0))
+        new_goal = snapshot(
+            status="IN", published="2026-10-26T20:00:30Z",
+            source_updated_at="2026-10-26T20:00:30Z",
+            source_event_at="2026-10-26T20:00:30Z", home_score=1, away_score=0,
+            source="nrwindsor", provider="goalapi", event="goal.scored",
+            event_id="goal-2", team_key="sporting_cp",
+        )
+        self.assertTrue(self.state.accept("led/football/sporting_cp", new_goal))
+        shown = score_screen(self.state, self.now + 30)
+        self.assertEqual((shown["home_score"], shown["away_score"]), (1, 0))
+        self.assertTrue(shown["goal_flash_active"])
+
+    def test_goalapi_fixture_topic_reconciles_to_club_without_replaying_flash(self):
+        sporting = snapshot(status="IN", home_score=0, away_score=0,
+                            kickoff="2026-10-26T19:59:00Z")
+        self.assertTrue(self.state.accept("led/football/sporting_cp", sporting))
+        api_goal = snapshot(
+            team_key="goalapi_fixture42", status="IN",
+            published="2026-10-26T20:00:05Z", source_updated_at="2026-10-26T20:00:05Z",
+            source_event_at="2026-10-26T20:00:05Z", match_id="fixture42",
+            home_team="Sporting CP", away_team="Benfica", team_name="Sporting CP",
+            opponent="Benfica", kickoff="2026-10-26T19:59:00Z",
+            home_score=1, away_score=0, source="nrwindsor", provider="goalapi",
+            event="goal.scored", event_id="goal-42",
+        )
+        self.assertTrue(self.state.accept("led/football/goalapi_fixture42", api_goal))
+        shown = score_screen(self.state, self.now + 5)
+        self.assertEqual(shown["team_key"], "sporting_cp")
+        self.assertEqual((shown["home_score"], shown["away_score"]), (1, 0))
+        self.assertTrue(shown["goal_flash_active"])
+        deadline = self.state._teams["sporting_cp"]["_goal_until"]
+        tracker_confirmation = snapshot(
+            status="IN", published="2026-10-26T20:00:07Z",
+            source_updated_at="2026-10-26T20:00:07Z", kickoff="2026-10-26T19:59:00Z",
+            home_score=1, away_score=0,
+        )
+        self.assertTrue(self.state.accept("led/football/sporting_cp", tracker_confirmation))
+        self.assertEqual(self.state._teams["sporting_cp"]["_goal_until"], deadline)
+        self.assertEqual(score_screen(self.state, self.now + 7)["semantic_animation_id"],
+                         self.state._teams["sporting_cp"]["_goal_id"])
+
+    def test_legitimate_later_goal_after_two_one_still_flashes(self):
+        start = snapshot(status="IN", home_score=2, away_score=1)
+        self.assertTrue(self.state.accept("led/football/sporting_cp", start))
+        goal = snapshot(status="IN", published="2026-10-26T20:00:10Z",
+                        source_updated_at="2026-10-26T20:00:10Z",
+                        home_score=3, away_score=1)
+        self.assertTrue(self.state.accept("led/football/sporting_cp", goal))
+        shown = score_screen(self.state, self.now + 10)
+        self.assertEqual((shown["home_score"], shown["away_score"]), (3, 1))
+        self.assertTrue(shown["goal_flash_active"])
+
+    def test_delayed_provider_confirmation_does_not_replay_goal_flash(self):
+        tracker = snapshot(status="IN", home_score=0, away_score=0)
+        self.assertTrue(self.state.accept("led/football/sporting_cp", tracker))
+        tracker_goal = snapshot(status="IN", published="2026-10-26T20:00:05Z",
+                                source_updated_at="2026-10-26T20:00:05Z",
+                                home_score=1, away_score=0)
+        self.assertTrue(self.state.accept("led/football/sporting_cp", tracker_goal))
+        goalapi_confirmation = snapshot(
+            status="IN", published="2026-10-26T20:00:09Z",
+            source_updated_at="2026-10-26T20:00:09Z", home_score=1, away_score=0,
+            source="nrwindsor", provider="goalapi", id="goal-event-1",
+        )
+        self.assertTrue(self.state.accept("led/football/sporting_cp", goalapi_confirmation))
+        deadline = self.state._teams["sporting_cp"]["_goal_until"]
+        self.assertEqual(deadline, self.now * 1000 + 13_000)
+        screen = score_screen(self.state, self.now + 9)
+        self.assertTrue(screen["goal_flash_active"])
+        self.assertEqual(self.state._teams["sporting_cp"]["_goal_until"], deadline)
+        self.assertNotIn("goal_flash_active", score_screen(self.state, self.now + 14))
+
+    def test_delayed_ordered_goal_event_applies_score_and_keeps_newer_tracker_clock(self):
+        tracker = snapshot(status="IN", published="2026-10-26T20:00:00Z",
+                           source_updated_at="2026-10-26T20:00:00Z",
+                           home_score=0, away_score=0, clock="33'")
+        self.assertTrue(self.state.accept("led/football/sporting_cp", tracker))
+        delayed_goal = snapshot(
+            status="IN", published="2026-10-26T20:00:10Z",
+            source_updated_at="2026-10-26T19:58:00Z",
+            source_event_at="2026-10-26T19:58:00Z", home_score=1, away_score=0,
+            clock="31'", source="nrwindsor", provider="goalapi",
+            event="goal.scored", event_id="goal-1",
+        )
+        self.assertTrue(self.state.accept("led/football/sporting_cp", delayed_goal))
+        screen = score_screen(self.state, self.now + 10)
+        self.assertEqual((screen["home_score"], screen["away_score"]), (1, 0))
+        self.assertEqual(screen["clock"], "33'")
+        self.assertTrue(screen["goal_flash_active"])
+
+    def test_goalapi_freshness_uses_bridge_publish_time_and_expires_after_ten_minutes(self):
+        delayed_event = snapshot(
+            status="IN", published="2026-10-26T20:00:00Z",
+            source_updated_at="2026-10-26T19:30:00Z",
+            source_event_at="2026-10-26T19:30:00Z", home_score=1, away_score=0,
+            source="nrwindsor", provider="goalapi", event="goal.scored",
+            event_id="late-goal-1",
+        )
+        self.assertTrue(self.state.accept("led/football/sporting_cp", delayed_event))
+        self.assertIsNotNone(self.state.screen_for_team("sporting_cp", self.now + 599))
+        self.assertIsNone(self.state.screen_for_team("sporting_cp", self.now + 601))
+
+    def test_duplicate_goal_id_with_new_publish_time_is_ignored(self):
+        start = snapshot(status="IN", home_score=0, away_score=0)
+        self.assertTrue(self.state.accept("led/football/sporting_cp", start))
+        event = snapshot(
+            status="IN", published="2026-10-26T20:00:05Z",
+            source_updated_at="2026-10-26T20:00:05Z",
+            source_event_at="2026-10-26T20:00:05Z", home_score=1, away_score=0,
+            source="nrwindsor", provider="goalapi", event="goal.scored",
+            event_id="goal-1",
+        )
+        self.assertTrue(self.state.accept("led/football/sporting_cp", event))
+        deadline = self.state._teams["sporting_cp"]["_goal_until"]
+        duplicate = dict(event, published_at="2026-10-26T20:00:15Z",
+                         source_updated_at="2026-10-26T20:00:15Z")
+        self.assertFalse(self.state.accept("led/football/sporting_cp", duplicate))
+        self.assertEqual(self.state._teams["sporting_cp"]["_goal_until"], deadline)
+
+    def test_delayed_goalapi_clock_does_not_replace_newer_tracker_clock(self):
+        tracker = snapshot(status="IN", published="2026-10-26T20:00:00Z",
+                           source_updated_at="2026-10-26T20:00:00Z",
+                           home_score=0, away_score=0, clock="33'")
+        self.assertTrue(self.state.accept("led/football/sporting_cp", tracker))
+        delayed_goal = snapshot(status="IN", published="2026-10-26T20:00:10Z",
+                                source_updated_at="2026-10-26T19:58:00Z",
+                                home_score=1, away_score=0, clock="31'",
+                                source="nrwindsor", provider="goalapi")
+        self.assertTrue(self.state.accept("led/football/sporting_cp", delayed_goal))
+        screen = score_screen(self.state, self.now + 10)
+        self.assertEqual((screen["home_score"], screen["away_score"]), (1, 0))
+        self.assertEqual(screen["clock"], "33'")
+
+    def test_clock_phase_transition_uses_timestamps_not_clock_text_order(self):
+        tracker = snapshot(status="IN", published="2026-10-26T20:00:00Z",
+                           source_updated_at="2026-10-26T20:00:00Z",
+                           home_score=0, away_score=0, clock="45+3'")
+        self.assertTrue(self.state.accept("led/football/sporting_cp", tracker))
+        halftime = snapshot(status="IN", published="2026-10-26T20:00:30Z",
+                            source_updated_at="2026-10-26T20:00:30Z",
+                            home_score=0, away_score=0, clock="HT")
+        self.assertTrue(self.state.accept("led/football/sporting_cp", halftime))
+        self.assertEqual(score_screen(self.state, self.now + 30)["clock"], "HT")
+        second_half = snapshot(status="IN", published="2026-10-26T20:01:00Z",
+                               source_updated_at="2026-10-26T20:01:00Z",
+                               home_score=0, away_score=0, clock="2H")
+        self.assertTrue(self.state.accept("led/football/sporting_cp", second_half))
+        self.assertEqual(score_screen(self.state, self.now + 60)["clock"], "2H")
+
+    def test_newer_kickoff_with_different_opponent_starts_a_new_score_session(self):
+        first = snapshot(status="IN", home_score=2, away_score=1)
+        self.assertTrue(self.state.accept("led/football/sporting_cp", first))
+        next_match = snapshot(
+            status="IN", published="2026-11-07T20:00:00Z",
+            source_updated_at="2026-11-07T20:00:00Z",
+            match_id="event-456", team_name="Sporting Clube de Portugal",
+            opponent="Porto", opponent_long_name="Porto", home_team="Sporting CP",
+            away_team="Porto", kickoff="2026-11-07T19:00:00Z",
+            home_score=0, away_score=0,
+        )
+        self.assertTrue(self.state.accept("led/football/sporting_cp", next_match))
+        self.assertNotIn("goal_flash_active", score_screen(self.state, self.now + 60))
+        old_match = snapshot(
+            status="POST", published="2026-11-07T20:01:00Z",
+            source_updated_at="2026-10-26T20:30:00Z", match_id="event-123",
+            home_score=2, away_score=1,
+        )
+        self.assertFalse(self.state.accept("led/football/sporting_cp", old_match))
+
+    def test_restart_does_not_replay_retained_score_as_a_goal(self):
+        live_score = snapshot(status="IN", home_score=1, away_score=0)
+        rebooted = FootballScreenState()
+        self.assertTrue(rebooted.accept("led/football/sporting_cp", live_score))
+        self.assertNotIn("goal_flash_active", score_screen(rebooted, self.now))
+
     def test_disabled_consumer_and_unexpected_topics_are_ignored(self):
         disabled = FootballScreenState(enabled=False)
         self.assertFalse(disabled.accept("led/football/sporting_cp", snapshot()))

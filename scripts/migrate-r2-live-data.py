@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import subprocess
 import sys
 
 KEYS = ("state/feed-cache.json", "api/screens")
@@ -16,8 +17,25 @@ def make_clients(args):
         from botocore.config import Config
     except ImportError as exc:
         raise SystemExit("Install boto3 and botocore to use this migration helper") from exc
-    s3 = boto3.client("s3", region_name=args.aws_region)
-    response = boto3.client("ssm", region_name=args.aws_region).get_parameter(
+    session = boto3.Session(region_name=args.aws_region)
+    if session.get_credentials() is None:
+        # AWS CLI v2 `aws login` credentials are held in its own cache and
+        # are not discovered by boto3's default provider chain.
+        exported = subprocess.run(
+            ["aws", "configure", "export-credentials", "--format", "process"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        credentials = json.loads(exported.stdout)
+        session = boto3.Session(
+            region_name=args.aws_region,
+            aws_access_key_id=credentials["AccessKeyId"],
+            aws_secret_access_key=credentials["SecretAccessKey"],
+            aws_session_token=credentials.get("SessionToken"),
+        )
+    s3 = session.client("s3")
+    response = session.client("ssm").get_parameter(
         Name=args.credentials_parameter, WithDecryption=True
     )
     credentials = json.loads(response["Parameter"]["Value"])
@@ -30,7 +48,7 @@ def make_clients(args):
         )
     except TypeError:
         config = Config(**config_args)
-    r2 = boto3.client(
+    r2 = session.client(
         "s3",
         endpoint_url=f"https://{args.account_id}.r2.cloudflarestorage.com",
         region_name="auto",
