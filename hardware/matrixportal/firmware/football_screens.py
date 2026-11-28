@@ -352,17 +352,18 @@ def _clock_phase(value):
     if not isinstance(value, str):
         return None
     text = value.strip().lower()
-    if re.search(r"\b(full[ -]?time|ft|ended)\b", text):
+    words = text.replace("-", " ").replace("'", " ").replace(".", " ").split()
+    if "ft" in words or "ended" in words or ("full" in words and "time" in words):
         return "FT"
-    if re.search(r"\b(half[ -]?time|ht|break)\b", text):
+    if "ht" in words or "break" in words or ("half" in words and "time" in words):
         return "HT"
-    if re.search(r"\b(extra[ -]?time|et)\b", text):
+    if "et" in words or ("extra" in words and "time" in words):
         return "ET"
-    if re.search(r"\b(penalties|penalty|pens)\b", text):
+    if "penalties" in words or "penalty" in words or "pens" in words:
         return "PEN"
-    if re.search(r"\b(2h|second half)\b", text):
+    if "2h" in words or ("second" in words and "half" in words):
         return "2H"
-    if re.search(r"\b(1h|first half)\b", text):
+    if "1h" in words or ("first" in words and "half" in words):
         return "1H"
     return "live"
 
@@ -370,7 +371,16 @@ def _clock_phase(value):
 def _name_key(value):
     if not isinstance(value, str):
         return ""
-    words = re.findall(r"[a-z0-9]+", value.lower())
+    words = []
+    word = ""
+    for char in value.lower():
+        if "a" <= char <= "z" or "0" <= char <= "9":
+            word += char
+        elif word:
+            words.append(word)
+            word = ""
+    if word:
+        words.append(word)
     while words and words[-1] in ("fc", "cf", "afc", "football", "club"):
         words.pop()
     return " ".join(words)
@@ -393,8 +403,9 @@ def _names_match(left, right):
     # Accept common short/full provider aliases while avoiding one-letter and
     # very short collisions (for example, "United" alone is not an identity).
     shorter, longer = sorted((left, right), key=len)
-    return len(shorter) >= 5 and (longer.startswith(shorter + " ") or
-                                  shorter in longer.split())
+    if " " not in shorter:
+        return len(shorter) >= 8 and longer.startswith(shorter + " ")
+    return shorter in longer.split()
 
 
 def _goalapi_team_key(payload, topic_team_key):

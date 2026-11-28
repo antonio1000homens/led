@@ -14,7 +14,7 @@ from football_screens import (
     football_screen_lines, kickoff_countdown, kickoff_local_label,
     football_due_in, football_slide_offset, football_roll_frame,
     football_countdown_x, FOOTBALL_TEAM_COLORS,
-    football_team_name_span,
+    football_team_name_span, _clock_phase, _names_match,
 )
 from screen_client import ScreenRotation
 
@@ -79,6 +79,16 @@ class FootballScreenTests(unittest.TestCase):
     def setUp(self):
         self.state = FootballScreenState()
         self.now = epoch("2026-10-26T20:00:00Z")
+
+    def test_fixture_name_matching_and_clock_phase_use_circuitpython_safe_operations(self):
+        source = (Path(__file__).resolve().parents[1]
+                  / "hardware/matrixportal/firmware/football_screens.py").read_text()
+        self.assertNotIn("re.findall", source)
+        self.assertTrue(_names_match("Millwall", "Millwall FC"))
+        self.assertTrue(_names_match("Sporting CP", "Sporting Clube de Portugal"))
+        self.assertFalse(_names_match("United", "Newcastle United"))
+        self.assertEqual(_clock_phase("Half-Time"), "HT")
+        self.assertEqual(_clock_phase("FULL TIME"), "FT")
 
     def test_retained_topics_recover_each_team_independently(self):
         sporting = snapshot()
