@@ -290,3 +290,28 @@ def accent_positions(theme, seconds):
     if theme == "rocket":
         return ((25 + tick % 7, 7), (87, 16 + tick % 3))
     return ((27 + tick % 5, 6), (124 - tick % 5, 17))
+
+
+# Oven icon and heat waves use compact indexed sprites, not full-frame buffers.
+OVEN_ROWS = (
+    "WWWWWWWWWWWWWWWW",
+    "W..R..Y..R.....W",
+    "WWWWWWWWWWWWWWWW",
+    "W..............W",
+    "W.YYYYYYYYYYYY.W",
+    "W.Y..........Y.W",
+    "W.Y.RRRRRRRR.Y.W",
+    "W.Y.RYYYYYYR.Y.W",
+    "W.Y.RRRRRRRR.Y.W",
+    "W.YYYYYYYYYYYY.W",
+    "W..............W",
+    "WWWWWWWWWWWWWWWW",
+)
+OVEN_HEAT_ROWS = (".Y.", "Y..", ".Y.", "..Y", ".Y.")
+OVEN_SYMBOLS = {".": 0, "W": 1, "Y": 2, "R": 3}
+OVEN_COLORS = (0, 0xFFFFFF, 0xFFFF00, 0xFF0000)
+OVEN_COLORS_2BIT = (0, 0xFFFFFF, 0xFFAA00, 0xFF5555)
+
+def oven_heat_positions(phase):
+    step = int(max(0, phase) * 3) % 4
+    return ((56, 4 + step), (66, 7 - step), (76, 4 + step))

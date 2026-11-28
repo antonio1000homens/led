@@ -30,6 +30,7 @@ from brightness import BrightnessState, pixel_is_blocked
 from bus_departures import normalise_bus_screen
 from flash_events import assistant_message_page
 from mqtt_screens import _epoch
+from timer_visuals import OVEN_ROWS, OVEN_SYMBOLS, OVEN_COLORS, OVEN_COLORS_2BIT, OVEN_HEAT_ROWS, oven_heat_positions
 from timer_state import (caterpillar_position, timer_apples_eaten,
                          timer_apple_center, TIMER_APPLE_COUNT, format_countdown)
 from timer_visuals import (
@@ -3655,8 +3656,60 @@ class MatrixDisplay:
                                 bitmap[position * 4 * scale + dx * scale + sx,
                                        dy * scale + sy] = 1
 
+    def _show_oven_timer(self, screen, phase):
+        import displayio
+        text = format_countdown(screen.get("remaining_seconds", 0))
+        clock_x, clock_y, scale, width = clock_layout(text)
+        key = ("oven", scale, width)
+        changed = False
+        if getattr(self, "_timer_scene_key", None) != key:
+            group = displayio.Group()
+            colors = OVEN_COLORS_2BIT if MATRIX_BIT_DEPTH == 2 else OVEN_COLORS
+            group.append(self._timer_sprite(OVEN_ROWS, colors, OVEN_SYMBOLS,
+                                           x=5, y=4, scale=2))
+            self._label(group, "Oven", colors[2], 86, 11)
+            heat = self._timer_sprite(OVEN_HEAT_ROWS, colors, OVEN_SYMBOLS, scale=2)
+            waves = [heat]
+            group.append(heat)
+            for _ in range(2):
+                tile = displayio.TileGrid(heat.bitmap, pixel_shader=heat.pixel_shader)
+                group.append(tile)
+                waves.append(tile)
+            palette = displayio.Palette(2)
+            palette[0], palette[1] = 0, 0xFFFFFF
+            palette.make_transparent(0)
+            self._timer_clock_bitmap = displayio.Bitmap(width, 7 * scale, 2)
+            self._timer_clock_scale = scale
+            group.append(displayio.TileGrid(self._timer_clock_bitmap,
+                pixel_shader=palette, x=clock_x, y=clock_y))
+            self._timer_group = group
+            self._timer_scene_key = key
+            self._timer_clock_text = None
+            self._oven_waves = waves
+            # Drop references to previous timer sprites when switching scenes.
+            self._timer_actor_frames = []
+            self._timer_markers = []
+            self._timer_accents = []
+            self._timer_pending_label = None
+            changed = True
+        if text != self._timer_clock_text:
+            self._timer_clock_bitmap_fill(text)
+            self._timer_clock_text = text
+            changed = True
+        for tile, pos in zip(self._oven_waves, oven_heat_positions(phase)):
+            if (tile.x, tile.y) != pos:
+                tile.x, tile.y = pos
+                changed = True
+        if self.display.root_group is not self._timer_group:
+            self._present(self._timer_group)
+        elif changed:
+            self._refresh("timer_car")
+
     def _show_alexa_timer(self, screen, phase):
         """Only complete timers allocate animated scenery; no per-frame bitmaps."""
+        if screen.get("theme") == "cooking":
+            self._show_oven_timer(screen, phase)
+            return
         import displayio
         state = screen.get("state")
         complete = state == "complete"
@@ -3674,7 +3727,7 @@ class MatrixDisplay:
         elapsed = max(0.0, float(screen.get("completion_elapsed_seconds", 0) or 0))
         # Hour count changes can alter the text width without changing scale.
         # Rebuild the bitmap and reposition the whole scene on those boundaries.
-        key = (screen.get("timer_id"), state, theme, pending, scale, clock_width,
+        key = (screen.get("id"), screen.get("timer_id"), state, theme, pending, scale, clock_width,
                bool(screen.get("upstream_stale")))
         changed = False
         if getattr(self, "_timer_scene_key", None) != key:
@@ -3794,6 +3847,7 @@ class MatrixDisplay:
                     actor_frames.append(tile)
             self._timer_scene_key = key
             self._timer_group = group
+            self._oven_waves = None
             self._timer_actor_frames = actor_frames
             self._timer_markers = marker_tiles
             self._timer_accents = accent_tiles
@@ -5545,6 +5599,27 @@ class FixtureDisplay:
     def _draw_screen(self, screen, phase, clock_date="", clock_time="--:--", now_epoch=None):
         kind = screen.get("kind")
         if kind == "alexa_timer":
+            if screen.get("theme") == "cooking":
+                text = format_countdown(screen.get("remaining_seconds", 0))
+                clock_x, clock_y, scale, _ = clock_layout(text)
+                colors = OVEN_COLORS_2BIT if MATRIX_BIT_DEPTH == 2 else OVEN_COLORS
+                self._text("Oven", 86, 11, _rgb_tuple(colors[2]))
+                for rows, x0, y0 in [(OVEN_ROWS, 5, 4)] + [(OVEN_HEAT_ROWS, x, y) for x, y in oven_heat_positions(phase)]:
+                    for y, row in enumerate(rows):
+                        for x, char in enumerate(row):
+                            index = OVEN_SYMBOLS[char]
+                            if index:
+                                for dy in range(2):
+                                    for dx in range(2):
+                                        self._pixel(x0 + x * 2 + dx, y0 + y * 2 + dy, _rgb_tuple(colors[index]))
+                for i, char in enumerate(text):
+                    for y, row in enumerate(CLOCK_FONT[char]):
+                        for x, pixel in enumerate(row):
+                            if pixel == "1":
+                                for dy in range(scale):
+                                    for dx in range(scale):
+                                        self._pixel(clock_x + (i * 4 + x) * scale + dx, clock_y + y * scale + dy, (255, 255, 255))
+                return
             text = format_countdown(screen.get("remaining_seconds", 0))
             clock_x, clock_y, scale, _ = clock_layout(text)
             progress = screen.get("progress") or 0

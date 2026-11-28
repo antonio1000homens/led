@@ -59,7 +59,7 @@ from football_screens import (
     FootballPresentationQueue, FootballScreenState, football_post_expired,
     football_presentation_expired,
 )
-from timer_state import TimerState, select_timer
+from timer_state import TimerState, OvenTimerState, TimerRotation
 from presentation_priority import select_presentation
 from matrix_config import (
     MATRIX_DIAGNOSTIC_COLOR_COUNTER,
@@ -301,6 +301,7 @@ flash = FlashState(
     # Flash events stay gated until the screen payload enables Flash in the
     # admin control plane. Cycle screens use the independent MQTT source.
     enabled=False,
+    queue_concurrent=True,
 )
 flash_resume = None
 flash_started_ticks = None
@@ -352,6 +353,8 @@ timer_states = {
     "living-room-alexa": TimerState("living-room-alexa"),
     "hall-alexa": TimerState("hall-alexa"),
 }
+oven_timer = OvenTimerState()
+timer_rotation = TimerRotation()
 timer_rotation_resume = None
 timer_visible_id = None
 timer_pause_started = None
@@ -379,8 +382,10 @@ def _reminder_epoch(now):
 
 
 def _selected_timer(epoch_now, monotonic_now):
-    """Select the most urgent timer across the supported Alexa devices."""
-    return select_timer(timer_states, epoch_now, monotonic_now)
+    """Cycle active timer IDs; only a synchronized clock activates the oven."""
+    return timer_rotation.select(timer_states, oven_timer, epoch_now, monotonic_now,
+                                 oven_epoch=clock.epoch(monotonic_now),
+                                 hidden=flash.active(monotonic_now))
 
 
 def _flash_started(now):
@@ -404,7 +409,7 @@ def _flash_started(now):
 
 
 def _service_reminder_clock(now):
-    if not flash.enabled or flash.pending is None:
+    if not flash.enabled or (flash.pending is None and not flash.queued):
         return False
     if flash.tick(now, _reminder_epoch(now)):
         _flash_started(now)
@@ -502,10 +507,12 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
         if not timer_prefix:
             print("TIMER ignored: subscription must end in /+")
             return
-        if topic.startswith(timer_prefix):
-            epoch_now = _reminder_epoch(now)
-            device = topic[len(timer_prefix):]
-            timer_store = timer_states.get(device)
+        oven_topic = getattr(settings, "MQTT_OVEN_TIMER_TOPIC", "led/timers/oven")
+        if topic == oven_topic or topic.startswith(timer_prefix):
+            is_oven = topic == oven_topic
+            epoch_now = clock.epoch(now) if is_oven else _reminder_epoch(now)
+            device = "oven" if is_oven else topic[len(timer_prefix):]
+            timer_store = oven_timer if is_oven else timer_states.get(device)
             if timer_store is None or "/" in device:
                 print("TIMER ignored: unsupported device")
                 return
@@ -514,7 +521,7 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                 print("TIMER snapshot rejected reason={}".format(reason))
                 return
             timer_update_pending = True
-            selected = _selected_timer(epoch_now, now)
+            selected = _selected_timer(_reminder_epoch(now), now)
             if selected is not None and timer_rotation_resume is None:
                 timer_rotation_resume = rotation.freeze(ticks_ms())
                 timer_visible_id = "{}:{}".format(
@@ -524,7 +531,8 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                     timer_pause_started = ticks_ms()
                 print("TIMER START id={}".format(timer_visible_id))
             elif selected is None and timer_rotation_resume is not None:
-                rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
+                if flash_resume is None and football_rotation_resume is None:
+                    rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
                 timer_rotation_resume = None
                 timer_visible_id = None
                 print("TIMER CLEAR")
@@ -1544,7 +1552,7 @@ while True:
         if flash.event is not None:
             flash.clear()
             if flash_resume is not None:
-                if football_rotation_resume is None:
+                if football_rotation_resume is None and timer_rotation_resume is None:
                     rotation.resume(ticks_ms(), flash_resume[0], flash_resume[1])
                 flash_resume = None
             if football_pause_started is not None and active_football_screen is not None:
@@ -1589,7 +1597,8 @@ while True:
             phase = (float(now) if active_timer["state"] == "running"
                      else active_timer.get("completion_elapsed_seconds", 0))
         elif timer_rotation_resume is not None:
-            rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
+            if football_rotation_resume is None:
+                rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
             timer_rotation_resume = None
             timer_visible_id = None
             last_render_key = None
