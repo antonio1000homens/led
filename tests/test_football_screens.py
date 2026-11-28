@@ -1567,9 +1567,6 @@ process.stdout.write(JSON.stringify(results));
         self.assertEqual(score_screen(self.state, self.now)["title"], "Sporting CP")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class FootballEventOverlayTests(unittest.TestCase):
     def setUp(self):
         from football_events import FootballEventQueue
@@ -1626,3 +1623,41 @@ class FootballEventOverlayTests(unittest.TestCase):
             self.assertTrue(points)
             self.assertTrue(all(0 <= x < 256 and 0 <= y < 32 and 1 <= i <= 3
                                 for x,y,i in points))
+
+    def test_explicit_phase_and_finish_once(self):
+        self.send(0, 0)
+        self.send(1, 0, phase="half_time")
+        self.send(2, 0, phase="half_time")
+        self.send(3, 0, phase="second_half")
+        self.assertEqual([e["title"] for e in self.queue.pending],
+                         ["HALF TIME", "SECOND HALF"])
+        stamp = datetime.fromtimestamp(self.now+4, timezone.utc).isoformat()
+        end = snapshot(published=stamp, status="POST", home_score=0, away_score=0,
+                       post_expires_at="2026-10-27T00:00:00Z")
+        before = self.state._teams["sporting_cp"]
+        self.assertTrue(self.state.accept(self.topic, end))
+        self.queue.observe(self.topic, end, before, None, self.now+4)
+        self.queue.observe(self.topic, end, None, None, self.now+5)
+        self.assertEqual([e["title"] for e in self.queue.pending],
+                         ["HALF TIME", "SECOND HALF", "FULL TIME"])
+    def test_calendar_kickoff_requires_recent_source(self):
+        stamp = datetime.fromtimestamp(self.now, timezone.utc).isoformat()
+        before = snapshot(kickoff=stamp)
+        live = snapshot(published=stamp, status="IN", kickoff=stamp, home_score=0, away_score=0)
+        self.assertTrue(self.state.accept(self.topic, live))
+        self.queue.observe(self.topic, live, before, self.state._teams["sporting_cp"], self.now)
+        self.assertEqual(self.queue.pending[0]["title"], "GAME STARTED")
+    def test_rapid_goals_are_distinct_and_bounded(self):
+        self.send(0, 0)
+        for i in range(1, 12):
+            self.send(i, i)
+        self.assertEqual(len(self.queue.pending), 8)
+        self.assertEqual(self.queue.pending[-1]["score"], (11, 0))
+        self.assertEqual(self.queue.pending[0]["score"], (4, 0))
+    def test_baseline_midmatch_and_unverified_clock_do_not_alert(self):
+        self.send(0, 2)
+        self.send(1, 2, clock="45")
+        self.assertEqual(self.queue.pending, [])
+
+if __name__ == "__main__":
+    unittest.main()

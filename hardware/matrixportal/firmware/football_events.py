@@ -1,5 +1,5 @@
 """Bounded, nonblocking football transition overlays (issue #358)."""
-from football_screens import _normalize, _same_match_session, FOOTBALL_TEAM_COLORS
+from football_screens import _normalize, _same_match_session, FOOTBALL_TEAM_COLORS, FOOTBALL_TEAMS
 from football_ball import ROWS as BALL_ROWS
 
 LABELS = {
@@ -72,6 +72,8 @@ class FootballEventQueue:
         if source is None or not -5 <= now_epoch - source / 1000 <= MAX_AGE:
             return
         team = incoming["team_key"]
+        if team not in FOOTBALL_TEAMS:
+            return
         status = incoming["status"]
         current = incoming if status == "POST" else after
         if current is None:
@@ -95,7 +97,11 @@ class FootballEventQueue:
         if status != "IN" or old["finished"]:
             return
         if same and before.get("status") == "PRE":
-            self._enqueue(old, team, "started", score, None, source, current)
+            kickoff = incoming.get("_kickoff_epoch")
+            # A cached calendar PRE is not proof of a fresh kickoff on a
+            # mid-match reconnect. Require the live event near kickoff.
+            if kickoff is not None and -60 <= (source - kickoff) / 1000 <= 120:
+                self._enqueue(old, team, "started", score, None, source, current)
         elif explicit and event == "match.started":
             self._enqueue(old, team, "started", score, None, source, current)
         # Future producers may expose an explicit normalized phase. Baseline
@@ -217,7 +223,9 @@ GLYPHS = {
 }
 
 def overlay_color(screen, phase):
-    return (255,255,255) if int(max(0, phase) * 2) % 2 else screen["color"]
+    base = screen["color"]
+    alternate = (255, 170, 0) if base == (255, 255, 255) else (255, 255, 255)
+    return alternate if int(max(0, phase) * 2) % 2 else base
 
 def draw_overlay(pixel, screen):
     """Emit indexed pixels into the same 256x32 bitmap used by the hardware."""

@@ -313,7 +313,9 @@ their carousel is hidden during an active overlay. The existing scoreboard
 and final card remain intact. Local semantic dedup state is not persistent
 across reboot. No status is inferred from the match clock.
 
-Verified PRE→IN or explicit Goal API match.started can trigger GAME STARTED.
+Verified PRE→IN near kickoff (including a matching calendar PRE) or explicit
+Goal API match.started can trigger GAME STARTED. The old score highlight is
+suppressed in runtime when GOAL overlays are enabled.
 A first mid-match snapshot does not; a recent explicit goal with valid previous
 score can. FULL TIME requires an accepted transition from IN. Optional producer
 phase values half_time, second_half, extra_time, penalties, postponed, suspended,

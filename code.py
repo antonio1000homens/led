@@ -549,6 +549,12 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
             epoch_now = _reminder_epoch(now)
             team_key = topic[len(football_prefix):]
             before = football_screens._teams.get(team_key)
+            if before is None:
+                # The calendar owns PRE; use it as kickoff evidence only.
+                before = next((s for s in rotation.http_screens
+                               if s.get("kind") == "football_score"
+                               and s.get("team_key") == team_key
+                               and s.get("status") == "PRE"), None)
             accepted = football_presentations.accept_snapshot(
                 football_screens, topic, payload, epoch_now,
                 presenting_screen=active_football_screen,
@@ -1631,6 +1637,12 @@ while True:
         stage_durations["screen_select"] = elapsed_seconds(stage_started)
     if event_screen is not None and presentation_source != "reminder":
         screen, phase = event_screen, event_phase
+    # Full-width overlays replace the legacy score flash when enabled.
+    # Keep the fallback flash if GOAL overlays are explicitly disabled.
+    if (football_events.enabled and "goal" not in football_events.disabled
+            and screen.get("kind") == "football_score" and screen.get("goal_flash_active")):
+        screen = dict(screen)
+        screen.pop("goal_flash_active", None)
     screen = hardware_safe_screen(screen)
     if board_health is not None:
         board_health.set_mode("normal")
