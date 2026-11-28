@@ -56,3 +56,20 @@ class OvenTests(unittest.TestCase):
         self.assertFalse(flash.tick(10,now+10))
         self.assertTrue(flash.tick(11,now+11))
         self.assertEqual(flash.event["id"],"b")
+
+    def test_flash_does_not_consume_hidden_timer_slots(self):
+        now = iso_epoch("2026-11-28T12:00:00Z")
+        a = TimerState()
+        a.accept({"schema_version":1,"event":"upsert","source":"homeassistant",
+                  "device":"living-room-alexa","published_at":"2026-11-28T12:00:00Z",
+                  "timers":[{"timer_id":"a","state":"running","ends_at":"2026-11-28T12:05:00Z"}]}, now, 0)
+        o = OvenTimerState()
+        o.accept({"state":"active","ends_at":now+180}, now, 0)
+        rot = TimerRotation()
+        def pick(sec, hidden=False):
+            return rot.select({"living-room-alexa":a}, o, now+sec, sec, now+sec, hidden=hidden)["timer_id"]
+        self.assertEqual(pick(0), "a")
+        self.assertEqual(pick(3, True), "a")
+        self.assertEqual(pick(15, True), "a")
+        self.assertEqual(pick(16), "a")
+        self.assertEqual(pick(19), "primary")

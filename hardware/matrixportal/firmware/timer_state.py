@@ -515,8 +515,16 @@ class TimerRotation:
         self.dwell_seconds = max(1, dwell_seconds)
         self.key = None
         self.until = None
+        self.hidden_since = None
 
-    def select(self, states, oven, now_epoch, now_monotonic, oven_epoch=None):
+    def select(self, states, oven, now_epoch, now_monotonic, oven_epoch=None, hidden=False):
+        # Count dwell only while timers are visible.
+        if hidden and self.hidden_since is None:
+            self.hidden_since = now_monotonic
+        elif not hidden and self.hidden_since is not None:
+            if self.until is not None:
+                self.until += now_monotonic - self.hidden_since
+            self.hidden_since = None
         keys = []
         urgent = []
         first = []
@@ -536,7 +544,7 @@ class TimerRotation:
         if oven_result is not None:
             keys.append(("oven", "primary"))
         if not keys:
-            self.key = self.until = None
+            self.key = self.until = self.hidden_since = None
             return None
         keys.sort()
         if urgent and self.key not in urgent:
@@ -544,7 +552,7 @@ class TimerRotation:
         elif self.key not in keys:
             self.key = first[0] if self.key is None and first else keys[0]
             self.until = now_monotonic + self.dwell_seconds
-        elif now_monotonic >= self.until:
+        elif not hidden and now_monotonic >= self.until:
             self.key = keys[(keys.index(self.key) + 1) % len(keys)]
             self.until = now_monotonic + self.dwell_seconds
         device, timer_id = self.key

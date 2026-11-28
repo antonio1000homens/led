@@ -189,7 +189,8 @@ class FlashMqttClient:
             self.client.subscribe(screen_topic, qos=1)
             self.client.subscribe(football_topic, qos=1)
             self.client.subscribe(timer_topic, qos=1)
-            self.client.subscribe(getattr(self.settings, "MQTT_OVEN_TIMER_TOPIC", "led/timers/oven"), qos=1)
+            oven_topic = getattr(self.settings, "MQTT_OVEN_TIMER_TOPIC", "led/timers/oven")
+            self.client.subscribe(oven_topic, qos=1)
             self.connected = True
             self.connect_successes += 1
             self.next_loop = now
@@ -209,8 +210,8 @@ class FlashMqttClient:
                     qos=0,
                 )
                 self.pending_health = None
-            print("MQTT subscribed reminder={} assistant={} screens={} football={} timer={}".format(
-                self.settings.MQTT_TOPIC, assistant_topic, screen_topic, football_topic, timer_topic))
+            print("MQTT subscribed reminder={} assistant={} screens={} football={} timer={} oven={}".format(
+                self.settings.MQTT_TOPIC, assistant_topic, screen_topic, football_topic, timer_topic, oven_topic))
         except Exception as error:
             self.connect_failures += 1
             self._discard_client()

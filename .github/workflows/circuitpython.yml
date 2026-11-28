@@ -31,6 +31,7 @@ on:
       - 'tests/test_reminder_clock_loop.py'
       - 'tests/test_screen_client.py'
       - 'tests/test_timer_state.py'
+      - 'tests/test_oven_timer.py'
       - 'tests/test_timer_visuals.py'
       - 'tests/test_timer_semantic.py'
       - 'tests/test_matrix_colour_palettes.py'
@@ -56,6 +57,7 @@ on:
       - 'tests/test_mqtt_screen_update_batching.py'
       - 'tests/test_reminder_clock_loop.py'
       - 'tests/test_timer_state.py'
+      - 'tests/test_oven_timer.py'
       - 'tests/test_timer_visuals.py'
       - 'tests/test_timer_semantic.py'
       - 'tests/test_matrix_colour_palettes.py'
@@ -127,6 +129,7 @@ jobs:
             test_reminder_clock_loop.py
             test_screen_client.py
             test_timer_state.py
+            test_oven_timer.py
             test_timer_visuals.py
             test_timer_semantic.py
             test_matrix_colour_palettes.py

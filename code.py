@@ -384,7 +384,8 @@ def _reminder_epoch(now):
 def _selected_timer(epoch_now, monotonic_now):
     """Cycle active timer IDs; only a synchronized clock activates the oven."""
     return timer_rotation.select(timer_states, oven_timer, epoch_now, monotonic_now,
-                                 oven_epoch=clock.epoch(monotonic_now))
+                                 oven_epoch=clock.epoch(monotonic_now),
+                                 hidden=flash.active(monotonic_now))
 
 
 def _flash_started(now):
@@ -530,7 +531,8 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                     timer_pause_started = ticks_ms()
                 print("TIMER START id={}".format(timer_visible_id))
             elif selected is None and timer_rotation_resume is not None:
-                rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
+                if flash_resume is None and football_rotation_resume is None:
+                    rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
                 timer_rotation_resume = None
                 timer_visible_id = None
                 print("TIMER CLEAR")
@@ -1550,7 +1552,7 @@ while True:
         if flash.event is not None:
             flash.clear()
             if flash_resume is not None:
-                if football_rotation_resume is None:
+                if football_rotation_resume is None and timer_rotation_resume is None:
                     rotation.resume(ticks_ms(), flash_resume[0], flash_resume[1])
                 flash_resume = None
             if football_pause_started is not None and active_football_screen is not None:
@@ -1595,7 +1597,8 @@ while True:
             phase = (float(now) if active_timer["state"] == "running"
                      else active_timer.get("completion_elapsed_seconds", 0))
         elif timer_rotation_resume is not None:
-            rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
+            if football_rotation_resume is None:
+                rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
             timer_rotation_resume = None
             timer_visible_id = None
             last_render_key = None

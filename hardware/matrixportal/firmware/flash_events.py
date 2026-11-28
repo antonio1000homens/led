@@ -262,7 +262,7 @@ class FlashState:
 
     def _start(self, event, now, queued=False):
         if not queued:
-            if self.queue_concurrent and (self.active(now) or self.queued):
+            if self.queue_concurrent and (self.active(now) or self.queued or now < self.next_queued_at):
                 if len(self.queued) < self.queue_limit:
                     self.queued.append(event)
                     self.seen.append(self._event_key(event))

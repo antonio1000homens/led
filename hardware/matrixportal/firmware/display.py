@@ -3710,7 +3710,6 @@ class MatrixDisplay:
         if screen.get("theme") == "cooking":
             self._show_oven_timer(screen, phase)
             return
-        self._oven_waves = []
         import displayio
         state = screen.get("state")
         complete = state == "complete"
@@ -3848,6 +3847,7 @@ class MatrixDisplay:
                     actor_frames.append(tile)
             self._timer_scene_key = key
             self._timer_group = group
+            self._oven_waves = None
             self._timer_actor_frames = actor_frames
             self._timer_markers = marker_tiles
             self._timer_accents = accent_tiles
