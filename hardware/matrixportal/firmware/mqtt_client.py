@@ -189,6 +189,7 @@ class FlashMqttClient:
             self.client.subscribe(screen_topic, qos=1)
             self.client.subscribe(football_topic, qos=1)
             self.client.subscribe(timer_topic, qos=1)
+            self.client.subscribe(getattr(self.settings, "MQTT_OVEN_TIMER_TOPIC", "led/timers/oven"), qos=1)
             self.connected = True
             self.connect_successes += 1
             self.next_loop = now

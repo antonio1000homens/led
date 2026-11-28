@@ -288,7 +288,7 @@ class TimerState:
             self.completed_at_epoch = self.completed_at_monotonic = None
         return True, "accepted"
 
-    def selected(self, now_epoch, now_monotonic=None):
+    def selected(self, now_epoch, now_monotonic=None, preferred_id=None):
         stale = (self.received_at is not None and now_monotonic is not None
                  and now_monotonic - self.received_at >= UPSTREAM_STALE_AFTER_SECONDS)
         if self.completed_id is not None:
@@ -364,6 +364,24 @@ class TimerState:
                 return None
             remaining = timer["remaining_seconds"]
 
+        # Preserve completion priority, but allow any non-completed timer.
+        if preferred_id is not None and timer["timer_id"] != preferred_id:
+            for candidate in self.timers:
+                if candidate["timer_id"] != preferred_id:
+                    continue
+                timer = candidate
+                if timer["state"] == "paused":
+                    remaining = timer["remaining_seconds"]
+                else:
+                    end = timer.get("ends_monotonic")
+                    current = now_monotonic
+                    if end is None or current is None:
+                        end, current = timer["ends_epoch"], now_epoch
+                    if current is None:
+                        return None
+                    remaining = max(0, end - current)
+                break
+
         duration = timer.get("duration_seconds")
         if duration is None:
             duration = self.observed_durations.get(timer["timer_id"])
@@ -423,3 +441,118 @@ def select_timer(timer_states, now_epoch, now_monotonic=None):
         timer["device"],
     ))
     return candidates[0]
+
+
+class OvenTimerState:
+    """Independent retained primary cavity deadline; no guessed duration."""
+    def __init__(self):
+        self.ends_epoch = None
+        self.ends_monotonic = None
+        self.selection = {}
+
+    def accept(self, payload, now_epoch, now_monotonic=None):
+        import json
+        try:
+            if isinstance(payload, (str, bytes, bytearray)):
+                if len(payload) > 128:
+                    raise ValueError("oven payload too large")
+                if not isinstance(payload, str):
+                    payload = payload.decode("utf-8")
+                payload = json.loads(payload)
+            if not isinstance(payload, dict) or set(payload) != {"state", "ends_at"}:
+                raise ValueError("invalid oven snapshot")
+            end = payload["ends_at"]
+            if payload["state"] == "idle" and end is None:
+                self.ends_epoch = self.ends_monotonic = None
+                return True, "accepted"
+            if payload["state"] != "active" or type(end) is not int or end < 1000000000:
+                raise ValueError("invalid oven deadline")
+            if now_epoch is not None and (end <= now_epoch or
+                                          end - now_epoch > MAX_DURATION_SECONDS):
+                return False, "expired_or_out_of_bounds"
+            if self.ends_epoch != end:
+                self.ends_epoch = end
+                self.ends_monotonic = None
+            self.selected(now_epoch, now_monotonic)
+            return True, "accepted"
+        except (ValueError, TypeError, UnicodeError) as error:
+            return False, str(error)
+
+    def selected(self, now_epoch, now_monotonic=None):
+        if self.ends_epoch is None:
+            return None
+        if self.ends_monotonic is None:
+            if now_epoch is None:
+                return None
+            remaining = self.ends_epoch - int(now_epoch)
+            if remaining <= 0 or remaining > MAX_DURATION_SECONDS:
+                self.ends_epoch = None
+                return None
+            if now_monotonic is not None:
+                self.ends_monotonic = now_monotonic + remaining
+        else:
+            remaining = (self.ends_monotonic - now_monotonic
+                         if now_monotonic is not None else
+                         self.ends_epoch - int(now_epoch) if now_epoch is not None else 0)
+        if remaining <= 0:
+            self.ends_epoch = self.ends_monotonic = None
+            return None
+        result = self.selection
+        result["timer_id"] = "primary"
+        result["device"] = "oven"
+        result["state"] = "running"
+        result["remaining_seconds"] = remaining
+        result["label"] = "Oven"
+        result["theme"] = "cooking"
+        result["theme_status"] = "ready"
+        result["progress"] = 0
+        return result
+
+
+class TimerRotation:
+    """Fair, monotonic dwell across independent timer IDs and the oven."""
+    def __init__(self, dwell_seconds=6):
+        self.dwell_seconds = max(1, dwell_seconds)
+        self.key = None
+        self.until = None
+
+    def select(self, states, oven, now_epoch, now_monotonic, oven_epoch=None):
+        keys = []
+        urgent = []
+        first = []
+        for device, store in states.items():
+            result = store.selected(now_epoch, now_monotonic)
+            if result is None:
+                continue
+            key = (device, result["timer_id"])
+            if result["state"] == "complete":
+                urgent.append(key)
+                keys.append(key)
+            else:
+                first.append(key)
+                for timer in store.timers:
+                    keys.append((device, timer["timer_id"]))
+        oven_result = oven.selected(oven_epoch, now_monotonic)
+        if oven_result is not None:
+            keys.append(("oven", "primary"))
+        if not keys:
+            self.key = self.until = None
+            return None
+        keys.sort()
+        if urgent and self.key not in urgent:
+            self.key, self.until = urgent[0], now_monotonic + self.dwell_seconds
+        elif self.key not in keys:
+            self.key = first[0] if self.key is None and first else keys[0]
+            self.until = now_monotonic + self.dwell_seconds
+        elif now_monotonic >= self.until:
+            self.key = keys[(keys.index(self.key) + 1) % len(keys)]
+            self.until = now_monotonic + self.dwell_seconds
+        device, timer_id = self.key
+        if device == "oven":
+            return oven_result
+        result = states[device].selected(now_epoch, now_monotonic, preferred_id=timer_id)
+        if result is None:
+            return None
+        result = dict(result)
+        result["device"] = device
+        return result

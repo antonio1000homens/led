@@ -174,7 +174,7 @@ def parse_assistant_response(payload, now=None):
 class FlashState:
     """Deduplicate events and keep the active event's replacement semantics."""
 
-    def __init__(self, duration_seconds=5, enabled=False, seen_limit=32):
+    def __init__(self, duration_seconds=5, enabled=False, seen_limit=32, queue_concurrent=False):
         self.enabled = bool(enabled)
         self.duration_seconds = max(1, int(duration_seconds or 5))
         self.active_duration_seconds = self.duration_seconds
@@ -184,6 +184,10 @@ class FlashState:
         self.started_at = None
         self.pending = None
         self.last_published = None
+        self.queue_concurrent = queue_concurrent
+        self.queued = []
+        self.queue_limit = 8
+        self.next_queued_at = 0
 
     def accept(self, payload, now, epoch_now=None):
         if not self.enabled:
@@ -200,7 +204,7 @@ class FlashState:
             event_key = self._event_key(event) if event is not None else None
             if event is None or event_key in self.seen:
                 return False
-            if self.active(now) and self.event.get("type") == "reminder":
+            if not self.queue_concurrent and self.active(now) and self.event.get("type") == "reminder":
                 self.seen.append(event_key)
                 del self.seen[:-self.seen_limit]
                 return False
@@ -236,7 +240,14 @@ class FlashState:
 
     def tick(self, now, epoch_now):
         """Fire the cached occurrence using the local clock, without network I/O."""
-        if not self.enabled or self.pending is None or epoch_now is None:
+        if not self.enabled or epoch_now is None:
+            return False
+        if self.queued and not self.active(now) and now >= self.next_queued_at:
+            while self.queued:
+                event = self.queued.pop(0)
+                if _iso_epoch(event["expires_at"]) > epoch_now:
+                    return self._start(event, now, queued=True)
+        if self.pending is None:
             return False
         event = self.pending
         if _iso_epoch(event["expires_at"]) <= epoch_now:
@@ -249,12 +260,20 @@ class FlashState:
             return False
         return self._start(event, now)
 
-    def _start(self, event, now):
-        self.seen.append(self._event_key(event))
-        del self.seen[:-self.seen_limit]
+    def _start(self, event, now, queued=False):
+        if not queued:
+            if self.queue_concurrent and (self.active(now) or self.queued):
+                if len(self.queued) < self.queue_limit:
+                    self.queued.append(event)
+                    self.seen.append(self._event_key(event))
+                    del self.seen[:-self.seen_limit]
+                return False
+            self.seen.append(self._event_key(event))
+            del self.seen[:-self.seen_limit]
         self.event = event
         self.started_at = float(now)
         self.active_duration_seconds = self._event_duration(event)
+        self.next_queued_at = now + self.active_duration_seconds + 6
         return True
 
     def _event_duration(self, event):
@@ -287,6 +306,7 @@ class FlashState:
         if not self.enabled:
             self.clear()
             self.pending = None
+            self.queued = []
 
     def active(self, now):
         return (
