@@ -299,12 +299,14 @@ class FakeSettings:
     MQTT_ASSISTANT_RESPONSE_TOPIC = "led/flash/assistant-response"
     MQTT_SCREENS_TOPIC = "led/screens/+"
     MQTT_FOOTBALL_TOPIC = "led/football/+"
+    MQTT_OVEN_TIMER_TOPIC = "led/timers/oven"
 
 
 class FakeMqtt:
-    def __init__(self, callback_payload=None, fail_loop=False):
+    def __init__(self, callback_payload=None, fail_loop=False, callback_topic=None):
         self.callback_payload = callback_payload
         self.fail_loop = fail_loop
+        self.callback_topic = callback_topic or FakeSettings.MQTT_TOPIC
         self.on_message = None
         self.subscriptions = []
         self.connected = False
@@ -332,11 +334,78 @@ class FakeMqtt:
         if self.fail_loop:
             raise OSError("broker disconnected")
         if self.callback_payload is not None and self.on_message:
-            self.on_message(self, FakeSettings.MQTT_TOPIC, self.callback_payload)
+            self.on_message(self, self.callback_topic, self.callback_payload)
             self.callback_payload = None
 
 
 class MqttTransportTests(unittest.TestCase):
+    def test_custom_oven_topic_is_subscribed_again_after_reconnect(self):
+        class CustomSettings(FakeSettings):
+            MQTT_OVEN_TIMER_TOPIC = "home/oven/countdown"
+
+        first = FakeMqtt(fail_loop=True)
+        second = FakeMqtt()
+        clients = [first, second]
+        transport = FlashMqttClient(
+            CustomSettings, lambda topic, payload: None,
+            mqtt_factory=lambda settings: clients.pop(0),
+        )
+        transport.poll(0)
+        transport.poll(5)
+        expected = [
+            ("led/flash/reminder", 1),
+            ("led/flash/assistant-response", 1),
+            ("led/screens/+", 1),
+            ("led/football/+", 1),
+            ("led/timer/+", 1),
+            ("home/oven/countdown", 1),
+        ]
+        self.assertEqual(second.subscriptions, expected)
+
+    def test_invalid_alexa_wildcard_does_not_block_oven_subscription(self):
+        class InvalidAlexaSettings(FakeSettings):
+            MQTT_TIMER_TOPIC = "led/timer"
+
+        client = FakeMqtt()
+        transport = FlashMqttClient(
+            InvalidAlexaSettings, lambda topic, payload: None,
+            mqtt_factory=lambda settings: client,
+        )
+        transport.poll(0)
+
+        self.assertTrue(transport.connected)
+        self.assertIn(("led/timers/oven", 1), client.subscriptions)
+        self.assertNotIn(("led/timer", 1), client.subscriptions)
+
+    def test_retained_oven_snapshot_routes_after_reconnect(self):
+        from timer_state import OvenTimerState, accept_timer_message
+
+        retained = '{"state":"active","ends_at":1800000060}'
+        first = FakeMqtt(fail_loop=True)
+        second = FakeMqtt(
+            callback_payload=retained,
+            callback_topic="led/timers/oven",
+        )
+        clients = [first, second]
+        oven = OvenTimerState()
+        routed = []
+
+        def receive(topic, payload):
+            routed.append(accept_timer_message(
+                topic, payload, "led/timer/+", "led/timers/oven", {}, oven,
+                1800000000, 1800000000, 1,
+            ))
+
+        transport = FlashMqttClient(
+            FakeSettings, receive, mqtt_factory=lambda settings: clients.pop(0),
+        )
+        transport.poll(0)
+        transport.poll(5)
+
+        self.assertIn(("led/timers/oven", 1), second.subscriptions)
+        self.assertEqual(routed, [(True, True, True, "accepted")])
+        self.assertEqual(oven.selected(1800000000, 2)["remaining_seconds"], 59)
+
     def test_startup_delay_prevents_mqtt_connection_until_deadline(self):
         attempts = []
 

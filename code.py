@@ -59,7 +59,8 @@ from football_screens import (
     FootballPresentationQueue, FootballScreenState, football_post_expired,
     football_presentation_expired,
 )
-from timer_state import TimerState, OvenTimerState, TimerRotation
+from timer_state import (TimerState, OvenTimerState, TimerRotation,
+                         accept_timer_message)
 from presentation_priority import select_presentation
 from matrix_config import (
     MATRIX_DIAGNOSTIC_COLOR_COUNTER,
@@ -503,20 +504,18 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                 _flash_started(now)
             return
         timer_topic = str(getattr(settings, "MQTT_TIMER_TOPIC", "led/timer/+"))
-        timer_prefix = timer_topic[:-1] if timer_topic.endswith("/+") else ""
-        if not timer_prefix:
-            print("TIMER ignored: subscription must end in /+")
-            return
         oven_topic = getattr(settings, "MQTT_OVEN_TIMER_TOPIC", "led/timers/oven")
-        if topic == oven_topic or topic.startswith(timer_prefix):
-            is_oven = topic == oven_topic
-            epoch_now = clock.epoch(now) if is_oven else _reminder_epoch(now)
-            device = "oven" if is_oven else topic[len(timer_prefix):]
-            timer_store = oven_timer if is_oven else timer_states.get(device)
-            if timer_store is None or "/" in device:
+        handled, is_oven, accepted, reason = accept_timer_message(
+            topic, payload, timer_topic, oven_topic, timer_states, oven_timer,
+            clock.epoch(now), _reminder_epoch(now), now,
+        )
+        if handled:
+            if reason == "subscription_must_end_in_slash_plus":
+                print("TIMER ignored: subscription must end in /+")
+                return
+            if reason == "unsupported_device":
                 print("TIMER ignored: unsupported device")
                 return
-            accepted, reason = timer_store.accept(payload, epoch_now, now)
             if not accepted:
                 print("TIMER snapshot rejected reason={}".format(reason))
                 return
