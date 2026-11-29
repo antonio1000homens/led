@@ -77,6 +77,7 @@ from football_ball import (
     draw_indexed as draw_football_ball_indexed,
     draw_rolling_indexed as draw_football_rolling_indexed,
 )
+from football_events import draw_overlay, overlay_color
 from football_screens import (
     FOOTBALL_END_X as FOOTBALL_RENDER_END_X,
     FOOTBALL_START_X,
@@ -1787,6 +1788,8 @@ class MatrixDisplay:
         kind = screen.get("kind")
         if kind == "alexa_timer":
             return "timer_car" if screen.get("state") in ("running", "complete") else None
+        if kind == "football_event":
+            return "football_goal"
         if kind == "football_score":
             x, _ = football_presentation_position(
                 football_entry_phase(phase, screen.get("status")),
@@ -2416,6 +2419,36 @@ class MatrixDisplay:
                     palette[index] = value
                     changed = True
         return changed
+
+    def _show_football_event(self, screen, phase):
+        import displayio
+        changed = False
+        if getattr(self, "_football_event_key", None) != screen["id"]:
+            if getattr(self, "_football_event_group", None) is None:
+                self._football_event_group = displayio.Group()
+                self._football_event_bitmap = displayio.Bitmap(256, 32, 4)
+                self._football_event_palette = displayio.Palette(4)
+                self._football_event_palette[0] = 0
+                self._football_event_palette[2] = 0xFFFFFF
+                self._football_event_palette[3] = 0x555555
+                self._football_event_group.append(displayio.TileGrid(
+                    self._football_event_bitmap, pixel_shader=self._football_event_palette))
+            bitmap = self._football_event_bitmap
+            bitmap.fill(0)
+            def put(x, y, index):
+                bitmap[x, y] = index
+            draw_overlay(put, screen)
+            self._football_event_key = screen["id"]
+            changed = True
+        rgb = overlay_color(screen, phase)
+        value = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2]
+        if self._football_event_palette[1] != value:
+            self._football_event_palette[1] = value
+            changed = True
+        if self.display.root_group is not self._football_event_group:
+            self._present(self._football_event_group)
+        elif changed:
+            self._refresh(animation_class="football_goal")
 
     def _show_football(self, screen, phase, now_epoch):
         """Roll the ball and fixture together; push the prior match to the left.
@@ -5193,6 +5226,10 @@ class MatrixDisplay:
             self._show_flash(screen, phase)
             return
 
+        if not empty_state and kind == "football_event":
+            self._show_football_event(screen, phase)
+            return
+
         if not empty_state and kind == "football_score":
             self._show_football(screen, phase, now_epoch)
             return
@@ -6014,6 +6051,9 @@ class FixtureDisplay:
             self._bin_collection(screen, phase, clock_date)
         elif kind in ("hp_printer", "hp_printer_flash"):
             self._hp_printer(screen, phase, kind == "hp_printer_flash")
+        elif kind == "football_event":
+            colors = ((0,0,0), overlay_color(screen, phase), (255,255,255), (85,85,85))
+            draw_overlay(lambda x, y, index: self._pixel(x, y, colors[index]), screen)
         elif kind == "football_score":
             from football_ball import ROWS as BALL_ROWS
             ball_palette = (FOOTBALL_BALL_PALETTE_2BIT if MATRIX_BIT_DEPTH == 2
@@ -6297,7 +6337,7 @@ class FixtureDisplay:
         if self.pixels is not None:
             self.pixels.fill((0, 0, 0))
             self._draw_screen(screen, phase, clock_date, clock_time, now_epoch)
-            if kind not in WEATHER_FULLSCREEN_KINDS and kind not in ("steam_train_intro", "christmas_tracker_intro", "bus_intro", "bus_departures_combined", "flash", "today", "insult_of_hour", "quotes", "christmas_tracker", "football_score", "alexa_timer"):
+            if kind not in WEATHER_FULLSCREEN_KINDS and kind not in ("steam_train_intro", "christmas_tracker_intro", "bus_intro", "bus_departures_combined", "flash", "today", "insult_of_hour", "quotes", "christmas_tracker", "football_score", "football_event", "alexa_timer"):
                 if due_text:
                     self._text(due_text, due_x, 0, (255, 255, 255))
                 if screen.get("stale"):

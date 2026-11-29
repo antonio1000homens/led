@@ -1575,5 +1575,97 @@ process.stdout.write(JSON.stringify(results));
         self.assertEqual(score_screen(self.state, self.now)["title"], "Sporting CP")
 
 
+class FootballEventOverlayTests(unittest.TestCase):
+    def setUp(self):
+        from football_events import FootballEventQueue
+        self.queue = FootballEventQueue()
+        self.now = epoch("2026-10-26T20:00:00Z")
+        self.topic = "led/football/sporting_cp"
+        self.state = FootballScreenState()
+    def send(self, offset, home, away=0, provider="teamtracker", **extra):
+        stamp = datetime.fromtimestamp(self.now + offset, timezone.utc).isoformat()
+        source = "nrwindsor" if provider == "goalapi" else "homeassistant"
+        item = snapshot(published=stamp, source=source, provider=provider,
+                        status="IN", home_score=home, away_score=away, **extra)
+        before = self.state._teams.get("sporting_cp")
+        if self.state.accept(self.topic, item):
+            self.queue.observe(self.topic, item, before,
+                               self.state._teams.get("sporting_cp"), self.now + offset)
+    def test_tracker_first_goal_confirmation_does_not_replay(self):
+        self.send(0, 0)
+        self.send(1, 1)
+        self.send(2, 1, provider="goalapi", event_id="a", event_type="goal.scored",
+                  previous_home_score=0, previous_away_score=0)
+        self.assertEqual(len(self.queue.pending), 1)
+        event, phase = self.queue.current(2, self.now+2)
+        self.assertEqual((event["title"], phase), ("GOAL!", 0))
+        self.assertIsNone(self.queue.current(6, self.now+6)[0])
+    def test_goalapi_first_and_lagging_tracker(self):
+        self.send(0, 0)
+        self.send(1, 1, provider="goalapi", event_id="a", event_type="goal.scored",
+                  previous_home_score=0, previous_away_score=0)
+        self.send(2, 0)
+        self.send(3, 1)
+        self.assertEqual(len(self.queue.pending), 1)
+    def test_correction_cancels_pending_goal(self):
+        self.send(0, 0)
+        self.send(1, 1, provider="goalapi", event_id="a", event_type="goal.scored",
+                  previous_home_score=0, previous_away_score=0)
+        self.send(2, 0, provider="goalapi", event_id="b", event_type="score.changed")
+        self.assertEqual([e["title"] for e in self.queue.pending], ["SCORE CORRECTED"])
+    def test_flash_pause_and_stale_expiry(self):
+        self.send(0, 0)
+        self.send(1, 1)
+        self.assertIsNotNone(self.queue.current(1, self.now+1)[0])
+        self.assertIsNone(self.queue.current(2, self.now+2, hidden=True)[0])
+        self.assertEqual(self.queue.current(12, self.now+12)[1], 1)
+        self.assertIsNone(self.queue.current(15, self.now+15)[0])
+        self.send(16, 2)
+        self.assertIsNone(self.queue.current(70, self.now+70)[0])
+    def test_render_geometry(self):
+        from football_events import draw_overlay, LABELS
+        for title in LABELS.values():
+            points = []
+            draw_overlay(lambda x,y,index: points.append((x,y,index)),
+                         {"title": title, "score": (12, 10), "scorer": "A"*40})
+            self.assertTrue(points)
+            self.assertTrue(all(0 <= x < 256 and 0 <= y < 32 and 1 <= i <= 3
+                                for x,y,i in points))
+
+    def test_explicit_phase_and_finish_once(self):
+        self.send(0, 0)
+        self.send(1, 0, phase="half_time")
+        self.send(2, 0, phase="half_time")
+        self.send(3, 0, phase="second_half")
+        self.assertEqual([e["title"] for e in self.queue.pending],
+                         ["HALF TIME", "SECOND HALF"])
+        stamp = datetime.fromtimestamp(self.now+4, timezone.utc).isoformat()
+        end = snapshot(published=stamp, status="POST", home_score=0, away_score=0,
+                       post_expires_at="2026-10-27T00:00:00Z")
+        before = self.state._teams["sporting_cp"]
+        self.assertTrue(self.state.accept(self.topic, end))
+        self.queue.observe(self.topic, end, before, None, self.now+4)
+        self.queue.observe(self.topic, end, None, None, self.now+5)
+        self.assertEqual([e["title"] for e in self.queue.pending],
+                         ["HALF TIME", "SECOND HALF", "FULL TIME"])
+    def test_calendar_kickoff_requires_recent_source(self):
+        stamp = datetime.fromtimestamp(self.now, timezone.utc).isoformat()
+        before = snapshot(kickoff=stamp)
+        live = snapshot(published=stamp, status="IN", kickoff=stamp, home_score=0, away_score=0)
+        self.assertTrue(self.state.accept(self.topic, live))
+        self.queue.observe(self.topic, live, before, self.state._teams["sporting_cp"], self.now)
+        self.assertEqual(self.queue.pending[0]["title"], "GAME STARTED")
+    def test_rapid_goals_are_distinct_and_bounded(self):
+        self.send(0, 0)
+        for i in range(1, 12):
+            self.send(i, i)
+        self.assertEqual(len(self.queue.pending), 8)
+        self.assertEqual(self.queue.pending[-1]["score"], (11, 0))
+        self.assertEqual(self.queue.pending[0]["score"], (4, 0))
+    def test_baseline_midmatch_and_unverified_clock_do_not_alert(self):
+        self.send(0, 2)
+        self.send(1, 2, clock="45")
+        self.assertEqual(self.queue.pending, [])
+
 if __name__ == "__main__":
     unittest.main()
