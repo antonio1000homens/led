@@ -6,7 +6,12 @@ import json
 import os
 import copy
 import time
+from functools import lru_cache
 from typing import Any
+
+# R2 credentials are long-lived; revoked credentials still trigger an immediate
+# refresh through the authentication-error retry path.
+R2_CREDENTIAL_REFRESH_SECONDS = 3600
 
 class JsonObjectStore:
     def __init__(self, bucket: str, client: Any, *, server_side_encryption: bool):
@@ -95,7 +100,7 @@ class RefreshingR2Client:
     AUTH_ERROR_CODES = {"AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch", "ExpiredToken", "InvalidToken"}
 
     def __init__(self, account_id: str, parameter_name: str, *, ssm_client: Any = None,
-                 refresh_seconds: int = 300, clock=None, client_factory=None):
+                 refresh_seconds: int = R2_CREDENTIAL_REFRESH_SECONDS, clock=None, client_factory=None):
         self.account_id = account_id
         self.parameter_name = parameter_name
         self.ssm_client = ssm_client
@@ -156,10 +161,21 @@ class RefreshingR2Client:
         return self._call("put_object", **kwargs)
 
 
+@lru_cache(maxsize=4)
+def _cached_r2_client(account_id: str, parameter_name: str):
+    # Reuse the lazy client across warm invocations, including the control API
+    # which constructs a new StatusStore for each authenticated request.
+    # Cache only the client, never object contents or runtime configuration.
+    return RefreshingR2Client(account_id, parameter_name)
+
+
 def _r2_client(account_id: str, parameter_name: str, ssm_client: Any = None, r2_client: Any = None):
     if r2_client is not None:
         return r2_client
-    return RefreshingR2Client(account_id, parameter_name, ssm_client=ssm_client)
+    if ssm_client is not None:
+        # Explicit dependency injection must not share cached clients.
+        return RefreshingR2Client(account_id, parameter_name, ssm_client=ssm_client)
+    return _cached_r2_client(account_id, parameter_name)
 
 
 def create_json_object_store(
