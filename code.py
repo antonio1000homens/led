@@ -582,10 +582,12 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
             before = football_screens._teams.get(team_key)
             if before is None:
                 # The calendar owns PRE; use it as kickoff evidence only.
-                before = next((s for s in rotation.http_screens
-                               if s.get("kind") == "football_score"
-                               and s.get("team_key") == team_key
-                               and s.get("status") == "PRE"), None)
+                for candidate in rotation.http_screens:
+                    if (candidate.get("kind") == "football_score"
+                            and candidate.get("team_key") == team_key
+                            and candidate.get("status") == "PRE"):
+                        before = candidate
+                        break
             accepted = football_presentations.accept_snapshot(
                 football_screens, topic, payload, epoch_now,
                 presenting_screen=active_football_screen,
