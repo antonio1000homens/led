@@ -106,9 +106,11 @@ class FlashMqttClient:
             screen_topic = getattr(self.settings, "MQTT_SCREENS_TOPIC", "led/screens/+")
             football_topic = getattr(self.settings, "MQTT_FOOTBALL_TOPIC", "led/football/+")
             timer_topic = getattr(self.settings, "MQTT_TIMER_TOPIC", "led/timer/+")
+            hp_printer_topic = getattr(self.settings, "MQTT_HP_PRINTER_TOPIC", "led/flash/hp-printer")
             self.client.subscribe(screen_topic, qos=1)
             self.client.subscribe(football_topic, qos=1)
             self.client.subscribe(timer_topic, qos=1)
+            self.client.subscribe(hp_printer_topic, qos=1)
             self.connected = True
             self.next_loop = now
             if self.pending_screen_status is not None:

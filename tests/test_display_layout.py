@@ -53,6 +53,9 @@ class CapturingBitmap:
     def __setitem__(self, key, value):
         del key, value
 
+    def fill(self, value):
+        del value
+
 
 class CapturingPalette:
     def __init__(self, count):
@@ -110,6 +113,36 @@ def today_blocks():
 
 
 class DisplayLayoutTests(unittest.TestCase):
+    def test_hp_printer_renderer_reuses_bitmap_during_slide_and_paper_animation(self):
+        displayio = types.SimpleNamespace(
+            Group=CapturingGroup, Bitmap=CapturingBitmap,
+            Palette=CapturingPalette, TileGrid=CapturingTileGrid,
+        )
+        display = led_display.MatrixDisplay.__new__(led_display.MatrixDisplay)
+        display.font = object()
+        display.label_type = CapturingLabel
+        display.display = types.SimpleNamespace(root_group=None)
+        display._attach_brightness_overlay = lambda group: None
+        display._refresh = lambda animation_class=None: None
+        display._record_animation_update = lambda *args: None
+        screen = {
+            "id": "hp-flash-unit", "kind": "hp_printer_flash", "total_remaining": 48,
+            "monthly_remaining": 45, "monthly_allowance": 50, "rollover_remaining": 3,
+            "renewal_date": "2026-11-30", "low_threshold": 40,
+            "reason": "printed", "delta_pages": -2,
+        }
+        with mock.patch.dict(sys.modules, {"displayio": displayio}):
+            display._show_hp_printer(screen, 0)
+            group, bitmap = display._hp_printer_group, display._hp_printer_bitmap
+            entry_x = display._hp_printer_icon.x
+            display._show_hp_printer(screen, 2)
+        self.assertIs(display._hp_printer_group, group)
+        self.assertIs(display._hp_printer_bitmap, bitmap)
+        self.assertGreater(entry_x, display._hp_printer_icon.x)
+        self.assertEqual(display._hp_printer_icon.x, 0)
+        self.assertEqual(display._hp_printer_paper_height, 6)
+        self.assertEqual(display._hp_printer_labels[0].text, "HP PRINT ALLOWANCE CHANGED")
+
     def test_football_scene_uses_supported_group_constructor(self):
         class Group(list):
             def __init__(self, x=0, y=0):
