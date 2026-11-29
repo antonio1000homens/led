@@ -142,14 +142,18 @@ class OvenTests(unittest.TestCase):
                   "timers":[{"timer_id":"a","state":"running","ends_at":"2026-11-28T12:05:00Z"}]}, now, 0)
         o = OvenTimerState()
         o.accept({"state":"active","ends_at":now+180}, now, 0)
+        kitchen = OvenTimerState("oven-kitchen", "kitchen", "Kitchen Timer", "kitchen")
+        kitchen.accept({"state":"active","ends_at":now+240}, now, 0)
         rot = TimerRotation()
         def pick(sec, hidden=False):
-            return rot.select({"living-room-alexa":a}, o, now+sec, sec, now+sec, hidden=hidden)["timer_id"]
+            return rot.select({"living-room-alexa":a}, o, now+sec, sec,
+                              now+sec, hidden=hidden, kitchen=kitchen)["timer_id"]
         self.assertEqual(pick(0), "a")
         self.assertEqual(pick(3, True), "a")
         self.assertEqual(pick(15, True), "a")
         self.assertEqual(pick(16), "a")
         self.assertEqual(pick(19), "primary")
+        self.assertEqual(pick(25), "kitchen")
 
     def test_independent_kitchen_topic_and_rotation(self):
         now = 1800000000

@@ -421,6 +421,7 @@ class MqttTransportTests(unittest.TestCase):
     def test_custom_oven_topic_is_subscribed_again_after_reconnect(self):
         class CustomSettings(FakeSettings):
             MQTT_OVEN_TIMER_TOPIC = "home/oven/countdown"
+            MQTT_OVEN_KITCHEN_TIMER_TOPIC = "home/oven/minute_minder"
 
         first = FakeMqtt(fail_loop=True)
         second = FakeMqtt()
@@ -438,7 +439,7 @@ class MqttTransportTests(unittest.TestCase):
             ("led/football/+", 1),
             ("led/timer/+", 1),
             ("home/oven/countdown", 1),
-            ("led/timers/oven/kitchen", 1),
+            ("home/oven/minute_minder", 1),
             ("led/flash/hp-printer", 1),
         ]
         self.assertEqual(second.subscriptions, expected)
