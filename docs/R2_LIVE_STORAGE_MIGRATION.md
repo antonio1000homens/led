@@ -4,6 +4,14 @@ The publisher and admin status API use the `STATE_STORAGE_BACKEND` setting. The 
 
 R2 holds only `state/feed-cache.json` and `api/screens`. The bucket is private. The Worker exposes only `api/screens` at `https://led.alf-broadcast.co.uk/api/screens`. Static assets and the S3 objects remain in the AWS hosting bucket.
 
+## Runtime credential refresh and KMS usage
+
+R2 credentials remain in the existing SSM SecureString. The publisher and control API lazily load them on the first R2 operation in each execution environment, then reuse the R2 client for up to 60 minutes (previously 5 minutes in the publisher; the control API recreated its client on every request). No object data or runtime configuration is cached by this change. S3-only mode does not read the R2 parameter.
+
+At expiry the next operation reloads SSM; a recognised R2 authentication error also forces an immediate reload and one retry, preserving credential rotation without restarting Lambda. If a new key is issued while the old key remains valid, the warm environment can continue using the old key until the hourly refresh. Revoke the old key after updating the parameter to accelerate adoption, and verify successful publishing. Credentials are not persisted outside the execution environment or logged.
+
+For a continuously warm publisher running every minute, the periodic R2 credential refresh falls from about 288 to 24 SSM decryptions per day (excluding cold starts and authentication failures). Actual billing depends on execution-environment reuse. After deployment, compare CloudTrail KMS Decrypt events with encryption context for the R2 parameter and the publisher/control roles, and confirm feed and admin status freshness.
+
 ## Prerequisites
 
 - Create a private R2 bucket named `led-live-state` (or set `LED_R2_BUCKET_NAME`) with `npx wrangler@4.157.0 r2 bucket create led-live-state`. Bucket names must be 3–63 characters: lowercase letters, digits or hyphens, with an alphanumeric first and last character.
