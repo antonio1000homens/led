@@ -44,6 +44,8 @@
       <button id="previous" type="button">Previous screen</button>
       <button id="next" type="button">Next screen</button>
       <button id="bin-preview" type="button">Preview recycling screen</button>
+      <button id="hp-printer-preview" type="button">Preview HP Instant Ink</button>
+      <button id="hp-printer-flash-preview" type="button">Preview HP allowance notification</button>
       <button id="timer-preview" type="button">Preview themed Alexa timers</button>
       <button id="hall-timer-preview" type="button">Preview Hall themed timers</button>
       <button id="football-preview" type="button">Preview football</button>
@@ -2354,6 +2356,22 @@
         status.dataset.detail = 'Today sunrise and sunset';
       } else if (screen.kind === 'bin_collection') {
         drawBinCollection(screen, phase);
+      } else if (screen.kind === 'hp_printer' || screen.kind === 'hp_printer_flash') {
+        suppressHeader = true;
+        const flash = screen.kind === 'hp_printer_flash';
+        const color = screen.total_remaining === 0 || screen.reason === 'exhausted' ? '#ff3322' : screen.reason === 'renewed' ? '#3388ff' : screen.low_threshold != null && screen.total_remaining != null && screen.total_remaining <= screen.low_threshold ? '#ffaa00' : '#33dd66';
+        const entry = Math.max(0, Number(phase) || 0);
+        const printerX = flash ? Math.max(0, 256 - 18 - Math.floor(Math.min(entry, 1.5) * 160)) : 0;
+        context.fillStyle = color; context.fillRect(printerX * FONT_PIXEL_SCALE, 11 * FONT_PIXEL_SCALE, 18 * FONT_PIXEL_SCALE, 12 * FONT_PIXEL_SCALE);
+        context.fillStyle = '#000'; if (!flash) drawLedText('HP', printerX + 3, 14);
+        if (flash && entry >= 1.2) { context.fillStyle = '#fff'; context.fillRect((printerX + 5) * FONT_PIXEL_SCALE, (6 - Math.floor(Math.min(1, (entry - 1.2) * 4)) * 3) * FONT_PIXEL_SCALE, 8 * FONT_PIXEL_SCALE, 5 * FONT_PIXEL_SCALE); }
+        if (!flash || entry >= 1.6) {
+          context.fillStyle = color; drawLedText(flash ? String(screen.reason || 'changed').replaceAll('_', ' ').toUpperCase() : `HP INSTANT INK${screen.stale ? ' STALE' : ''}`, 20, 1);
+          context.fillStyle = '#fff';
+        }
+        if (flash && entry >= 1.6) { drawLedText(Number.isInteger(screen.delta_pages) ? `${screen.delta_pages > 0 ? '+' : ''}${screen.delta_pages} PAGES` : 'ALLOWANCE UPDATED', 20, 11); drawLedText(`TOTAL ${screen.total_remaining ?? '?'}`, 20, 22); }
+        else { drawLedText(`TOTAL ${screen.total_remaining ?? '?'} MONTH ${screen.monthly_remaining ?? '?'}/${screen.monthly_allowance ?? '?'}`, 18, 11); drawLedText(`ROLLOVER ${screen.rollover_remaining ?? '?'} RENEW ${String(screen.renewal_date || '?').slice(5)}`, 18, 22); }
+        status.dataset.detail = flash ? 'HP allowance notification fixture' : 'HP Instant Ink allowance fixture';
       } else if (screen.kind === 'christmas_tracker') {
         drawChristmasTracker(screen, phase, wallClock);
         suppressHeader = true;
@@ -2640,6 +2658,27 @@
       paused = false;
       pauseStarted = performance.now();
       status.dataset.detail = 'Reminder flash preview';
+    });
+    document.getElementById('hp-printer-preview').addEventListener('click', () => {
+      const hpStatus = { id: 'hp-printer', kind: 'hp_printer', title: 'HP INSTANT INK', duration_seconds: 8,
+        source: 'homeassistant', status_at: new Date().toISOString(), counter_read_at: new Date().toISOString(),
+        period_start: '2026-10-30', renewal_date: '2026-11-30', monthly_allowance: 50,
+        monthly_remaining: 48, rollover_remaining: 263, total_remaining: 311, low_threshold: 40,
+        overprint_pages: 0, stale: false };
+      screens = [hpStatus];
+      screenOffset = 0; paused = false; pauseStarted = performance.now();
+      status.dataset.detail = 'HP Instant Ink allowance fixture';
+    });
+    document.getElementById('hp-printer-flash-preview').addEventListener('click', () => {
+      const current = screens.find(screen => screen.kind === 'hp_printer') || {
+        id: 'hp-printer', kind: 'hp_printer', title: 'HP INSTANT INK', duration_seconds: 8,
+        monthly_allowance: 50, monthly_remaining: 48, rollover_remaining: 263,
+        total_remaining: 311, low_threshold: 40, renewal_date: '2026-11-30', stale: false
+      };
+      screens = [{ ...current, id: 'hp-flash-preview', kind: 'hp_printer_flash',
+        reason: 'printed', delta_pages: -2, duration_seconds: 8 }];
+      screenOffset = 0; paused = false; pauseStarted = performance.now();
+      status.dataset.detail = 'HP allowance notification animation fixture';
     });
     document.getElementById('bin-preview').addEventListener('click', () => {
       const tomorrow = new Date(Date.now() + 86400000);

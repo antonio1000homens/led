@@ -171,6 +171,54 @@ def parse_assistant_response(payload, now=None):
             "expires_at": payload["expires_at"], "source": "homeassistant"}
 
 
+def parse_hp_printer_event(payload, now=None):
+    """Validate the direct MQTT HP allowance notification contract."""
+    if isinstance(payload, (str, bytes, bytearray)):
+        try:
+            payload = json.loads(payload if isinstance(payload, str) else payload.decode("utf-8"))
+        except (ValueError, UnicodeError):
+            return None
+    if not isinstance(payload, dict) or (
+        type(payload.get("schema_version")) is not int
+        or payload.get("schema_version") != 1
+        or payload.get("type") != "hp_printer"
+        or payload.get("event") != "due"
+        or payload.get("source") != "homeassistant"
+    ):
+        return None
+    event_id, reason = payload.get("id"), payload.get("reason")
+    if not isinstance(event_id, str) or not event_id.strip() or reason not in (
+        "printed", "low_balance", "exhausted", "renewed", "rollover_adjusted",
+        "allowance_adjusted", "correction", "overprint",
+    ):
+        return None
+    try:
+        published = _iso_epoch(payload.get("published_at"))
+        expires = _iso_epoch(payload.get("expires_at"))
+        if expires <= published or expires - published > 120:
+            return None
+        if now is not None and expires <= int(now):
+            return None
+    except (TypeError, ValueError):
+        return None
+    screen = payload.get("screen")
+    if not isinstance(screen, dict) or screen.get("id") != "hp-printer" or screen.get("kind") != "hp_printer":
+        return None
+    try:
+        from mqtt_screens import _valid_hp_printer
+        if not _valid_hp_printer(screen):
+            return None
+        status_at = _iso_epoch(screen.get("status_at"))
+    except (ImportError, TypeError, ValueError):
+        return None
+    delta = payload.get("delta_pages")
+    if delta is not None and type(delta) is not int:
+        return None
+    return {"id": event_id.strip(), "type": "hp_printer", "reason": reason,
+            "delta_pages": delta, "expires_at": payload["expires_at"],
+            "published_epoch": published, "status_epoch": status_at, "screen": screen}
+
+
 class FlashState:
     """Deduplicate events and keep the active event's replacement semantics."""
 
@@ -183,13 +231,16 @@ class FlashState:
         self.event = None
         self.started_at = None
         self.pending = None
+        self.hp_pending = None
+        self.hp_priority_queue = []
+        self.hp_latest_revision = None
         self.last_published = None
         self.queue_concurrent = queue_concurrent
         self.queued = []
         self.queue_limit = 8
         self.next_queued_at = 0
 
-    def accept(self, payload, now, epoch_now=None):
+    def accept(self, payload, now, epoch_now=None, allow_hp_immediate=True):
         if not self.enabled:
             return False
         if isinstance(payload, (str, bytes, bytearray)):
@@ -199,6 +250,33 @@ class FlashState:
                 return False
         if not isinstance(payload, dict):
             return False
+        if payload.get("type") == "hp_printer":
+            event = parse_hp_printer_event(payload, epoch_now if epoch_now is not None else now)
+            if event is None or self._event_key(event) in self.seen:
+                return False
+            revision = (event["status_epoch"], event["published_epoch"])
+            if self.hp_latest_revision is not None and revision <= self.hp_latest_revision:
+                return False
+            self.hp_latest_revision = revision
+            self.seen.append(self._event_key(event))
+            del self.seen[:-self.seen_limit]
+            if event["reason"] == "printed":
+                if self.hp_pending is None:
+                    self.hp_pending = {"event": event, "ready_at": float(now) + 5.0}
+                else:
+                    previous = self.hp_pending["event"]
+                    delta, next_delta = previous.get("delta_pages"), event.get("delta_pages")
+                    event["delta_pages"] = delta + next_delta if delta is not None and next_delta is not None else None
+                    self.hp_pending["event"] = event
+                return False
+            # A newer priority event supersedes an older ordinary balance.
+            self.hp_pending = None
+            if (not allow_hp_immediate or self.pending is not None or self.active(now)
+                    or self.queued or (self.queue_concurrent and now < self.next_queued_at)):
+                self.hp_priority_queue.append(event)
+                del self.hp_priority_queue[:-4]
+                return False
+            return self._start(event, now, queued=True)
         if payload.get("type") == "assistant_response":
             event = parse_assistant_response(payload, epoch_now if epoch_now is not None else now)
             event_key = self._event_key(event) if event is not None else None
@@ -238,7 +316,7 @@ class FlashState:
             return self.tick(now, epoch_now)
         return self._start(event, now)
 
-    def tick(self, now, epoch_now):
+    def tick(self, now, epoch_now, allow_hp=True):
         """Fire the cached occurrence using the local clock, without network I/O."""
         if not self.enabled or epoch_now is None:
             return False
@@ -247,18 +325,32 @@ class FlashState:
                 event = self.queued.pop(0)
                 if _iso_epoch(event["expires_at"]) > epoch_now:
                     return self._start(event, now, queued=True)
-        if self.pending is None:
+        if self.pending is not None:
+            event = self.pending
+            if _iso_epoch(event["expires_at"]) <= epoch_now:
+                self.pending = None
+            elif _iso_epoch(event["due_at"]) <= epoch_now:
+                self.pending = None
+                if self._event_key(event) not in self.seen:
+                    return self._start(event, now)
+        if not allow_hp or self.active(now) or self.queued:
             return False
-        event = self.pending
-        if _iso_epoch(event["expires_at"]) <= epoch_now:
-            self.pending = None
+        if self.queue_concurrent and now < self.next_queued_at:
             return False
-        if _iso_epoch(event["due_at"]) > epoch_now:
-            return False
-        self.pending = None
-        if self._event_key(event) in self.seen:
-            return False
-        return self._start(event, now)
+        while self.hp_priority_queue:
+            event = self.hp_priority_queue.pop(0)
+            if (_iso_epoch(event["expires_at"]) > epoch_now
+                    and (event["status_epoch"], event["published_epoch"]) == self.hp_latest_revision):
+                return self._start(event, now, queued=True)
+        if self.hp_pending is not None:
+            pending = self.hp_pending
+            event = pending["event"]
+            if _iso_epoch(event["expires_at"]) <= epoch_now:
+                self.hp_pending = None
+            elif float(now) >= pending["ready_at"]:
+                self.hp_pending = None
+                return self._start(event, now, queued=True)
+        return False
 
     def _start(self, event, now, queued=False):
         if not queued:
@@ -277,6 +369,8 @@ class FlashState:
         return True
 
     def _event_duration(self, event):
+        if event.get("type") == "hp_printer":
+            return 8
         if event.get("type") == "assistant_response":
             lines = assistant_message_lines(event.get("label"))
             pages = (len(lines) + ASSISTANT_MESSAGE_LINES_PER_PAGE - 1) // ASSISTANT_MESSAGE_LINES_PER_PAGE
@@ -288,6 +382,8 @@ class FlashState:
 
     @staticmethod
     def _event_key(event):
+        if event.get("type") == "hp_printer":
+            return "hp_printer:" + event["id"]
         if event.get("type") == "assistant_response":
             return "assistant_response:" + event["id"]
         return event["id"]
@@ -307,6 +403,9 @@ class FlashState:
             self.clear()
             self.pending = None
             self.queued = []
+            self.hp_pending = None
+            self.hp_priority_queue = []
+            self.hp_latest_revision = None
 
     def active(self, now):
         return (
@@ -318,6 +417,12 @@ class FlashState:
         if self.event is None:
             return None
         event = self.event
+        if event.get("type") == "hp_printer":
+            result = dict(event["screen"])
+            result.update({"kind": "hp_printer_flash", "id": "hp-flash-" + event["id"],
+                           "reason": event["reason"], "delta_pages": event["delta_pages"],
+                           "duration_seconds": self.active_duration_seconds})
+            return result
         return {
             "id": "flash-" + event["id"],
             "kind": "flash",

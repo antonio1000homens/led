@@ -54,13 +54,14 @@ from wifi_isolation_window import WifiIsolationWindow
 from screen_client import ClockState, ScreenClient, ScreenRotation, attach_shared_weather
 from christmas_tracker import with_christmas_tracker
 from cron_schedule import cron_matches_local
-from mqtt_screens import MqttScreenState, recycling_policy
+from mqtt_screens import MqttScreenState, recycling_policy, _epoch
 from football_screens import (
     FootballPresentationQueue, FootballScreenState, football_post_expired,
     football_presentation_expired,
 )
 from football_events import FootballEventQueue
-from timer_state import TimerState, OvenTimerState, TimerRotation
+from timer_state import (TimerState, OvenTimerState, TimerRotation,
+                         accept_timer_message)
 from presentation_priority import select_presentation
 from matrix_config import (
     MATRIX_DIAGNOSTIC_COLOR_COUNTER,
@@ -345,7 +346,7 @@ football_screens = FootballScreenState(
 )
 football_presentations = FootballPresentationQueue()
 football_events = FootballEventQueue(
-    enabled=getattr(settings, "FOOTBALL_EVENT_OVERLAYS_ENABLED", True),
+    enabled=getattr(settings, "FOOTBALL_EVENT_OVERLAYS_ENABLED", False),
     goal_seconds=getattr(settings, "FOOTBALL_GOAL_OVERLAY_SECONDS", 4),
     status_seconds=getattr(settings, "FOOTBALL_STATUS_OVERLAY_SECONDS", 3),
     disabled=getattr(settings, "FOOTBALL_EVENT_OVERLAYS_DISABLED", ()),
@@ -416,9 +417,17 @@ def _flash_started(now):
 
 
 def _service_reminder_clock(now):
-    if not flash.enabled or (flash.pending is None and not flash.queued):
+    hp_work_pending = bool(getattr(flash, "hp_pending", None)
+                           or getattr(flash, "hp_priority_queue", None))
+    if not flash.enabled or (flash.pending is None and not flash.queued and not hp_work_pending):
         return False
-    if flash.tick(now, _reminder_epoch(now)):
+    epoch_now = _reminder_epoch(now)
+    if hp_work_pending:
+        timer_active = _selected_timer(epoch_now, now) is not None
+        started = flash.tick(now, epoch_now, allow_hp=not timer_active)
+    else:
+        started = flash.tick(now, epoch_now)
+    if started:
         _flash_started(now)
         return True
     return False
@@ -501,6 +510,30 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
             settings, "MQTT_ASSISTANT_RESPONSE_TOPIC",
             "led/flash/assistant-response",
         )
+        hp_printer_topic = getattr(settings, "MQTT_HP_PRINTER_TOPIC", "led/flash/hp-printer")
+        if topic == hp_printer_topic:
+            epoch_now = _reminder_epoch(now)
+            if epoch_now is None:
+                print("HP printer event ignored: clock not synchronized")
+                return
+            try:
+                import json as _json
+                event_data = _json.loads(payload) if isinstance(payload, (str, bytes, bytearray)) else payload
+                incoming_screen = event_data.get("screen", {}) if isinstance(event_data, dict) else {}
+                incoming_status = incoming_screen.get("status_at")
+                current = next((item for item in mqtt_screens.screens(epoch_now)
+                                if item.get("id") == "hp-printer"), None)
+                if (current and incoming_status and current.get("status_at")
+                        and _epoch(incoming_status) < _epoch(current["status_at"])):
+                    print("HP printer event ignored: status older than retained screen")
+                    return
+            except (ValueError, TypeError, AttributeError):
+                pass
+            timer_active = _selected_timer(epoch_now, now) is not None
+            if flash.accept(payload, now, epoch_now=epoch_now,
+                            allow_hp_immediate=not timer_active):
+                _flash_started(now)
+            return
         if topic in (settings.MQTT_TOPIC, assistant_topic):
             epoch_now = _reminder_epoch(now)
             if epoch_now is None:
@@ -510,20 +543,18 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                 _flash_started(now)
             return
         timer_topic = str(getattr(settings, "MQTT_TIMER_TOPIC", "led/timer/+"))
-        timer_prefix = timer_topic[:-1] if timer_topic.endswith("/+") else ""
-        if not timer_prefix:
-            print("TIMER ignored: subscription must end in /+")
-            return
         oven_topic = getattr(settings, "MQTT_OVEN_TIMER_TOPIC", "led/timers/oven")
-        if topic == oven_topic or topic.startswith(timer_prefix):
-            is_oven = topic == oven_topic
-            epoch_now = clock.epoch(now) if is_oven else _reminder_epoch(now)
-            device = "oven" if is_oven else topic[len(timer_prefix):]
-            timer_store = oven_timer if is_oven else timer_states.get(device)
-            if timer_store is None or "/" in device:
+        handled, is_oven, accepted, reason = accept_timer_message(
+            topic, payload, timer_topic, oven_topic, timer_states, oven_timer,
+            clock.epoch(now), _reminder_epoch(now), now,
+        )
+        if handled:
+            if reason == "subscription_must_end_in_slash_plus":
+                print("TIMER ignored: subscription must end in /+")
+                return
+            if reason == "unsupported_device":
                 print("TIMER ignored: unsupported device")
                 return
-            accepted, reason = timer_store.accept(payload, epoch_now, now)
             if not accepted:
                 print("TIMER snapshot rejected reason={}".format(reason))
                 return

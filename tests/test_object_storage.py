@@ -1,11 +1,13 @@
 import json
 import unittest
+from unittest.mock import patch
 
 from backend.object_storage import (
     JsonObjectStore,
     MirroredJsonObjectStore,
     RefreshingR2Client,
     create_json_object_store,
+    _cached_r2_client,
 )
 
 
@@ -85,17 +87,15 @@ class ObjectStorageTests(unittest.TestCase):
         self.assertEqual(store.get_json("missing", {"feeds": {}}), {"feeds": {}})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 
 class RefreshingR2ClientTests(unittest.TestCase):
     class FakeSSM:
         def __init__(self):
             self.access_key_id = "old"
+            self.calls = 0
 
         def get_parameter(self, **_kwargs):
+            self.calls += 1
             return {"Parameter": {"Value": json.dumps({
                 "access_key_id": self.access_key_id,
                 "secret_access_key": "test-secret",
@@ -140,3 +140,80 @@ class RefreshingR2ClientTests(unittest.TestCase):
         ssm.access_key_id = "rotated"
         client.put_object(Bucket="test", Key="a", Body=b"{}")
         self.assertEqual(used, ["old", "rotated"])
+
+
+    def test_default_refresh_reduces_per_minute_decrypts(self):
+        ssm, now = self.FakeSSM(), [0.0]
+        client = RefreshingR2Client(
+            "test-account", "/led/deploy/test",
+            ssm_client=ssm, clock=lambda: now[0],
+            client_factory=lambda key, secret: FakeS3(),
+        )
+        for minute in range(60):
+            now[0] = minute * 60.0
+            client.put_object(Bucket="test", Key="a", Body=b"{}")
+            client.get_object(Bucket="test", Key="a")
+        self.assertEqual(ssm.calls, 1)
+        now[0] = 3600.0
+        client.put_object(Bucket="test", Key="a", Body=b"{}")
+        self.assertEqual(ssm.calls, 2)
+
+    def test_non_auth_failure_does_not_decrypt_again(self):
+        ssm = self.FakeSSM()
+        class Client:
+            def get_object(self, **_kwargs):
+                raise RuntimeError("network error")
+        client = RefreshingR2Client(
+            "test-account", "/led/deploy/test", ssm_client=ssm,
+            client_factory=lambda key, secret: Client(),
+        )
+        with self.assertRaisesRegex(RuntimeError, "network error"):
+            client.get_object(Bucket="test", Key="a")
+        self.assertEqual(ssm.calls, 1)
+
+
+class WarmR2StoreTests(unittest.TestCase):
+    def setUp(self):
+        _cached_r2_client.cache_clear()
+        self.addCleanup(_cached_r2_client.cache_clear)
+        self.env = {
+            "STATE_STORAGE_BACKEND": "r2",
+            "CLOUDFLARE_ACCOUNT_ID": "a" * 32,
+            "R2_CREDENTIALS_PARAMETER_NAME": "/led/deploy/test",
+        }
+
+    def test_repeated_store_creation_shares_client_and_decryption(self):
+        ssm = RefreshingR2ClientTests.FakeSSM()
+        with patch("backend.object_storage.RefreshingR2Client", side_effect=lambda account, name:
+                   RefreshingR2Client(account, name, ssm_client=ssm,
+                                      client_factory=lambda key, secret: FakeS3())):
+            first = create_json_object_store("site", self.env, s3_client=FakeS3())
+            first.put_json("api/screens", {"screens": []}, cache_control="no-store")
+            second = create_json_object_store("site", self.env, s3_client=FakeS3())
+            self.assertIs(first.client, second.client)
+            self.assertEqual(second.get_json("api/screens", None), {"screens": []})
+            self.assertEqual(ssm.calls, 1)
+            other = create_json_object_store(
+                "site", {**self.env, "R2_CREDENTIALS_PARAMETER_NAME": "/led/deploy/other"},
+                s3_client=FakeS3(),
+            )
+            self.assertIsNot(other.client, first.client)
+            self.assertEqual(ssm.calls, 1)  # lazy, no read until needed
+
+    def test_injected_ssm_is_not_shared(self):
+        first = create_json_object_store(
+            "site", self.env, s3_client=FakeS3(), ssm_client=RefreshingR2ClientTests.FakeSSM(),
+        )
+        second = create_json_object_store(
+            "site", self.env, s3_client=FakeS3(), ssm_client=RefreshingR2ClientTests.FakeSSM(),
+        )
+        self.assertIsNot(first.client, second.client)
+
+    def test_s3_only_never_creates_r2_client(self):
+        with patch("backend.object_storage.RefreshingR2Client") as factory:
+            create_json_object_store("site", {"STATE_STORAGE_BACKEND": "s3"}, s3_client=FakeS3())
+            factory.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -301,7 +301,7 @@ No score, live clock, goal event or changing countdown is embedded in PRE.
 
 ## Match-event overlays (#358)
 
-Optional local settings FOOTBALL_EVENT_OVERLAYS_ENABLED (default true),
+Optional local settings FOOTBALL_EVENT_OVERLAYS_ENABLED (default false),
 FOOTBALL_GOAL_OVERLAY_SECONDS (4), FOOTBALL_STATUS_OVERLAY_SECONDS (3),
 and FOOTBALL_EVENT_OVERLAYS_DISABLED (tuple of event keys) control the overlay.
 Durations are clamped to 1–8 seconds. The 256x32 renderer uses a cached indexed
@@ -323,5 +323,4 @@ resumed and cancelled are supported on accepted IN snapshots when observed in
 an existing session; producers must establish the actual semantics first
 (nrwindsor #10). Explicit changed score shows SCORE CORRECTED, not GOAL
 CANCELLED without cancellation evidence. Existing score reconciliation bugs
-remain tracked in #357; do not deploy this overlay ahead of that fix and
-physical acceptance. No admin backend schema change in this draft.
+remain tracked in #357; keep overlays disabled until that fix, verified producer lifecycle signals (nrwindsor #10), and physical acceptance. Merging dormant code is not approval to enable the overlays. No admin backend schema change in this draft.

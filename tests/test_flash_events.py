@@ -9,6 +9,7 @@ from flash_events import (
     assistant_message_lines,
     assistant_message_page,
     parse_assistant_response,
+    parse_hp_printer_event,
     parse_flash_event,
     _iso_epoch,
 )
@@ -38,6 +39,84 @@ ASSISTANT = {
 
 
 class FlashEventTests(unittest.TestCase):
+    def test_hp_printer_event_contract_dedup_and_stale_revision(self):
+        screen = {
+            "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
+            "duration_seconds": 8, "source": "homeassistant",
+            "status_at": "2099-01-01T12:00:00Z", "counter_read_at": None,
+            "period_start": "2098-12-01", "renewal_date": "2099-01-02",
+            "monthly_allowance": 50, "monthly_remaining": 48,
+            "rollover_remaining": 2, "total_remaining": 50,
+            "low_threshold": 40, "overprint_pages": None, "status": "ok", "stale": False,
+        }
+        event = {"schema_version": 1, "type": "hp_printer", "event": "due",
+                 "id": "print-1", "published_at": "2099-01-01T12:00:01Z",
+                 "expires_at": "2099-01-01T12:02:01Z", "source": "homeassistant",
+                 "reason": "printed", "delta_pages": -2, "screen": screen}
+        self.assertIsNotNone(parse_hp_printer_event(event, 0))
+        self.assertIsNone(parse_hp_printer_event(dict(event, expires_at="2099-01-01T12:03:00Z"), 0))
+        state = FlashState(enabled=True)
+        self.assertFalse(state.accept(event, 5, epoch_now=0))
+        self.assertTrue(state.tick(10, 0))
+        self.assertEqual(state.screen()["kind"], "hp_printer_flash")
+        self.assertFalse(state.accept(event, 6, epoch_now=0))
+        older = dict(event, id="old", published_at="2099-01-01T12:00:02Z",
+                     screen=dict(screen, status_at="2099-01-01T11:59:00Z"))
+        self.assertFalse(state.accept(older, 6, epoch_now=0))
+
+    def test_hp_print_burst_coalesces_latest_balance_and_signed_deltas(self):
+        screen = {
+            "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
+            "duration_seconds": 8, "source": "homeassistant",
+            "status_at": "2099-01-01T12:00:00Z", "counter_read_at": None,
+            "period_start": None, "renewal_date": None,
+            "monthly_allowance": 50, "monthly_remaining": 48,
+            "rollover_remaining": 2, "total_remaining": 50,
+            "low_threshold": 40, "overprint_pages": None, "status": "ok", "stale": False,
+        }
+        def event(event_id, minute, balance, delta):
+            current = dict(screen, status_at=f"2099-01-01T12:{minute:02d}:00Z",
+                           total_remaining=balance, monthly_remaining=balance - 2)
+            return {"schema_version": 1, "type": "hp_printer", "event": "due",
+                    "id": event_id, "published_at": f"2099-01-01T12:{minute:02d}:01Z",
+                    "expires_at": f"2099-01-01T12:{minute + 2:02d}:01Z", "source": "homeassistant",
+                    "reason": "printed", "delta_pages": delta, "screen": current}
+        state = FlashState(enabled=True)
+        self.assertFalse(state.accept(event("p1", 0, 50, -1), 10, epoch_now=0))
+        self.assertFalse(state.accept(event("p2", 1, 49, -2), 12, epoch_now=0))
+        self.assertFalse(state.tick(14, 0))
+        self.assertTrue(state.tick(15, 0))
+        visible = state.screen()
+        self.assertEqual(visible["total_remaining"], 49)
+        self.assertEqual(visible["delta_pages"], -3)
+
+    def test_hp_priority_event_waits_for_reminder_and_timer_priority(self):
+        screen = {
+            "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
+            "duration_seconds": 8, "source": "homeassistant",
+            "status_at": "2099-01-01T12:00:00Z", "counter_read_at": None,
+            "period_start": None, "renewal_date": None, "monthly_allowance": 50,
+            "monthly_remaining": 48, "rollover_remaining": 2, "total_remaining": 50,
+            "low_threshold": 40, "overprint_pages": None, "status": "ok", "stale": False,
+        }
+        event = {"schema_version": 1, "type": "hp_printer", "event": "due",
+                 "id": "priority-1", "published_at": "2099-01-01T12:00:01Z",
+                 "expires_at": "2099-01-01T12:02:01Z", "source": "homeassistant",
+                 "reason": "low_balance", "screen": screen}
+        state = FlashState(enabled=True)
+        due = {**EVENT, "due_at": "2026-09-21T17:00:00Z", "expires_at": "2026-09-21T17:05:00Z"}
+        self.assertTrue(state.accept(due, 0, epoch_now=_iso_epoch(due["due_at"])))
+        self.assertFalse(state.accept(event, 1, epoch_now=0))
+        self.assertFalse(state.tick(4, 0))
+        self.assertTrue(state.tick(5, 0))
+        self.assertEqual(state.screen()["kind"], "hp_printer_flash")
+
+        deferred = FlashState(enabled=True)
+        self.assertFalse(deferred.accept(event, 0, epoch_now=0, allow_hp_immediate=False))
+        self.assertFalse(deferred.tick(1, 0, allow_hp=False))
+        self.assertTrue(deferred.tick(2, 0))
+        self.assertEqual(deferred.screen()["reason"], "low_balance")
+
     def test_assistant_text_wraps_into_quote_style_pages(self):
         self.assertEqual(
             assistant_message_lines("Alpha beta gamma delta epsilon"),
@@ -299,12 +378,14 @@ class FakeSettings:
     MQTT_ASSISTANT_RESPONSE_TOPIC = "led/flash/assistant-response"
     MQTT_SCREENS_TOPIC = "led/screens/+"
     MQTT_FOOTBALL_TOPIC = "led/football/+"
+    MQTT_OVEN_TIMER_TOPIC = "led/timers/oven"
 
 
 class FakeMqtt:
-    def __init__(self, callback_payload=None, fail_loop=False):
+    def __init__(self, callback_payload=None, fail_loop=False, callback_topic=None):
         self.callback_payload = callback_payload
         self.fail_loop = fail_loop
+        self.callback_topic = callback_topic or FakeSettings.MQTT_TOPIC
         self.on_message = None
         self.subscriptions = []
         self.connected = False
@@ -332,11 +413,79 @@ class FakeMqtt:
         if self.fail_loop:
             raise OSError("broker disconnected")
         if self.callback_payload is not None and self.on_message:
-            self.on_message(self, FakeSettings.MQTT_TOPIC, self.callback_payload)
+            self.on_message(self, self.callback_topic, self.callback_payload)
             self.callback_payload = None
 
 
 class MqttTransportTests(unittest.TestCase):
+    def test_custom_oven_topic_is_subscribed_again_after_reconnect(self):
+        class CustomSettings(FakeSettings):
+            MQTT_OVEN_TIMER_TOPIC = "home/oven/countdown"
+
+        first = FakeMqtt(fail_loop=True)
+        second = FakeMqtt()
+        clients = [first, second]
+        transport = FlashMqttClient(
+            CustomSettings, lambda topic, payload: None,
+            mqtt_factory=lambda settings: clients.pop(0),
+        )
+        transport.poll(0)
+        transport.poll(5)
+        expected = [
+            ("led/flash/reminder", 1),
+            ("led/flash/assistant-response", 1),
+            ("led/screens/+", 1),
+            ("led/football/+", 1),
+            ("led/timer/+", 1),
+            ("home/oven/countdown", 1),
+            ("led/flash/hp-printer", 1),
+        ]
+        self.assertEqual(second.subscriptions, expected)
+
+    def test_invalid_alexa_wildcard_does_not_block_oven_subscription(self):
+        class InvalidAlexaSettings(FakeSettings):
+            MQTT_TIMER_TOPIC = "led/timer"
+
+        client = FakeMqtt()
+        transport = FlashMqttClient(
+            InvalidAlexaSettings, lambda topic, payload: None,
+            mqtt_factory=lambda settings: client,
+        )
+        transport.poll(0)
+
+        self.assertTrue(transport.connected)
+        self.assertIn(("led/timers/oven", 1), client.subscriptions)
+        self.assertNotIn(("led/timer", 1), client.subscriptions)
+
+    def test_retained_oven_snapshot_routes_after_reconnect(self):
+        from timer_state import OvenTimerState, accept_timer_message
+
+        retained = '{"state":"active","ends_at":1800000060}'
+        first = FakeMqtt(fail_loop=True)
+        second = FakeMqtt(
+            callback_payload=retained,
+            callback_topic="led/timers/oven",
+        )
+        clients = [first, second]
+        oven = OvenTimerState()
+        routed = []
+
+        def receive(topic, payload):
+            routed.append(accept_timer_message(
+                topic, payload, "led/timer/+", "led/timers/oven", {}, oven,
+                1800000000, 1800000000, 1,
+            ))
+
+        transport = FlashMqttClient(
+            FakeSettings, receive, mqtt_factory=lambda settings: clients.pop(0),
+        )
+        transport.poll(0)
+        transport.poll(5)
+
+        self.assertIn(("led/timers/oven", 1), second.subscriptions)
+        self.assertEqual(routed, [(True, True, True, "accepted")])
+        self.assertEqual(oven.selected(1800000000, 2)["remaining_seconds"], 59)
+
     def test_startup_delay_prevents_mqtt_connection_until_deadline(self):
         attempts = []
 
@@ -386,7 +535,7 @@ class MqttTransportTests(unittest.TestCase):
         transport.set_enabled(True)
         transport.poll(2)
         self.assertTrue(transport.connected)
-        self.assertEqual(second.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1)])
+        self.assertEqual(second.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1), ("led/flash/hp-printer", 1)])
 
     def test_runtime_disable_before_first_poll_prevents_connection(self):
         attempts = []
@@ -408,7 +557,7 @@ class MqttTransportTests(unittest.TestCase):
         client = FakeMqtt(json_payload := '{"id":"x","type":"reminder","label":"Hi","expires_at":"2099-01-01T00:00:00Z"}')
         transport = FlashMqttClient(FakeSettings, lambda topic, payload: received.append((topic, payload)), mqtt_factory=lambda settings: client)
         transport.poll(0)
-        self.assertEqual(client.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1)])
+        self.assertEqual(client.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1), ("led/flash/hp-printer", 1)])
         self.assertEqual(received, [("led/flash/reminder", json_payload)])
         self.assertEqual(client.loop_timeouts, [MQTT_SOCKET_TIMEOUT_SECONDS])
 
@@ -461,7 +610,7 @@ class MqttTransportTests(unittest.TestCase):
         self.assertEqual(client.loop_calls, 1)
         transport.poll(5)
         self.assertEqual(client.loop_calls, 2)
-        self.assertEqual(client.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1)])
+        self.assertEqual(client.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1), ("led/flash/hp-printer", 1)])
 
     def test_initial_failure_is_contained_and_later_connect_retries(self):
         attempts = []
@@ -515,7 +664,7 @@ class MqttTransportTests(unittest.TestCase):
         transport.poll(5)
         self.assertTrue(transport.connected)
         self.assertEqual(clients, [])
-        self.assertEqual(second.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1)])
+        self.assertEqual(second.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1), ("led/flash/hp-printer", 1)])
 
     def test_mqtt_outage_does_not_block_http_screen_fetch(self):
         from screen_client import ScreenClient

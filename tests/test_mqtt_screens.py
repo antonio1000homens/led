@@ -135,6 +135,28 @@ class MqttScreenStateTests(unittest.TestCase):
     def test_json_string_payload_is_accepted(self):
         self.assertTrue(self.state.accept("led/screens/recycling", json.dumps(snapshot()), self.now))
 
+    def test_hp_printer_accepts_coherent_status_and_distinguishes_unknown_from_zero(self):
+        screen = {
+            "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
+            "duration_seconds": 8, "source": "homeassistant",
+            "status_at": "2099-01-01T12:00:00Z", "counter_read_at": None,
+            "period_start": "2098-12-01", "renewal_date": "2099-01-02",
+            "monthly_allowance": 50, "monthly_remaining": 0,
+            "rollover_remaining": 0, "total_remaining": 0,
+            "low_threshold": 40, "overprint_pages": None, "status": "exhausted", "stale": True,
+        }
+        value = {"schema_version": 1, "event": "upsert",
+                 "published_at": "2099-01-01T12:00:00Z",
+                 "expires_at": "2099-01-01T15:00:00Z", "source": "homeassistant",
+                 "screen": screen}
+        self.assertTrue(self.state.accept("led/screens/hp-printer", value, self.now))
+        unknown = dict(screen, monthly_remaining=None, total_remaining=None)
+        self.assertTrue(self.state.accept("led/screens/hp-printer", dict(value,
+            published_at="2099-01-01T12:01:00Z", screen=unknown), self.now))
+        inconsistent = dict(screen, total_remaining=1)
+        self.assertFalse(self.state.accept("led/screens/hp-printer", dict(value,
+            published_at="2099-01-01T12:02:00Z", screen=inconsistent), self.now))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,11 +13,14 @@ class ControlPlaneInfrastructureTests(unittest.TestCase):
         self.docs = (ROOT / "docs" / "CONTROL_PLANE.md").read_text(encoding="utf-8")
 
     def test_runtime_config_is_on_demand_encrypted_dynamodb(self):
-        self.assertIn("RuntimeConfigTable:", self.template)
-        self.assertIn("Type: AWS::DynamoDB::Table", self.template)
-        self.assertIn("BillingMode: PAY_PER_REQUEST", self.template)
-        self.assertIn("SSESpecification: {SSEEnabled: true}", self.template)
-        self.assertIn("DeletionPolicy: Retain", self.template)
+        table = self.template.split("\n  RuntimeConfigTable:\n", 1)[1].split("\n  PublisherRole:\n", 1)[0]
+        self.assertIn("Type: AWS::DynamoDB::Table", table)
+        self.assertIn("TableName: led-runtime-config", table)
+        self.assertIn("BillingMode: PAY_PER_REQUEST", table)
+        self.assertIn("SSESpecification: {SSEEnabled: false}", table)
+        self.assertNotIn("KMSMasterKeyId", table)
+        self.assertIn("DeletionPolicy: Retain", table)
+        self.assertIn("UpdateReplacePolicy: Retain", table)
 
     def test_publisher_only_reads_runtime_config_and_control_role_cannot_read_provider_secrets(self):
         publisher = self.template.split("PublisherRole:", 1)[1].split("PublisherLogGroup:", 1)[0]
