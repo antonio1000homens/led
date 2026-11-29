@@ -44,6 +44,8 @@ MQTT_ASSISTANT_RESPONSE_TOPIC = "led/flash/assistant-response"
 MQTT_SCREENS_TOPIC = "led/screens/+"
 MQTT_FOOTBALL_TOPIC = "led/football/+"
 MQTT_TIMER_TOPIC = "led/timer/+"
+# Separate retained Home Assistant oven snapshot; Alexa keeps its own wildcard.
+MQTT_OVEN_TIMER_TOPIC = "led/timers/oven"
 MQTT_FOOTBALL_ENABLED = True
 MQTT_BOARD_STATUS_TOPIC = "led/board/screen"
 MQTT_BOARD_HEALTH_TOPIC = "led/board/health"

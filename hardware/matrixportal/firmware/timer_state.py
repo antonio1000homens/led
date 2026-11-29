@@ -509,6 +509,36 @@ class OvenTimerState:
         return result
 
 
+def accept_timer_message(topic, payload, timer_topic, oven_topic,
+                         timer_states, oven_timer, oven_epoch,
+                         alexa_epoch, now_monotonic):
+    """Route one MQTT timer snapshot to the independent oven or Alexa store.
+
+    Returns (handled, is_oven, accepted, reason). An unrelated topic is not
+    handled, allowing the caller to continue routing other MQTT families.
+    """
+    if topic == oven_topic:
+        device = "oven"
+        store = oven_timer
+        epoch_now = oven_epoch
+        is_oven = True
+    else:
+        timer_topic = str(timer_topic)
+        timer_prefix = timer_topic[:-1] if timer_topic.endswith("/+") else ""
+        if not timer_prefix:
+            return True, False, False, "subscription_must_end_in_slash_plus"
+        if not isinstance(topic, str) or not topic.startswith(timer_prefix):
+            return False, False, False, "unhandled_topic"
+        device = topic[len(timer_prefix):]
+        store = timer_states.get(device)
+        epoch_now = alexa_epoch
+        is_oven = False
+    if store is None or "/" in device:
+        return True, is_oven, False, "unsupported_device"
+    accepted, reason = store.accept(payload, epoch_now, now_monotonic)
+    return True, is_oven, accepted, reason
+
+
 class TimerRotation:
     """Fair, monotonic dwell across independent timer IDs and the oven."""
     def __init__(self, dwell_seconds=6):
