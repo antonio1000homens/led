@@ -102,6 +102,7 @@ jobs:
           test -f /tmp/circuitpy/gtsr4.pem
           test -f /tmp/circuitpy/boot.py
           test -f /tmp/circuitpy/wifi_startup.py
+          test -f /tmp/circuitpy/timer_state.py
 
       - name: Compile CircuitPython-compatible source
         run: python -m compileall -q code.py hardware/matrixportal shared

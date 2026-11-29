@@ -1,9 +1,86 @@
 import unittest
-from timer_state import TimerState, OvenTimerState, TimerRotation, iso_epoch
+from timer_state import (TimerState, OvenTimerState, TimerRotation, iso_epoch,
+                         accept_timer_message)
 from timer_visuals import OVEN_ROWS, OVEN_SYMBOLS, oven_heat_positions, clock_layout
 from flash_events import FlashState
+import settings
 
 class OvenTests(unittest.TestCase):
+    def test_default_oven_topic_is_explicit_and_separate_from_alexa(self):
+        self.assertEqual(settings.MQTT_TIMER_TOPIC, "led/timer/+")
+        self.assertEqual(settings.MQTT_OVEN_TIMER_TOPIC, "led/timers/oven")
+
+    def test_topic_router_accepts_ha_contract_without_changing_alexa_contract(self):
+        now = iso_epoch("2026-11-28T17:00:00Z")
+        oven = OvenTimerState()
+        alexa = TimerState("living-room-alexa")
+        stores = {"living-room-alexa": alexa}
+
+        handled, is_oven, accepted, reason = accept_timer_message(
+            "led/timers/oven",
+            '{"state":"active","ends_at":%d}' % (now + 60),
+            "led/timer/+", "led/timers/oven", stores, oven,
+            now, now, 0,
+        )
+        self.assertEqual((handled, is_oven, accepted, reason),
+                         (True, True, True, "accepted"))
+        self.assertEqual(oven.selected(now, 1)["remaining_seconds"], 59)
+
+        handled, is_oven, accepted, reason = accept_timer_message(
+            "led/timers/oven", '{"state":"active","ends_at":%d}' % (now + 90),
+            "broken-wildcard", "led/timers/oven", stores, oven,
+            now, now, 1,
+        )
+        self.assertEqual((handled, is_oven, accepted, reason),
+                         (True, True, True, "accepted"))
+        self.assertEqual(oven.selected(now + 1, 2)["remaining_seconds"], 89)
+
+        snapshot = {
+            "schema_version": 1,
+            "event": "upsert",
+            "source": "homeassistant",
+            "device": "living-room-alexa",
+            "published_at": "2026-11-28T17:00:00Z",
+            "timers": [{"timer_id": "a", "state": "running",
+                        "ends_at": "2026-11-28T17:01:00Z"}],
+        }
+        handled, is_oven, accepted, reason = accept_timer_message(
+            "led/timer/living-room-alexa", snapshot,
+            "led/timer/+", "led/timers/oven", stores, oven,
+            now, now, 0,
+        )
+        self.assertEqual((handled, is_oven, accepted, reason),
+                         (True, False, True, "accepted"))
+        self.assertEqual(alexa.selected(now, 1)["timer_id"], "a")
+
+        handled, _, _, reason = accept_timer_message(
+            "led/timers/not-oven", '{"state":"idle","ends_at":null}',
+            "led/timer/+", "led/timers/oven", stores, oven,
+            now, now, 0,
+        )
+        self.assertFalse(handled)
+        self.assertEqual(reason, "unhandled_topic")
+
+    def test_topic_router_honours_custom_oven_topic_and_missing_clock(self):
+        now = 1800000000
+        oven = OvenTimerState()
+        handled, is_oven, accepted, reason = accept_timer_message(
+            "home/oven/countdown", '{"state":"active","ends_at":1800000060}',
+            "led/timer/+", "home/oven/countdown", {}, oven,
+            None, None, 0,
+        )
+        self.assertEqual((handled, is_oven, accepted, reason),
+                         (True, True, True, "accepted"))
+        self.assertIsNone(oven.selected(None, 1))
+        self.assertEqual(oven.selected(now, 2)["remaining_seconds"], 60)
+        handled, is_oven, accepted, reason = accept_timer_message(
+            "home/oven/countdown", '{"state":"active","ends_at":true}',
+            "led/timer/+", "home/oven/countdown", {}, oven,
+            now, now, 3,
+        )
+        self.assertEqual((handled, is_oven, accepted), (True, True, False))
+        self.assertIn("invalid oven deadline", reason)
+
     def test_lifecycle_and_clock(self):
         t = OvenTimerState()
         now = 1800000000
