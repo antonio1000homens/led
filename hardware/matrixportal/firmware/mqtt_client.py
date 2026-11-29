@@ -195,6 +195,8 @@ class FlashMqttClient:
                 print("MQTT Alexa timer subscription skipped: invalid wildcard")
             oven_topic = getattr(self.settings, "MQTT_OVEN_TIMER_TOPIC", "led/timers/oven")
             self.client.subscribe(oven_topic, qos=1)
+            hp_printer_topic = getattr(self.settings, "MQTT_HP_PRINTER_TOPIC", "led/flash/hp-printer")
+            self.client.subscribe(hp_printer_topic, qos=1)
             self.connected = True
             self.connect_successes += 1
             self.next_loop = now

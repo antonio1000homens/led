@@ -84,6 +84,14 @@ class FootballScreenTests(unittest.TestCase):
         self.state = FootballScreenState()
         self.now = epoch("2026-10-26T20:00:00Z")
 
+    def test_legacy_goalapi_event_aliases_are_normalized(self):
+        from football_screens import _normalize
+        payload = snapshot(status="IN", source="nrwindsor", provider="goalapi",
+                           id="legacy-goal", event="goal.scored")
+        item = _normalize("led/football/sporting_cp", payload)
+        self.assertEqual(item["event_id"], "legacy-goal")
+        self.assertEqual(item["event_type"], "goal.scored")
+
     def test_retained_topics_recover_each_team_independently(self):
         sporting = snapshot()
         millwall = snapshot("millwall", team_name="Millwall FC")

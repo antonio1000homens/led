@@ -90,6 +90,8 @@ def _valid_screen(screen, slot):
         return False
     if not isinstance(screen.get("id"), str) or not screen["id"].strip() or screen["id"] != slot:
         return False
+    if screen.get("kind") == "hp_printer":
+        return slot == "hp-printer" and _valid_hp_printer(screen)
     if screen.get("kind") != "bin_collection" or not _positive_finite(screen.get("duration_seconds")):
         return False
     if not _positive_finite(screen.get("slide_speed")):
@@ -114,6 +116,57 @@ def _valid_screen(screen, slot):
             return False
         collection_ids.append(item["id"])
     return isinstance(screen.get("title"), str) and bool(screen["title"].strip())
+
+
+def _valid_hp_printer(screen):
+    """Validate a complete Home Assistant allowance snapshot."""
+    import re
+
+    def integer(name, nullable=False):
+        value = screen.get(name)
+        return (nullable and value is None) or (
+            type(value) is int and value >= 0
+        )
+
+    def date(name, nullable=False):
+        value = screen.get(name)
+        if nullable and value is None:
+            return True
+        if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            return False
+        try:
+            _epoch(value + "T00:00:00Z")
+            return True
+        except ValueError:
+            return False
+
+    required = ("monthly_allowance", "monthly_remaining", "rollover_remaining", "total_remaining")
+    if not all(integer(name, True) for name in required):
+        return False
+    for name in ("low_threshold", "overprint_pages"):
+        if not integer(name, True):
+            return False
+    if screen.get("monthly_remaining") is not None and screen.get("monthly_allowance") is not None and screen["monthly_remaining"] > screen["monthly_allowance"]:
+        return False
+    known = [screen.get(name) for name in ("monthly_remaining", "rollover_remaining")]
+    if screen.get("total_remaining") is not None and all(value is not None for value in known) and screen["total_remaining"] != sum(known):
+        return False
+    if not date("period_start", True) or not date("renewal_date", True):
+        return False
+    if not isinstance(screen.get("status_at"), str):
+        return False
+    if screen.get("status") not in ("ok", "low", "exhausted", "unknown"):
+        return False
+    for name in ("status_at", "counter_read_at"):
+        if screen.get(name) is not None:
+            try:
+                _epoch(screen[name])
+            except ValueError:
+                return False
+    return (screen.get("source") == "homeassistant" and
+            isinstance(screen.get("title"), str) and bool(screen["title"].strip()) and
+            type(screen.get("stale")) is bool and
+            _positive_finite(screen.get("duration_seconds")))
 
 
 class MqttScreenState:

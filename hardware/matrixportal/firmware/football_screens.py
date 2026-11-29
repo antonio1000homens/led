@@ -506,6 +506,14 @@ def _normalize(topic, payload, prefix="led/football/"):
     nrwindsor_goalapi = source == "nrwindsor" and provider == "goalapi"
     if not (homeassistant_teamtracker or nrwindsor_goalapi):
         return None
+    if nrwindsor_goalapi:
+        # Older bridge messages used event/id instead of event_type/event_id.
+        # The canonical fields take precedence; all values are validated below.
+        payload = dict(payload)
+        if payload.get("event_id") is None and payload.get("id") is not None:
+            payload["event_id"] = payload["id"]
+        if payload.get("event_type") is None and payload.get("event") is not None:
+            payload["event_type"] = payload["event"]
     if not isinstance(topic, str) or not topic.startswith(prefix):
         return None
     team_key = topic[len(prefix):]

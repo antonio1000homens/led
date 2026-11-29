@@ -1801,6 +1801,8 @@ class MatrixDisplay:
                 return "football_team_color"
         if kind == "flash":
             return "queue_rows"
+        if kind == "hp_printer_flash":
+            return "queue_rows"
         if kind == "today":
             return "today_date"
         if kind == "calendar_agenda" and screen.get("source") in ("todoist", "cubs_ics"):
@@ -5219,6 +5221,10 @@ class MatrixDisplay:
             self._show_bin_collection(screen, clock_time, clock_date, phase)
             return
 
+        if not empty_state and kind in ("hp_printer", "hp_printer_flash"):
+            self._show_hp_printer(screen, phase)
+            return
+
         if not empty_state and kind == "christmas_tracker":
             self._show_christmas_tracker(phase, clock_date)
             return
@@ -5315,6 +5321,106 @@ class MatrixDisplay:
         else:
             self._label(group, clock_time, 0xFFAA00, CLOCK_X + offset, 3)
         self._present(group)
+
+
+    def _show_hp_printer(self, screen, phase):
+        """Render HP allowance with a cached local bitmap and a bounded entry animation."""
+        import displayio
+        started = ticks_ms()
+        notification = screen.get("kind") == "hp_printer_flash"
+        remaining = screen.get("total_remaining")
+        threshold = screen.get("low_threshold")
+        reason = screen.get("reason")
+        color = ((255, 40, 20) if remaining == 0 or reason == "exhausted" else
+                 (255, 170, 0) if screen.get("stale") or threshold is not None and remaining is not None and remaining <= threshold else
+                 (40, 120, 255) if reason == "renewed" else (50, 220, 90))
+        key = (screen.get("id"), screen.get("kind"), screen.get("total_remaining"),
+               screen.get("monthly_remaining"), screen.get("monthly_allowance"),
+               screen.get("rollover_remaining"), screen.get("renewal_date"),
+               screen.get("stale"), screen.get("reason"), screen.get("delta_pages"))
+        if getattr(self, "_hp_printer_key", None) != key:
+            group = displayio.Group()
+            bitmap = displayio.Bitmap(18, 18, 3)
+            palette = displayio.Palette(3)
+            palette[0] = 0x000000
+            palette.make_transparent(0)
+            palette[1] = (color[0] << 16) | (color[1] << 8) | color[2]
+            palette[2] = 0xFFFFFF
+            icon = displayio.TileGrid(bitmap, pixel_shader=palette)
+            group.append(icon)
+            if notification:
+                heading = self._label(group, "", 0xFFAA00, 20, 1)
+                detail = self._label(group, "", 0xFFFFFF, 20, 11)
+                balance = self._label(group, "", 0xFFFFFF, 20, 22)
+                title = ""
+                row = ""
+                footer = ""
+            else:
+                title = "HP INSTANT INK" + (" STALE" if screen.get("stale") else "")
+                row = "TOTAL {} MONTH {}/{}".format("?" if remaining is None else remaining,
+                    "?" if screen.get("monthly_remaining") is None else screen.get("monthly_remaining"),
+                    "?" if screen.get("monthly_allowance") is None else screen.get("monthly_allowance"))
+                footer = "ROLLOVER {} RENEW {}".format("?" if screen.get("rollover_remaining") is None else screen.get("rollover_remaining"),
+                    str(screen.get("renewal_date") or "?")[5:])
+                heading = self._label(group, title, color, 20, 1)
+                detail = self._label(group, row, 0xFFFFFF, 20, 11)
+                balance = self._label(group, footer, 0xAAC8FF, 20, 22)
+            self._hp_printer_group = group
+            self._hp_printer_bitmap = bitmap
+            self._hp_printer_palette = palette
+            self._hp_printer_icon = icon
+            self._hp_printer_labels = (heading, detail, balance)
+            self._hp_printer_key = key
+            self._hp_printer_paper_height = -1
+            self._hp_printer_label_values = (title, row, footer)
+            changed = True
+        else:
+            changed = False
+        elapsed = max(0.0, float(phase or 0))
+        x = max(0, DISPLAY_WIDTH - 18 - int(min(elapsed, 1.5) * 160)) if notification else 0
+        if self._hp_printer_icon.x != x:
+            self._hp_printer_icon.x = x
+            changed = True
+        paper_height = (3 + int(min(3.0, max(0.0, (elapsed - 1.2) * 12)))
+                        if notification and elapsed >= 1.2 else 0 if notification else 5)
+        if paper_height != self._hp_printer_paper_height:
+            bitmap = self._hp_printer_bitmap
+            bitmap.fill(0)
+            for py in range(7, 17):
+                for px in range(18):
+                    if py in (7, 16) or px in (0, 17) or 9 <= py <= 14:
+                        bitmap[px, py] = 1
+            for py in range(max(0, 7 - paper_height), 7):
+                for px in range(5, 13):
+                    bitmap[px, py] = 2
+            if not notification:
+                for py in range(10, 14):
+                    for px in range(4, 14):
+                        bitmap[px, py] = 0
+            self._hp_printer_paper_height = paper_height
+            changed = True
+        if notification:
+            values = ("", "", "")
+            if elapsed >= 1.6:
+                labels = {"printed": "HP PRINT ALLOWANCE CHANGED", "low_balance": "LOW BALANCE",
+                          "exhausted": "PAGES EXHAUSTED", "renewed": "ALLOWANCE RENEWED",
+                          "correction": "BALANCE CORRECTED", "rollover_adjusted": "ROLLOVER ADJUSTED",
+                          "allowance_adjusted": "ALLOWANCE ADJUSTED", "overprint": "OVERPRINT"}
+                values = (labels.get(reason, "HP ALLOWANCE CHANGED"),
+                          "{:+d} PAGES".format(screen["delta_pages"]) if type(screen.get("delta_pages")) is int else "ALLOWANCE UPDATED",
+                          "TOTAL {}".format("?" if remaining is None else remaining))
+            for label, value in zip(self._hp_printer_labels, values):
+                if label.text != value:
+                    label.text = value
+                    changed = True
+        self._attach_brightness_overlay(self._hp_printer_group)
+        if self.display.root_group is not self._hp_printer_group:
+            self.display.root_group = self._hp_printer_group
+            changed = True
+        animation_class = self._animation_class(screen, phase)
+        if changed:
+            self._refresh(animation_class=animation_class)
+        self._record_animation_update("hp_printer", changed, elapsed_seconds(started), animation_class)
 
 
 class FixtureDisplay:
@@ -5478,6 +5584,48 @@ class FixtureDisplay:
         due_x = x + BIN_LORRY_WIDTH + HEADER_GAP * 2 + type_label_width
         self._text(type_label, x + BIN_LORRY_WIDTH + HEADER_GAP, 14, (255, 255, 255))
         self._text(due_label, due_x, 14, (170, 170, 170))
+
+    def _hp_printer(self, screen, phase=0, notification=False):
+        """Draw compact HP allowance status using only local display data."""
+        remaining = screen.get("total_remaining")
+        monthly = screen.get("monthly_remaining")
+        allowance = screen.get("monthly_allowance")
+        rollover = screen.get("rollover_remaining")
+        reason = screen.get("reason")
+        threshold = screen.get("low_threshold")
+        color = ((255, 40, 20) if remaining == 0 or reason == "exhausted" else
+                 (255, 170, 0) if screen.get("stale") or threshold is not None and remaining is not None and remaining <= threshold else
+                 (40, 120, 255) if reason == "renewed" else (50, 220, 90))
+        elapsed = max(0.0, float(phase or 0))
+        x = max(0, DISPLAY_WIDTH - 18 - int(min(elapsed, 1.5) * 160)) if notification else 0
+        # Printer body and paper are drawn incrementally with local pixels only.
+        for px in range(x, x + 18):
+            for py in range(11, 23):
+                if 0 <= px < DISPLAY_WIDTH and (py in (11, 22) or px in (x, x + 17) or 13 <= py <= 20):
+                    self._pixel(px, py, color)
+        if not notification or elapsed >= 1.2:
+            paper_height = 3 + int(min(1.0, max(0.0, (elapsed - 1.2) * 4))) if notification else 5
+            for px in range(x + 5, x + 13):
+                for py in range(11 - paper_height, 12):
+                    if 0 <= px < DISPLAY_WIDTH and 0 <= py < 32:
+                        self._pixel(px, py, (255, 255, 255))
+        if not notification:
+            self._text("HP", x + 3, 14, (0, 0, 0))
+        if notification:
+            if elapsed >= 1.6:
+                labels = {"low_balance": "LOW BALANCE", "exhausted": "PAGES EXHAUSTED",
+                          "renewed": "ALLOWANCE RENEWED", "correction": "BALANCE CORRECTED",
+                          "printed": "HP PRINT ALLOWANCE CHANGED"}
+                self._text(labels.get(reason, str(reason or "changed").replace("_", " ").upper())[:26], 20, 1, color)
+                delta = screen.get("delta_pages")
+                self._text("{:+d} PAGES".format(delta) if type(delta) is int else "ALLOWANCE UPDATED", 20, 11, (255, 255, 255))
+                self._text("TOTAL {}".format("?" if remaining is None else remaining), 20, 22, (255, 255, 255))
+        else:
+            self._text("HP INSTANT INK", 18, 1, color)
+            self._text("TOTAL {} MONTH {}/{}".format("?" if remaining is None else remaining,
+                "?" if monthly is None else monthly, "?" if allowance is None else allowance), 18, 11, (255, 255, 255))
+            self._text("ROLLOVER {} RENEW {}".format("?" if rollover is None else rollover,
+                str(screen.get("renewal_date") or "?")[5:]), 18, 22, (170, 200, 255))
 
     def _christmas_tracker(self, screen, phase, clock_date):
         white = (255, 255, 255)
@@ -5864,6 +6012,8 @@ class FixtureDisplay:
             self._sun_weather(screen, phase)
         elif kind == "bin_collection":
             self._bin_collection(screen, phase, clock_date)
+        elif kind in ("hp_printer", "hp_printer_flash"):
+            self._hp_printer(screen, phase, kind == "hp_printer_flash")
         elif kind == "football_score":
             from football_ball import ROWS as BALL_ROWS
             ball_palette = (FOOTBALL_BALL_PALETTE_2BIT if MATRIX_BIT_DEPTH == 2
@@ -6175,6 +6325,11 @@ class FixtureDisplay:
                       str((screen.get(group) or {}).get("title") or screen.get(group + "_status")))
         elif kind == "bus_intro":
             print("BUS {}".format(screen.get("words") or ""))
+        elif kind in ("hp_printer", "hp_printer_flash"):
+            print("TOTAL {} MONTH {} / {} ROLLOVER {} RENEW {}".format(
+                screen.get("total_remaining", "unknown"), screen.get("monthly_remaining", "unknown"),
+                screen.get("monthly_allowance", "unknown"), screen.get("rollover_remaining", "unknown"),
+                screen.get("renewal_date", "unknown")))
         elif kind == "bin_collection":
             for item in screen.get("collections") or []:
                 print(str(item.get("label") or ""))
