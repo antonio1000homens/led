@@ -30,6 +30,7 @@ from brightness import BrightnessState, pixel_is_blocked
 from bus_departures import normalise_bus_screen
 from flash_events import assistant_message_page
 from mqtt_screens import _epoch
+from timer_visuals import OVEN_ROWS, OVEN_SYMBOLS, OVEN_COLORS, OVEN_COLORS_2BIT, OVEN_HEAT_ROWS, oven_heat_positions
 from timer_state import (caterpillar_position, timer_apples_eaten,
                          timer_apple_center, TIMER_APPLE_COUNT, format_countdown)
 from timer_visuals import (
@@ -272,6 +273,11 @@ def split_sl7_rows(screen, now_epoch=None):
 
 STEAM_TRAIN_WIDTH = 52
 STEAM_TRAIN_HEIGHT = 26
+def _vehicle_wobble(elapsed, x):
+    """Bounce the vehicle by one pixel while it is sliding into view."""
+    return -1 if x > 0 and int(elapsed * 5) % 2 else 0
+
+
 STEAM_TRAIN_VERTICAL_OFFSET = 1
 STEAM_TRAIN_TEXT_GAP = 8
 BUS_PALETTE = (
@@ -328,31 +334,38 @@ TODAY_TEMPERATURE_Y = 18
 WEATHER_FULLSCREEN_KINDS = ("weather_weekly", "weather_today", "weather_sun")
 NOVELTY_HEADING_Y = 3
 NOVELTY_FIRST_LINE_Y = 12
+# font5x7.pcf advances 5 pixels per character; use all four 64px panels.
+NOVELTY_LINE_CHARS = DISPLAY_WIDTH // 5
 
 
 def _novelty_lines(screen):
     """Wrap cached content without scrolling or clipping long words."""
     kind = screen.get("kind")
     message = str(screen.get("joke") if kind == "dad_joke" else screen.get("fact") if kind == "random_fact" else screen.get("insult") or "")
-    lines, current = [], ""
-    for word in message.split():
-        # Split unusually long uninterrupted words rather than silently clipping.
-        while len(word) > 42:
-            if current:
+    # Put the punchline after a question on its own line for dad jokes.
+    if kind == "dad_joke":
+        message = message.replace("? ", "?\n")
+    lines = []
+    for paragraph in message.splitlines() or [message]:
+        current = ""
+        for word in paragraph.split():
+            # Split unusually long uninterrupted words rather than silently clipping.
+            while len(word) > NOVELTY_LINE_CHARS:
+                if current:
+                    lines.append(current)
+                    current = ""
+                lines.append(word[:NOVELTY_LINE_CHARS])
+                word = word[NOVELTY_LINE_CHARS:]
+            if not word:
+                continue
+            candidate = (current + " " + word).strip()
+            if len(candidate) > NOVELTY_LINE_CHARS and current:
                 lines.append(current)
-                current = ""
-            lines.append(word[:42])
-            word = word[42:]
-        if not word:
-            continue
-        candidate = (current + " " + word).strip()
-        if len(candidate) > 42 and current:
+                current = word
+            else:
+                current = candidate
+        if current:
             lines.append(current)
-            current = word
-        else:
-            current = candidate
-    if current:
-        lines.append(current)
     return lines
 
 
@@ -554,41 +567,42 @@ def _fit_text_pixels(text, width):
 
 # A 128x32 half-panel fits two event-title lines below its header.
 SCOUTS_INTRO_SLIDE_SECONDS = 2.4
-# Original low-resolution fleur-de-lis: gold central lily, cyan/magenta
-# petals, purple collar and green lower flourishes. Each cell is one LED.
+# 40x26 LED-grid interpretation of the user-selected colourful fleur-de-lis.
+# The gold spear, cyan/magenta curls, purple band and green leaves are kept
+# recognisable at matrix resolution. One symbol is exactly one LED pixel.
 SCOUTS_FLEUR_SYMBOLS = ".CcMmGWOLlPH"
 SCOUTS_FLEUR_PALETTE = (
-    0x000000, 0x16C6E0, 0x0B7EAC, 0xF04BAA,
-    0xAE287C, 0xFCD34D, 0xFFF2A6, 0xEC9420,
-    0x78D66E, 0x229C67, 0x9453D9, 0xDCB3FC,
+    0x000000, 0x00D0F0, 0x007AB3, 0xF42DA3,
+    0x910A69, 0xFFCE14, 0xFFED6C, 0xFF8B10,
+    0x69DE1E, 0x27951E, 0x6E00B7, 0xCC89FF,
 )
 SCOUTS_FLEUR_ROWS = (
-    "...................GGG..................",
+    "...................OO...................",
+    "..................GGGG..................",
     "..................GWWG..................",
-    "..................GWWOG.................",
-    ".................GWWWOG.................",
-    "......C..........GWWWOOG.........M......",
-    "....CCCCCC......GWWWWOOG......MMMMMM....",
-    "....CcCCCCC.....GWWWWOOO.....MMMMMmM....",
-    "...CCcCCCCC....GGWWWGOOOG....MMMMMmMM...",
-    "...CccCCCCCC...GWWWWGOOOG...MMMMMMmmM...",
-    "...CccCC.CCC..GGWWWWGOOOOG..MMM.MMmmM...",
-    "....CccC..CC..GWWWWWGOOOOG..MM..MmmM....",
-    "....CccCC..C.GGWWWWWGOOOOOG.M..MMmmM....",
-    ".....CccCC...GGWWWWWGOOOOOG...MMmmM.....",
-    "......ccccCCCCWWWWWGGOOOOGMMMMmmmm......",
-    ".......ccccCCCGGWWWGGOOOOGMMMmmmm.......",
-    ".........ccccccGGWGGGOOOGmmmmmm.........",
-    "..........cPPPPPPPPPPPPPPPPPPm..........",
-    "..........PPPHHHHHHHHHHHHHHPPP..........",
-    "...........PPPPPPPPPPPPPPPPPP...........",
-    "...........PPPPPPPPPPPPPPPPPP...........",
-    "............LLLLGGGGGGGGLLLL............",
-    "...........LLLLLLGGGGGGLLLLLL...........",
-    "..........LLLllllGGGGGGllllLLL..........",
-    "..........LLllllllGGGGllllllLL..........",
-    ".........LLLllLL..GGGG..LLllLLL.........",
-    ".........LLlLL.....GG.....LLlLL.........",
+    ".................GGWWGG.................",
+    "................lGGWWGGl................",
+    "...............lGGGWWWGGl...............",
+    "..............mOGGWWWWGGOm..............",
+    "..............OOGGWWWWGGOO..............",
+    "........cCCC..OOOGGWWGGOOO..MMMm........",
+    "......CCCCCCCl.mOGGWWGGOm.mMMMMMMM......",
+    "....lCCCCCCGGGOmOOGWWGOOmOGGGMMMMMM.....",
+    "....CCCCCCLLGGGOOOGWWGOOOGGGOOMMMMMM....",
+    "....CCCcccccLOGGOOGWWGOGGGOOmmmmmMMM....",
+    "....CCcccccccOOGGOOGGOOGGOOmmmmmmmMM....",
+    "....cCccc....cOOOGOGGOGOOOm.....mmM.....",
+    ".....cCcccc....OOGOGGOGOOm...mmmMMm.....",
+    "......ccccc..PmmmmmmmmmmmmP..mmmmm......",
+    "............PPHHHHPGGPHHHHPP............",
+    "............PPPPPPPOOPPPPPPP............",
+    ".............mmm..mMMm..mmm.............",
+    "...........lll..LLGWGGLL..lll...........",
+    "..........LLlL.LLLGWWGLLL.LlLL..........",
+    "..........LLl.LLllGWGGllLL.lLL..........",
+    "..........lLLLLl..OGGO..lLLLLl..........",
+    "..................lGGl..................",
+    "...................ll...................",
 )
 SCOUTS_COLUMN_TITLE_CHARS = 21
 
@@ -3644,8 +3658,60 @@ class MatrixDisplay:
                                 bitmap[position * 4 * scale + dx * scale + sx,
                                        dy * scale + sy] = 1
 
+    def _show_oven_timer(self, screen, phase):
+        import displayio
+        text = format_countdown(screen.get("remaining_seconds", 0))
+        clock_x, clock_y, scale, width = clock_layout(text)
+        key = ("oven", scale, width)
+        changed = False
+        if getattr(self, "_timer_scene_key", None) != key:
+            group = displayio.Group()
+            colors = OVEN_COLORS_2BIT if MATRIX_BIT_DEPTH == 2 else OVEN_COLORS
+            group.append(self._timer_sprite(OVEN_ROWS, colors, OVEN_SYMBOLS,
+                                           x=5, y=4, scale=2))
+            self._label(group, "Oven", colors[2], 86, 11)
+            heat = self._timer_sprite(OVEN_HEAT_ROWS, colors, OVEN_SYMBOLS, scale=2)
+            waves = [heat]
+            group.append(heat)
+            for _ in range(2):
+                tile = displayio.TileGrid(heat.bitmap, pixel_shader=heat.pixel_shader)
+                group.append(tile)
+                waves.append(tile)
+            palette = displayio.Palette(2)
+            palette[0], palette[1] = 0, 0xFFFFFF
+            palette.make_transparent(0)
+            self._timer_clock_bitmap = displayio.Bitmap(width, 7 * scale, 2)
+            self._timer_clock_scale = scale
+            group.append(displayio.TileGrid(self._timer_clock_bitmap,
+                pixel_shader=palette, x=clock_x, y=clock_y))
+            self._timer_group = group
+            self._timer_scene_key = key
+            self._timer_clock_text = None
+            self._oven_waves = waves
+            # Drop references to previous timer sprites when switching scenes.
+            self._timer_actor_frames = []
+            self._timer_markers = []
+            self._timer_accents = []
+            self._timer_pending_label = None
+            changed = True
+        if text != self._timer_clock_text:
+            self._timer_clock_bitmap_fill(text)
+            self._timer_clock_text = text
+            changed = True
+        for tile, pos in zip(self._oven_waves, oven_heat_positions(phase)):
+            if (tile.x, tile.y) != pos:
+                tile.x, tile.y = pos
+                changed = True
+        if self.display.root_group is not self._timer_group:
+            self._present(self._timer_group)
+        elif changed:
+            self._refresh("timer_car")
+
     def _show_alexa_timer(self, screen, phase):
         """Only complete timers allocate animated scenery; no per-frame bitmaps."""
+        if screen.get("theme") == "cooking":
+            self._show_oven_timer(screen, phase)
+            return
         import displayio
         state = screen.get("state")
         complete = state == "complete"
@@ -3663,7 +3729,7 @@ class MatrixDisplay:
         elapsed = max(0.0, float(screen.get("completion_elapsed_seconds", 0) or 0))
         # Hour count changes can alter the text width without changing scale.
         # Rebuild the bitmap and reposition the whole scene on those boundaries.
-        key = (screen.get("timer_id"), state, theme, pending, scale, clock_width,
+        key = (screen.get("id"), screen.get("timer_id"), state, theme, pending, scale, clock_width,
                bool(screen.get("upstream_stale")))
         changed = False
         if getattr(self, "_timer_scene_key", None) != key:
@@ -3783,6 +3849,7 @@ class MatrixDisplay:
                     actor_frames.append(tile)
             self._timer_scene_key = key
             self._timer_group = group
+            self._oven_waves = None
             self._timer_actor_frames = actor_frames
             self._timer_markers = marker_tiles
             self._timer_accents = accent_tiles
@@ -4271,10 +4338,12 @@ class MatrixDisplay:
         except (TypeError, ValueError):
             elapsed = 0.0
         next_x = max(0, DISPLAY_WIDTH - int(elapsed * self._steam_train_speed))
-        if self._steam_train_motion_group.x == next_x:
-            return False
+        sprite = self._steam_train_motion_group[0]
+        next_y = 3 + _vehicle_wobble(elapsed, next_x)
+        changed = self._steam_train_motion_group.x != next_x or sprite.y != next_y
         self._steam_train_motion_group.x = next_x
-        return True
+        sprite.y = next_y
+        return changed
 
     def _show_steam_train(self, screen, phase):
         if not self._steam_train_cache_matches(screen):
@@ -4502,12 +4571,13 @@ class MatrixDisplay:
         root.append(displayio.TileGrid(sleigh_bitmap, pixel_shader=sleigh_palette, x=0, y=4))
 
         count_text = "--" if days is None else str(days)
-        # Keep the message to the right of the 84px sleigh. The count's left
-        # edge stays fixed so any extra digit grows to the right.
+        # Three-digit counts need the smaller scale to leave room for the label.
+        count_scale = 2 if len(count_text) > 2 else 3
         countdown = self._scaled_label(
-            root, "{} DAYS".format(count_text), 0xFFFFFF, 103, 4, scale=2,
+            root, "{} DAYS".format(count_text), 0xFFFFFF, 85, 7, scale=count_scale,
         )
-        self._scaled_label(root, "UNTIL CHRISTMAS", 0xFFFFFF, 103, 20, scale=1)
+        self._scaled_label(root, "UNTIL", 0xFFFFFF, 211, 11, scale=1)
+        self._scaled_label(root, "CHRISTMAS", 0xFFFFFF, 211, 21, scale=1)
         self._christmas_group = root
         self._christmas_snow_bitmap = snow_bitmap
         self._christmas_snow_grid = snow_grid
@@ -4543,7 +4613,8 @@ class MatrixDisplay:
                 if countdown_index is None:
                     raise RuntimeError("Christmas countdown layer is missing")
                 countdown = self._scaled_label(
-                    group, text, 0xFFFFFF, 103, 2, scale=2,
+                    group, text, 0xFFFFFF, 85, 7,
+                    scale=2 if len("--" if days is None else str(days)) > 2 else 3,
                 )
                 group.remove(countdown)
                 group.remove(old_countdown)
@@ -4631,10 +4702,12 @@ class MatrixDisplay:
         except (TypeError, ValueError):
             elapsed = 0.0
         next_x = max(0, DISPLAY_WIDTH - int(elapsed * self._bus_intro_speed))
-        if self._bus_intro_motion_group.x == next_x:
-            return False
+        sprite = self._bus_intro_motion_group[0]
+        next_y = 0 + _vehicle_wobble(elapsed, next_x)
+        changed = self._bus_intro_motion_group.x != next_x or sprite.y != next_y
         self._bus_intro_motion_group.x = next_x
-        return True
+        sprite.y = next_y
+        return changed
 
     def _show_bus_intro(self, screen, phase):
         if not self._bus_intro_cache_matches(screen):
@@ -5431,7 +5504,7 @@ class FixtureDisplay:
         except (TypeError, ValueError):
             elapsed = 0.0
         x = max(0, DISPLAY_WIDTH - int(elapsed * speed))
-        offset = STEAM_TRAIN_VERTICAL_OFFSET
+        offset = STEAM_TRAIN_VERTICAL_OFFSET + _vehicle_wobble(elapsed, x)
 
         def fill_rect(px, py, width, height, color):
             self._fill_rect(px, py + offset, width, height, color)
@@ -5457,7 +5530,7 @@ class FixtureDisplay:
         words = str(screen.get("words") or "")
         if words:
             self._text(words, x + STEAM_TRAIN_WIDTH + STEAM_TRAIN_TEXT_GAP,
-                       12 + offset, (255, 170, 0))
+                       12 + STEAM_TRAIN_VERTICAL_OFFSET, (255, 170, 0))
 
     def _bus_intro(self, screen, phase):
         try:
@@ -5470,7 +5543,7 @@ class FixtureDisplay:
             elapsed = 0.0
         x = max(0, DISPLAY_WIDTH - int(elapsed * speed))
         draw_double_decker_bus(
-            self._pixel, x, BUS_VERTICAL_OFFSET,
+            self._pixel, x, BUS_VERTICAL_OFFSET + _vehicle_wobble(elapsed, x),
             limited_palette=MATRIX_BIT_DEPTH == 1,
             two_bit_palette=MATRIX_BIT_DEPTH == 2,
         )
@@ -5564,8 +5637,10 @@ class FixtureDisplay:
         days = days_until_christmas(clock_date)
         count = "--" if days is None else str(days)
         draw_christmas_sleigh(self._pixel, 0, 4, DISPLAY_WIDTH, 32)
-        self._text("{} DAYS".format(count), 103, 4, white, scale=2)
-        self._text("UNTIL CHRISTMAS", 103, 20, white)
+        self._text("{} DAYS".format(count), 85, 7, white,
+                   scale=2 if len(count) > 2 else 3)
+        self._text("UNTIL", 211, 11, white)
+        self._text("CHRISTMAS", 211, 21, white)
 
     def _christmas_tracker_intro(self, screen, phase):
         elapsed = max(0.0, float(phase or 0))
@@ -5672,6 +5747,27 @@ class FixtureDisplay:
     def _draw_screen(self, screen, phase, clock_date="", clock_time="--:--", now_epoch=None):
         kind = screen.get("kind")
         if kind == "alexa_timer":
+            if screen.get("theme") == "cooking":
+                text = format_countdown(screen.get("remaining_seconds", 0))
+                clock_x, clock_y, scale, _ = clock_layout(text)
+                colors = OVEN_COLORS_2BIT if MATRIX_BIT_DEPTH == 2 else OVEN_COLORS
+                self._text("Oven", 86, 11, _rgb_tuple(colors[2]))
+                for rows, x0, y0 in [(OVEN_ROWS, 5, 4)] + [(OVEN_HEAT_ROWS, x, y) for x, y in oven_heat_positions(phase)]:
+                    for y, row in enumerate(rows):
+                        for x, char in enumerate(row):
+                            index = OVEN_SYMBOLS[char]
+                            if index:
+                                for dy in range(2):
+                                    for dx in range(2):
+                                        self._pixel(x0 + x * 2 + dx, y0 + y * 2 + dy, _rgb_tuple(colors[index]))
+                for i, char in enumerate(text):
+                    for y, row in enumerate(CLOCK_FONT[char]):
+                        for x, pixel in enumerate(row):
+                            if pixel == "1":
+                                for dy in range(scale):
+                                    for dx in range(scale):
+                                        self._pixel(clock_x + (i * 4 + x) * scale + dx, clock_y + y * scale + dy, (255, 255, 255))
+                return
             text = format_countdown(screen.get("remaining_seconds", 0))
             clock_x, clock_y, scale, _ = clock_layout(text)
             progress = screen.get("progress") or 0
@@ -5920,6 +6016,8 @@ class FixtureDisplay:
             self._hp_printer(screen, phase, kind == "hp_printer_flash")
         elif kind == "football_score":
             from football_ball import ROWS as BALL_ROWS
+            ball_palette = (FOOTBALL_BALL_PALETTE_2BIT if MATRIX_BIT_DEPTH == 2
+                            else FOOTBALL_BALL_PALETTE)
 
             ball_x, info_visible = football_presentation_position(
                 football_entry_phase(phase, screen.get("status")),
@@ -5929,9 +6027,9 @@ class FixtureDisplay:
             for row, pixels in enumerate(BALL_ROWS):
                 for column, pixel in enumerate(pixels):
                     if pixel == "W":
-                        color = (245, 245, 245)
+                        color = ball_palette["W"]
                     elif pixel == "D":
-                        color = (48, 48, 48)
+                        color = ball_palette["D"]
                     else:
                         continue
                     self._pixel(ball_x + column, 8 + row, color)

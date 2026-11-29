@@ -37,13 +37,15 @@ CLOCK_FONT = {
 
 
 def theme_for_timer(timer_id, label=None):
-    """Choose a stable theme from a label, falling back to native timer ID."""
+    """Choose a label theme, defaulting unnamed timers to the racing car."""
     normalized_label = str(label or "").strip().lower()
     mapped_theme = TIMER_LABEL_THEME_MAP.get(normalized_label)
     if mapped_theme in TIMER_THEMES:
         return mapped_theme
-    value = normalized_label or str(timer_id or "")
-    checksum = sum((index + 1) * ord(character) for index, character in enumerate(value))
+    if not normalized_label:
+        return "race"
+    checksum = sum((index + 1) * ord(character)
+                   for index, character in enumerate(normalized_label))
     return TIMER_THEMES[checksum % len(TIMER_THEMES)]
 
 
@@ -288,3 +290,28 @@ def accent_positions(theme, seconds):
     if theme == "rocket":
         return ((25 + tick % 7, 7), (87, 16 + tick % 3))
     return ((27 + tick % 5, 6), (124 - tick % 5, 17))
+
+
+# Oven icon and heat waves use compact indexed sprites, not full-frame buffers.
+OVEN_ROWS = (
+    "WWWWWWWWWWWWWWWW",
+    "W..R..Y..R.....W",
+    "WWWWWWWWWWWWWWWW",
+    "W..............W",
+    "W.YYYYYYYYYYYY.W",
+    "W.Y..........Y.W",
+    "W.Y.RRRRRRRR.Y.W",
+    "W.Y.RYYYYYYR.Y.W",
+    "W.Y.RRRRRRRR.Y.W",
+    "W.YYYYYYYYYYYY.W",
+    "W..............W",
+    "WWWWWWWWWWWWWWWW",
+)
+OVEN_HEAT_ROWS = (".Y.", "Y..", ".Y.", "..Y", ".Y.")
+OVEN_SYMBOLS = {".": 0, "W": 1, "Y": 2, "R": 3}
+OVEN_COLORS = (0, 0xFFFFFF, 0xFFFF00, 0xFF0000)
+OVEN_COLORS_2BIT = (0, 0xFFFFFF, 0xFFAA00, 0xFF5555)
+
+def oven_heat_positions(phase):
+    step = int(max(0, phase) * 3) % 4
+    return ((56, 4 + step), (66, 7 - step), (76, 4 + step))

@@ -57,8 +57,9 @@ from cron_schedule import cron_matches_local
 from mqtt_screens import MqttScreenState, recycling_policy, _epoch
 from football_screens import (
     FootballPresentationQueue, FootballScreenState, football_post_expired,
+    football_presentation_expired,
 )
-from timer_state import TimerState, select_timer
+from timer_state import TimerState, OvenTimerState, TimerRotation
 from presentation_priority import select_presentation
 from matrix_config import (
     MATRIX_DIAGNOSTIC_COLOR_COUNTER,
@@ -73,6 +74,9 @@ from matrix_config import (
     MATRIX_TELEMETRY_ENABLED,
 )
 from diagnostic_counter import colour_at, collect as diagnostic_collect
+
+MQTT_RECONNECT_ANIMATION_DEFERRAL_SECONDS = 30
+MQTT_LIVE_CACHE_OUTAGE_CLEAR_SECONDS = 120
 
 
 if settings.SCREEN_SOURCE not in ("fixture", "api"):
@@ -239,6 +243,11 @@ def _sleep_interruptible(seconds, service_mqtt=False):
         time.sleep(min(_BUTTON_POLL_SECONDS, remaining))
         now = time.monotonic()
         epoch_now = _reminder_epoch(now)
+        football_state = globals().get("football_screens")
+        if (football_state is not None
+                and football_state.staleness_changed(epoch_now)):
+            mqtt_screens_update_pending = True
+            mqtt_screens_changed = True
         if epoch_now is not None and mqtt_screens.expire(epoch_now):
             mqtt_screens_changed = True
             mqtt_screens_update_pending = True
@@ -246,9 +255,17 @@ def _sleep_interruptible(seconds, service_mqtt=False):
         if service_mqtt and _service_reminder_clock(now):
             return
         if service_mqtt and mqtt is not None and now >= next_mqtt_poll:
+            if hasattr(mqtt, "set_live_match"):
+                mqtt.set_live_match(football_screens.has_live_match(_reminder_epoch(now)), now)
             mqtt.poll(now, allow_connect=_mqtt_connection_allowed(now))
             _apply_pending_mqtt_screen_updates(now)
+            if hasattr(mqtt, "set_live_match"):
+                mqtt.set_live_match(football_screens.has_live_match(_reminder_epoch(now)), now)
             next_mqtt_poll = now + _MQTT_SLEEP_POLL_SECONDS
+            # Diagnostic mode spends most of its time in this servicing loop,
+            # so keep aggregate MQTT telemetry on schedule here too.
+            if hasattr(mqtt, "report_if_due"):
+                mqtt.report_if_due(now)
             if timer_update_pending:
                 timer_update_pending = False
                 return
@@ -284,6 +301,7 @@ flash = FlashState(
     # Flash events stay gated until the screen payload enables Flash in the
     # admin control plane. Cycle screens use the independent MQTT source.
     enabled=False,
+    queue_concurrent=True,
 )
 flash_resume = None
 flash_started_ticks = None
@@ -335,17 +353,24 @@ timer_states = {
     "living-room-alexa": TimerState("living-room-alexa"),
     "hall-alexa": TimerState("hall-alexa"),
 }
+oven_timer = OvenTimerState()
+timer_rotation = TimerRotation()
 timer_rotation_resume = None
 timer_visible_id = None
 timer_pause_started = None
+mqtt_disconnected_since = None
+mqtt_disconnected_live_cleared = False
+mqtt_reconnect_override_logged = False
 
 
 def _effective_mqtt_screens(epoch_now):
     if epoch_now is None:
         return []
-    return mqtt_screens.effective_screens(
+    screens = mqtt_screens.effective_screens(
         epoch_now, clock.date_text(time.monotonic())
     )
+    screens.extend(football_screens.rotation_screens(epoch_now))
+    return screens
 
 
 def _reminder_epoch(now):
@@ -357,8 +382,10 @@ def _reminder_epoch(now):
 
 
 def _selected_timer(epoch_now, monotonic_now):
-    """Select the most urgent timer across the supported Alexa devices."""
-    return select_timer(timer_states, epoch_now, monotonic_now)
+    """Cycle active timer IDs; only a synchronized clock activates the oven."""
+    return timer_rotation.select(timer_states, oven_timer, epoch_now, monotonic_now,
+                                 oven_epoch=clock.epoch(monotonic_now),
+                                 hidden=flash.active(monotonic_now))
 
 
 def _flash_started(now):
@@ -382,19 +409,17 @@ def _flash_started(now):
 
 
 def _service_reminder_clock(now):
-    if not flash.enabled or (
-        flash.pending is None
-        and not getattr(flash, "hp_pending", None)
-        and not getattr(flash, "hp_priority_queue", None)
-    ):
+    hp_work_pending = bool(getattr(flash, "hp_pending", None)
+                           or getattr(flash, "hp_priority_queue", None))
+    if not flash.enabled or (flash.pending is None and not flash.queued and not hp_work_pending):
         return False
     epoch_now = _reminder_epoch(now)
-    hp_work_pending = bool(
-        getattr(flash, "hp_pending", None)
-        or getattr(flash, "hp_priority_queue", None)
-    )
-    timer_active = hp_work_pending and _selected_timer(epoch_now, now) is not None
-    if flash.tick(now, epoch_now, allow_hp=not timer_active):
+    if hp_work_pending:
+        timer_active = _selected_timer(epoch_now, now) is not None
+        started = flash.tick(now, epoch_now, allow_hp=not timer_active)
+    else:
+        started = flash.tick(now, epoch_now)
+    if started:
         _flash_started(now)
         return True
     return False
@@ -414,7 +439,7 @@ def _resume_after_football():
     return True
 
 
-def _cancel_active_football():
+def _cancel_active_football(reason="fixture_unavailable"):
     """Cancel a football prompt whose source is no longer presentable."""
     global active_football_screen, active_football_started
     global football_rotation_resume, football_pause_started, flash_resume
@@ -429,9 +454,7 @@ def _cancel_active_football():
     football_pause_started = None
     flash_resume = None
     last_render_key = None
-    print("FOOTBALL PRESENTATION CANCEL team={} reason=fixture_unavailable".format(
-        team_key
-    ))
+    print("FOOTBALL PRESENTATION CANCEL team={} reason={}".format(team_key, reason))
     return True
 
 
@@ -460,8 +483,9 @@ def _start_football_presentation(pending):
     active_football_screen = next_screen
     active_football_started = now_ticks
     football_pause_started = None
-    print("FOOTBALL PRESENTATION START team={} pending={}".format(
-        team_key, len(football_presentations)
+    print("FOOTBALL PRESENTATION START team={} status={} match_id={} fixture_key={} pending={}".format(
+        team_key, next_screen.get("status"), next_screen.get("match_id"),
+        next_screen.get("fixture_key"), len(football_presentations)
     ))
     return True
 
@@ -515,10 +539,12 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
         if not timer_prefix:
             print("TIMER ignored: subscription must end in /+")
             return
-        if topic.startswith(timer_prefix):
-            epoch_now = _reminder_epoch(now)
-            device = topic[len(timer_prefix):]
-            timer_store = timer_states.get(device)
+        oven_topic = getattr(settings, "MQTT_OVEN_TIMER_TOPIC", "led/timers/oven")
+        if topic == oven_topic or topic.startswith(timer_prefix):
+            is_oven = topic == oven_topic
+            epoch_now = clock.epoch(now) if is_oven else _reminder_epoch(now)
+            device = "oven" if is_oven else topic[len(timer_prefix):]
+            timer_store = oven_timer if is_oven else timer_states.get(device)
             if timer_store is None or "/" in device:
                 print("TIMER ignored: unsupported device")
                 return
@@ -527,7 +553,7 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                 print("TIMER snapshot rejected reason={}".format(reason))
                 return
             timer_update_pending = True
-            selected = _selected_timer(epoch_now, now)
+            selected = _selected_timer(_reminder_epoch(now), now)
             if selected is not None and timer_rotation_resume is None:
                 timer_rotation_resume = rotation.freeze(ticks_ms())
                 timer_visible_id = "{}:{}".format(
@@ -537,7 +563,8 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                     timer_pause_started = ticks_ms()
                 print("TIMER START id={}".format(timer_visible_id))
             elif selected is None and timer_rotation_resume is not None:
-                rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
+                if flash_resume is None and football_rotation_resume is None:
+                    rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
                 timer_rotation_resume = None
                 timer_visible_id = None
                 print("TIMER CLEAR")
@@ -547,15 +574,34 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
             epoch_now = _reminder_epoch(now)
             team_key = topic[len(football_prefix):]
             accepted = football_presentations.accept_snapshot(
-                football_screens, topic, payload, epoch_now
+                football_screens, topic, payload, epoch_now,
+                presenting_screen=active_football_screen,
             )
             if accepted and not flash.active(now) and flash.event is None:
                 pending = football_presentations.pop(epoch_now)
                 if pending is not None:
                     _start_football_presentation(pending)
             if accepted:
-                print("FOOTBALL UPDATE ACCEPTED team={} pending={}".format(
-                    team_key, len(football_presentations)
+                mqtt_screens_update_pending = True
+                mqtt_screens_changed = True
+                live_state = football_screens._teams.get(team_key, {})
+                goal_pending = (
+                    live_state.get("_goal_score") is not None
+                )
+                print("FOOTBALL UPDATE ACCEPTED team={} update={} decision={} "
+                      "score_source={} score_pending={} pending={} session={}".format(
+                    team_key,
+                    football_presentations.last_update,
+                    football_screens.last_decision,
+                    live_state.get("_score_source", "unknown"),
+                    goal_pending,
+                    len(football_presentations),
+                    live_state.get("fixture_key") or live_state.get("match_id", "unknown"),
+                ))
+            else:
+                print("FOOTBALL UPDATE IGNORED team={} update={} decision={}".format(
+                    team_key, football_presentations.last_update,
+                    football_screens.last_decision,
                 ))
             return
         epoch_now = _reminder_epoch(now)
@@ -909,6 +955,11 @@ def _screen_status_payload(screen, now):
 
 while True:
     now = time.monotonic()
+    epoch_now = _reminder_epoch(now)
+    if football_screens.staleness_changed(epoch_now):
+        mqtt_screens_update_pending = True
+        mqtt_screens_changed = True
+    _apply_pending_mqtt_screen_updates(now)
     loop_started = ticks_ms()
     if HEAP_DIAGNOSTICS_ENABLED:
         heap_free_now = _memory_free()
@@ -980,16 +1031,53 @@ while True:
         if timer_rotation_resume is not None:
             mqtt_animation_active = True
             mqtt_allow_connect = False
-        # Keep the already-connected MiniMQTT client serviced between animation
-        # frames. Its 10 ms loop timeout stays below one frame; never start a
-        # Wi-Fi/broker connection handshake in the middle of an animation.
+        if mqtt.connected:
+            mqtt_disconnected_since = None
+            mqtt_disconnected_live_cleared = False
+            mqtt_reconnect_override_logged = False
+        else:
+            if mqtt_disconnected_since is None:
+                mqtt_disconnected_since = now
+            outage_seconds = max(0, now - mqtt_disconnected_since)
+            if outage_seconds >= MQTT_RECONNECT_ANIMATION_DEFERRAL_SECONDS:
+                # Do not let a continuous football animation prevent every
+                # reconnect attempt. This is only reached after an outage has
+                # already lasted long enough to justify a brief frame pause.
+                mqtt_allow_connect = True
+                if not mqtt_reconnect_override_logged:
+                    print("MQTT RECONNECT OVERRIDE reason=outage_during_animation outage_s={}".format(
+                        int(outage_seconds)
+                    ))
+                    mqtt_reconnect_override_logged = True
+            if (outage_seconds >= MQTT_LIVE_CACHE_OUTAGE_CLEAR_SECONDS
+                    and not mqtt_disconnected_live_cleared):
+                cleared_teams = football_screens.clear_live()
+                for team_key in cleared_teams:
+                    football_presentations.discard_live(team_key)
+                if cleared_teams:
+                    mqtt_screens_changed = True
+                    mqtt_screens_update_pending = True
+                print("FOOTBALL LIVE CACHE CLEAR reason=mqtt_disconnected outage_s={} teams={}".format(
+                    int(outage_seconds), len(cleared_teams)
+                ))
+                mqtt_disconnected_live_cleared = True
+        # Match-dependent polling changes application service cadence, not the
+        # Protomatter electrical scan. Stale IN matches revert to idle.
+        mqtt.set_live_match(football_screens.has_live_match(_reminder_epoch(now)), now)
         mqtt.poll(now, allow_connect=mqtt_allow_connect)
+        _apply_pending_mqtt_screen_updates(time.monotonic())
+        if mqtt.connected:
+            mqtt_disconnected_since = None
+            mqtt_disconnected_live_cleared = False
+            mqtt_reconnect_override_logged = False
         # Apply accepted updates during animations too. The update callback only
         # stages payloads; rebuilding is guarded against the rail GC window by
         # _apply_pending_mqtt_screen_updates. This lets the main loop select a
         # newly requested football card on its next frame instead of waiting
         # for the current animation to finish.
-        _apply_pending_mqtt_screen_updates(time.monotonic())
+        mqtt.set_live_match(football_screens.has_live_match(_reminder_epoch(now)), now)
+        if hasattr(mqtt, "report_if_due"):
+            mqtt.report_if_due(time.monotonic())
     if MATRIX_TELEMETRY_ENABLED:
         stage_durations["mqtt"] = elapsed_seconds(stage_started)
     stage_started = ticks_ms() if MATRIX_TELEMETRY_ENABLED else None
@@ -1091,21 +1179,32 @@ while True:
                     active_football_screen.get("team_key"), epoch_now
                 )
                 if latest_football is None:
-                    _cancel_active_football()
+                    _cancel_active_football(
+                        "mqtt_disconnected" if mqtt_disconnected_live_cleared
+                        else "fixture_unavailable"
+                    )
                 else:
+                    previous_status = active_football_screen.get("status")
                     latest_football["id"] = active_football_screen.get("id")
                     latest_football["ball_animation"] = active_football_screen.get(
                         "ball_animation", False
                     )
                     active_football_screen = latest_football
+                    if latest_football.get("status") != previous_status:
+                        active_football_started = ticks_ms()
+                        print("FOOTBALL STATUS team={} status={}".format(
+                            latest_football.get("team_key"),
+                            latest_football.get("status"),
+                        ))
             active_elapsed = (elapsed_seconds(active_football_started)
                               if active_football_screen is not None else 0)
-            active_duration = (float(active_football_screen.get("duration_seconds") or 20)
-                               if active_football_screen is not None else 0)
             if (active_football_screen is not None
-                    and active_elapsed >= active_duration):
-                print("FOOTBALL PRESENTATION END team={}".format(
-                    active_football_screen.get("team_key")
+                    and football_presentation_expired(active_football_screen, active_elapsed)):
+                print("FOOTBALL PRESENTATION END team={} status={} match_id={} fixture_key={}".format(
+                    active_football_screen.get("team_key"),
+                    active_football_screen.get("status"),
+                    active_football_screen.get("match_id"),
+                    active_football_screen.get("fixture_key"),
                 ))
                 active_football_screen = None
                 active_football_started = None
@@ -1281,6 +1380,12 @@ while True:
                     scheduled_screen["schedule_windows"] = christmas_policy.get("schedule_windows", [])
                     scheduled_screen["schedule_enabled"] = christmas_policy.get("enabled", True)
             display_config = payload.get("display")
+            if mqtt is not None:
+                mqtt.configure_polling(display_config, time.monotonic())
+                mqtt.set_live_match(
+                    football_screens.has_live_match(_reminder_epoch(time.monotonic())),
+                    time.monotonic(),
+                )
             if (
                 isinstance(display_config, dict)
                 and "brightness_percent" in display_config
@@ -1479,7 +1584,7 @@ while True:
         if flash.event is not None:
             flash.clear()
             if flash_resume is not None:
-                if football_rotation_resume is None:
+                if football_rotation_resume is None and timer_rotation_resume is None:
                     rotation.resume(ticks_ms(), flash_resume[0], flash_resume[1])
                 flash_resume = None
             if football_pause_started is not None and active_football_screen is not None:
@@ -1524,7 +1629,8 @@ while True:
             phase = (float(now) if active_timer["state"] == "running"
                      else active_timer.get("completion_elapsed_seconds", 0))
         elif timer_rotation_resume is not None:
-            rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
+            if football_rotation_resume is None:
+                rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
             timer_rotation_resume = None
             timer_visible_id = None
             last_render_key = None

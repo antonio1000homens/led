@@ -40,7 +40,13 @@ Parameters:
   BeaversEventsParameterName: {Type: String, Default: /led/beavers/events-ics-url}
   StateStorageBackend: {Type: String, Default: s3, AllowedValues: [s3, r2]}
   StateStorageMirror: {Type: String, Default: none, AllowedValues: [none, s3, r2]}
-  R2BucketName: {Type: String, Default: led-live-state, MinLength: 3, MaxLength: 64}
+  R2BucketName:
+    Type: String
+    Default: led-live-state
+    MinLength: 3
+    MaxLength: 63
+    AllowedPattern: '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$'
+    ConstraintDescription: 'Use 3-63 lowercase letters, digits and hyphens; first/last must be alphanumeric.'
   CloudflareAccountId: {Type: String, Default: ''}
   R2CredentialsParameterName:
     Type: String
@@ -78,7 +84,8 @@ Resources:
         - {AttributeName: config_id, AttributeType: S}
       KeySchema:
         - {AttributeName: config_id, KeyType: HASH}
-      SSESpecification: {SSEEnabled: true}
+      # DynamoDB always encrypts at rest; false selects the no-cost AWS-owned key.
+      SSESpecification: {SSEEnabled: false}
 
   PublisherRole:
     Type: AWS::IAM::Role

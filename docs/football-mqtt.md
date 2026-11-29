@@ -4,113 +4,55 @@ The board subscribes to non-retained Home Assistant Team Tracker snapshots at
 
 - `led/football/sporting_cp`
 - `led/football/millwall`
+- `led/football/portugal`
+- `led/football/england`
 
 The producer contract, field meanings, and upstream freshness behavior are
 documented in the [Home Assistant football LED contract](https://github.com/antonio1000homens/homeassistant/blob/master/docs/football-led-mqtt.md).
 The board accepts schema version 1 snapshots from either Home Assistant
 Team Tracker (`source: homeassistant`, `provider: teamtracker`) or Node-RED
-Goal API (`source: nrwindsor`, `provider: goalapi`). The topic's final segment
-must match the payload `team_key`. Home Assistant remains limited to the tracked
-club keys; Node-RED may use any lowercase topic-safe key. Goal API fixtures
-whose home or away team identifies Sporting CP or Millwall are reconciled into
-that club's live state even though their source topic remains match-specific.
-The other provider's match ID is retained separately in firmware session state;
-matching kickoff and team names provide fixture evidence across providers.
-Unmapped Goal API fixtures keep their match-specific state. MQTT does not replay
-snapshots on boot or reconnect; an incoming update requests a presentation, and
-malformed, stale, or conflicting snapshots leave accepted match state intact.
+Goal API (`source: nrwindsor`, `provider: goalapi`). Both producers publish
+tracked clubs to the same club topic. The topic's final segment must match
+`team_key`. `fixture_key=<team_key>|<UTC match date>|<normalized opponent>`
+is diagnostic metadata. The board keeps one current match session per team and
+reconciles provider updates by that team; fixture keys and provider match IDs
+are not cross-provider join requirements. Kick-off/date, opponent, and source
+time identify session rollovers and reject delayed updates from an older match,
+including separate same-day fixtures. Ambiguous session changes fail closed.
+MQTT does not replay snapshots on boot or reconnect; malformed or older events
+leave the current state untouched.
 
 ## Goal API to Node-RED MQTT
 
-Use a match-specific topic of the form
-`led/football/goalapi_<fixtureId>`, with the exact suffix copied to
-`payload.team_key`. This avoids restricting matches to a team allowlist and
-keeps simultaneous fixtures in separate state slots. Each accepted update
-interrupts the current screen to show that fixture/score.
+The checked-in Node-RED function maps a Goal API event to each followed team in
+the match. It publishes `led/football/<team_key>` and a shared
+`fixture_key=<team_key>|<UTC match date>|<normalized opponent>`, while retaining Goal API's fixture
+ID in `match_id`/`provider_match_id`. It preserves the webhook event `id`,
+`event`, `createdAt`, `previousScore`, and processing time separately. This
+keeps Goal API retries idempotent while matching Team Tracker snapshots on the
+same topic. If both teams are followed, Node-RED emits one snapshot per team.
+Unknown teams or events without fixture ID/date are discarded.
 
-In a Node-RED **Change** node, add these rules:
-
-1. Set `msg.payload` (JSONata) to the expression below. It maps the
-   `event` / `data` body observed in the Goal API test delivery into the board's
-   snapshot contract.
-
-2. Then set `msg.topic` (JSONata) to this expression. Put this rule **after**
-   the payload rule so it reads the normalized `payload.match_id`:
-
-   ```jsonata
-   (
-     $id := $substring($replace($lowercase($string(payload.match_id)), /[^a-z0-9_-]/, "_"), 0, 40);
-     "led/football/goalapi_" & $id
-   )
-   ```
-
-```jsonata
-(
-  $d := payload.data;
-  $homeRaw := $exists($d.homeTeam) ? $d.homeTeam : $d.home_team;
-  $awayRaw := $exists($d.awayTeam) ? $d.awayTeam : $d.away_team;
-  $home := $exists($homeRaw.name) ? $string($homeRaw.name) :
-           ($exists($homeRaw) ? $string($homeRaw) : "HOME");
-  $away := $exists($awayRaw.name) ? $string($awayRaw.name) :
-           ($exists($awayRaw) ? $string($awayRaw) : "AWAY");
-  $score := $d.score;
-  $fixtureId := $d.fixtureId;
-  $id := $exists($fixtureId)
-    ? $substring($replace($lowercase($string($fixtureId)), /[^a-z0-9_-]/, "_"), 0, 40)
-    : "unknown";
-  $homeScoreRaw := $score.home;
-  $awayScoreRaw := $score.away;
-  $finished := payload.event = "match.finished" or
-               ($exists($d.status) and $lowercase($string($d.status)) = "finished");
-  $stamp := $now();
-  {
-    "schema_version": 1,
-    "source": "nrwindsor",
-    "provider": "goalapi",
-    "team_key": "goalapi_" & $id,
-    "status": $finished ? "POST" : "IN",
-    "event": payload.event,
-    "event_id": payload.id,
-    "source_event_at": payload.createdAt,
-    "match_id": $exists($fixtureId) ? $string($fixtureId) : null,
-    "team_name": $home,
-    "opponent": $away,
-    "opponent_long_name": $away,
-    "display_fixture": $home & " VS " & $away,
-    "home_team": $home,
-    "away_team": $away,
-    "home_score": $exists($homeScoreRaw) ? $number($homeScoreRaw) : null,
-    "away_score": $exists($awayScoreRaw) ? $number($awayScoreRaw) : null,
-    "homeaway": "home",
-    "team_homeaway": "home",
-    "clock": $exists($d.clock.minute) ? $string($d.clock.minute) : null,
-    "competition": $exists($d.league.name) ? $string($d.league.name) : "",
-    "published_at": $stamp,
-    "source_updated_at": $stamp
-  }
-)
-```
-
-The test delivery confirms `payload.event`, `payload.createdAt`, and
-`payload.data.{fixtureId,homeTeam,awayTeam,score:{home,away},league.name,status}`.
-The normalized `match_id` uses `data.fixtureId`, not the outer webhook delivery
-`id`, so all updates for the same fixture share a topic. Goal API snapshots
-remain current for ten minutes after the bridge publishes an event. For Goal
-API, `published_at` governs freshness while `source_event_at` orders score
-events; a delayed webhook cannot make a recent delivery immediately stale or
-move the match clock backwards. Home Assistant snapshots use
-`source_updated_at` for the ten-minute stale limit. The official [Goal API webhook docs](https://goal-api.com/documentation)
-describe the signed event/data envelope and delivery types.
+The [Node-RED producer notes](https://github.com/antonio1000homens/nrwindsor/blob/main/docs/football-led-mqtt.md)
+describe the payload, mapping and focused validation command. Goal API defines
+`goal.scored` as a score increase and `score.changed` as a correction; the
+[official webhook reference](https://goal-api.com/documentation) lists both.
 
 ## Screen behavior
 
-Every accepted, displayable MQTT snapshot immediately interrupts the current
-screen for a football prompt, including score and clock updates for the same
-match. Each update restarts the prompt timer and animation from its latest
-snapshot. Once the prompt finishes, the board starts the next normal rotation
-screen with its full duration. POST is never retained in firmware state or made
-a member of the normal rotation, so it does not reappear unless a later MQTT
-update requests another prompt. PRE
+New fixtures, status changes, and score changes can request a football prompt.
+Duplicate payloads and clock-only refreshes update state without requesting a
+new prompt. A fresh `IN` match takes over the board and stays visible until its
+status changes or its source snapshot becomes stale. MQTT clock and score
+updates refresh the existing scene without restarting its animation phase.
+When the same team match session is already visible, score and clock changes update that
+scene directly. Deferred updates for the same team are coalesced. A transition
+to POST starts a 20-second full-time card. POST is an event-only presentation:
+once accepted and queued, the board does not keep the final in its per-team
+state or recurring rotation. `post_expires_at` prevents an already expired
+event from being shown.
+Stale IN snapshots cancel the live presentation and resume the normal rotation.
+PRE
 fixtures supplied by the calendar continue to appear in the ordinary screen
 rotation and animate
 the 16×16 football with visible rotation from the right to the left over 3.2
@@ -125,19 +67,35 @@ left; both opponent names appear together in large type beside it, with the
 live match clock (IN) or `FULL TIME` (POST) at the top right and the live or
 final score at the bottom right. Both names use the same sweeping colour
 gradient as the Today screen. The tracked team is not repeated as a screen
-title. Live clocks and scores update when fresh snapshots arrive. Goal
-highlights only change the score colour while IN; POST never replays a goal
-highlight. Prompts deferred behind a flash reminder are shown in arrival order
-after the flash finishes. The already connected MQTT client continues polling
+title. Live clocks and scores update when fresh snapshots arrive, including
+when the providers use different fixture IDs or opponent slugs. A Goal API
+`goal.scored` event applies its absolute score and flashes it once. A lower
+Team Tracker snapshot cannot roll that score back after 120 seconds or at any
+later point; the board continues to merge the newer clock. A matching score
+confirms the Goal API score, while a newer Team Tracker score increase can
+represent the next goal and is accepted. Goal API `score.changed` applies an
+ordered correction without a goal flash, including legitimate decreases;
+late or duplicate Goal API events cannot undo a newer accepted score. The
+accepted score source and reconciliation decision are included in serial
+diagnostics. Team Tracker-only score increases retain the existing single-point
+highlight heuristic. POST never replays a goal highlight. Prompts
+deferred behind a flash reminder are shown in arrival order after the flash
+finishes. The already connected MQTT client continues polling
 during active animations every 1.5 seconds with a 10 ms socket timeout.
-Connection handshakes and non-football rotation rebuilds wait for an idle
-window. Home Assistant republishes POST during the finish-day window. Each POST
-is a one-shot event: the firmware does not store it in per-team football state
-or put it in the normal rotation. It is displayed when eligible, then discarded.
-If a flash reminder delays it, the firmware keeps at most the newest queued
-snapshot for that team and match, and drops it if `post_expires_at` has passed.
-The five-minute producer update can request another prompt while the match-day
-window remains active; a reconnect does not replay missed messages.
+Connection handshakes normally wait for an idle window. If MQTT stays
+disconnected for 30 seconds, the firmware permits a reconnect attempt during
+an animation so a continuous live football presentation cannot suppress
+recovery indefinitely. If the outage reaches 120 seconds, cached `IN`
+snapshots and queued live prompts are discarded and the board returns to its
+normal rotation; queued `POST` results are kept. A successful reconnect resets
+the outage timers, and newly received live snapshots can enter rotation again.
+Non-football rotation rebuilds continue to wait for an idle window. Home
+Assistant republishes POST during the finish-day window; each
+accepted publication is a new one-shot presentation. If a flash reminder
+delays a POST card, the firmware keeps at most the newest queued snapshot for
+that team and match, and drops it if `post_expires_at` has passed. MQTT messages
+are non-retained, so reconnect recovery depends on Home Assistant publishing
+the current snapshot.
 Two persistent displayio scenes share **eight precomputed 16×16 indexed
 sprite poses** (around 512 bytes of bitmap pixels before object overhead);
 the renderer changes only TileGrid bitmap references and Group positions while
@@ -159,14 +117,15 @@ countdown update or HTTP feed refresh cannot cause repeated GC pauses. The
 existing startup/maintenance/rail GC paths remain unchanged. When heap
 diagnostics are enabled, `FOOTBALL GC settled` reports collector duration
 and free heap before/after; track those alongside `FRAME PACE` during the
-physical board soak test. Football snapshots are prompt-only and never enter
-the ordinary rotation. A flash reminder keeps priority; football updates
+physical board soak test. Fresh IN snapshots are recurring screens in the
+ordinary rotation; new fixtures, status changes, and score changes can also
+request a one-shot prompt. A flash reminder keeps priority; football updates
 received during it are queued and shown afterward. Pending POSTs are deduplicated
-per team/match and expire locally. POST is removed from per-team state as soon
-as it is queued; after display, only a later MQTT message can request another
-prompt. Live IN state remains available for score/clock refresh and stale-live
-handling. Since messages are non-retained, no snapshot hydrates football state
-at boot or reconnect. Set `MQTT_FOOTBALL_ENABLED = False` in board-local
+per team/match and expire locally. POST snapshots are not kept in per-team
+state after acceptance and never enter the normal rotation. Live IN state remains
+available for score/clock refresh and stale-live handling. Since messages are
+non-retained, reconnect recovery depends on the publisher sending a fresh
+snapshot after the board reconnects. Set `MQTT_FOOTBALL_ENABLED = False` in board-local
 `settings_local.py` to hide both football screens; the MQTT connection and its
 other subscriptions continue to work.
 
@@ -183,8 +142,8 @@ Its units depend on the **total time until kickoff**:
 
 | Time remaining | Display |
 | --- | --- |
-| At least 24 hours | `2 DAYS` (or `1 DAY`), whole days only |
-| Over 60 minutes, below 24 hours | `05H 14M 09S` |
+| Kickoff is on a later Europe/London calendar date | `2 DAYS` (or `1 DAY`) |
+| Same local date, over 60 minutes away | `05H 14M 09S` |
 | Over 60 seconds, up to 60 minutes | `14M 09S` |
 | 1–60 seconds | `UNDER 1 MIN` |
 | At or past kickoff | `DUE NOW` |
@@ -192,9 +151,9 @@ Its units depend on the **total time until kickoff**:
 
 Values are calculated locally from the absolute timestamp (not via MQTT or
 an API request per second). The display refreshes only the changed glyphs.
-Days count complete 24-hour periods, so 2 days 5 hours shows `2 DAYS`.
-At exactly 24 hours it shows `1 DAY`, then switches to `23H 59M 59S` one
-second later without restarting the scene.
+Days count Europe/London calendar-date boundaries, so a match at 01:00 after
+23:00 shows `1 DAY`, while a same-date match keeps its hour countdown. The
+date comparison accounts for GMT/BST changes and does not restart the scene.
 Long names are clipped before the right column; no competition/status/score
 lines are added to the PRE view.
 
@@ -204,19 +163,19 @@ with `FULL TIME`, positioned 2 pixels lower and farther right. Longer fixtures
 are horizontally condensed to fit the left column without overlapping the clock
 or score. Scores retain home/away ordering.
 BYE, NOT_FOUND, UNKNOWN, and UNAVAILABLE each have a distinct safe label. A
-live snapshot whose freshness timestamp is missing or more than ten minutes
-old is shown as UNAVAILABLE and its score and clock are hidden. Goal API uses
-`published_at`; Team Tracker uses `source_updated_at`.
+live snapshot whose `source_updated_at` is missing or more than ten minutes
+old is shown as UNAVAILABLE and its score and clock are hidden.
 
-Score changes are considered for a short goal highlight only when both
-snapshots are IN for the same non-empty `match_id`, both prior and current
-scores are numeric, `source_updated_at` advances, and exactly one side's score
-increases by one while the other stays unchanged. Fixture changes, startup
-score initialization, null scores, decreases, and multi-point corrections do
-not trigger the highlight. The MQTT contract has no explicit goal event, so a
-single-point upward correction is indistinguishable from a goal in the data;
-the highlight is a conservative score-delta heuristic, not a verified goal
-notification.
+Goal API score events are deduplicated by event ID and ordered by original
+event time. The latest accepted Goal API score remains protected for the active
+match session until a later Goal API event explicitly changes it or a newer
+Team Tracker score confirms or advances it. There is no time-based score
+rollback. Score provenance is tracked separately from the latest clock and
+freshness timestamps. Team Tracker-only feeds use a conservative same-session,
+newer-source-time, single-point-increase highlight heuristic because they do
+not carry an explicit goal event type. Team Tracker live data is stale after
+ten minutes; Goal API live data is stale after four hours. A session rollover
+clears the previous match's score protection and event IDs.
 
 ## Board settings
 

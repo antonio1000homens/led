@@ -222,7 +222,7 @@ def parse_hp_printer_event(payload, now=None):
 class FlashState:
     """Deduplicate events and keep the active event's replacement semantics."""
 
-    def __init__(self, duration_seconds=5, enabled=False, seen_limit=32):
+    def __init__(self, duration_seconds=5, enabled=False, seen_limit=32, queue_concurrent=False):
         self.enabled = bool(enabled)
         self.duration_seconds = max(1, int(duration_seconds or 5))
         self.active_duration_seconds = self.duration_seconds
@@ -233,7 +233,12 @@ class FlashState:
         self.pending = None
         self.hp_pending = None
         self.hp_priority_queue = []
+        self.hp_latest_revision = None
         self.last_published = None
+        self.queue_concurrent = queue_concurrent
+        self.queued = []
+        self.queue_limit = 8
+        self.next_queued_at = 0
 
     def accept(self, payload, now, epoch_now=None, allow_hp_immediate=True):
         if not self.enabled:
@@ -249,43 +254,35 @@ class FlashState:
             event = parse_hp_printer_event(payload, epoch_now if epoch_now is not None else now)
             if event is None or self._event_key(event) in self.seen:
                 return False
-            if self.event and self.event.get("type") == "hp_printer" and (
-                event["status_epoch"] < self.event["status_epoch"]
-            ):
+            revision = (event["status_epoch"], event["published_epoch"])
+            if self.hp_latest_revision is not None and revision <= self.hp_latest_revision:
                 return False
-            if self.event and self.event.get("type") == "hp_printer" and (
-                event["status_epoch"] == self.event["status_epoch"]
-                and event["published_epoch"] <= self.event["published_epoch"]
-            ):
-                return False
-            if (not allow_hp_immediate or self.pending is not None or
-                    self.active(now) and self.event.get("type") in ("reminder", "hp_printer")):
-                self.seen.append(self._event_key(event))
-                del self.seen[:-self.seen_limit]
-                self.hp_priority_queue.append(event)
-                del self.hp_priority_queue[:-4]
-                return False
+            self.hp_latest_revision = revision
+            self.seen.append(self._event_key(event))
+            del self.seen[:-self.seen_limit]
             if event["reason"] == "printed":
-                # Collapse a burst of page-counter updates into one prompt.
-                # Keep the most recent complete balance and sum known deltas.
-                self.seen.append(self._event_key(event))
-                del self.seen[:-self.seen_limit]
                 if self.hp_pending is None:
                     self.hp_pending = {"event": event, "ready_at": float(now) + 5.0}
                 else:
                     previous = self.hp_pending["event"]
-                    delta = previous.get("delta_pages")
-                    next_delta = event.get("delta_pages")
+                    delta, next_delta = previous.get("delta_pages"), event.get("delta_pages")
                     event["delta_pages"] = delta + next_delta if delta is not None and next_delta is not None else None
                     self.hp_pending["event"] = event
                 return False
-            return self._start(event, now)
+            # A newer priority event supersedes an older ordinary balance.
+            self.hp_pending = None
+            if (not allow_hp_immediate or self.pending is not None or self.active(now)
+                    or self.queued or (self.queue_concurrent and now < self.next_queued_at)):
+                self.hp_priority_queue.append(event)
+                del self.hp_priority_queue[:-4]
+                return False
+            return self._start(event, now, queued=True)
         if payload.get("type") == "assistant_response":
             event = parse_assistant_response(payload, epoch_now if epoch_now is not None else now)
             event_key = self._event_key(event) if event is not None else None
             if event is None or event_key in self.seen:
                 return False
-            if self.active(now) and self.event.get("type") == "reminder":
+            if not self.queue_concurrent and self.active(now) and self.event.get("type") == "reminder":
                 self.seen.append(event_key)
                 del self.seen[:-self.seen_limit]
                 return False
@@ -323,39 +320,52 @@ class FlashState:
         """Fire the cached occurrence using the local clock, without network I/O."""
         if not self.enabled or epoch_now is None:
             return False
-        if allow_hp and self.hp_priority_queue and self.pending is None and not self.active(now):
-            while self.hp_priority_queue:
-                event = self.hp_priority_queue.pop(0)
+        if self.queued and not self.active(now) and now >= self.next_queued_at:
+            while self.queued:
+                event = self.queued.pop(0)
                 if _iso_epoch(event["expires_at"]) > epoch_now:
-                    return self._start(event, now, already_seen=True)
-        if allow_hp and self.hp_pending is not None and self.pending is None:
-            queued = self.hp_pending
-            event = queued["event"]
+                    return self._start(event, now, queued=True)
+        if self.pending is not None:
+            event = self.pending
+            if _iso_epoch(event["expires_at"]) <= epoch_now:
+                self.pending = None
+            elif _iso_epoch(event["due_at"]) <= epoch_now:
+                self.pending = None
+                if self._event_key(event) not in self.seen:
+                    return self._start(event, now)
+        if not allow_hp or self.active(now) or self.queued:
+            return False
+        if self.queue_concurrent and now < self.next_queued_at:
+            return False
+        while self.hp_priority_queue:
+            event = self.hp_priority_queue.pop(0)
+            if (_iso_epoch(event["expires_at"]) > epoch_now
+                    and (event["status_epoch"], event["published_epoch"]) == self.hp_latest_revision):
+                return self._start(event, now, queued=True)
+        if self.hp_pending is not None:
+            pending = self.hp_pending
+            event = pending["event"]
             if _iso_epoch(event["expires_at"]) <= epoch_now:
                 self.hp_pending = None
-            elif float(now) >= queued["ready_at"] and not self.active(now):
+            elif float(now) >= pending["ready_at"]:
                 self.hp_pending = None
-                return self._start(event, now, already_seen=True)
-        if self.pending is None or epoch_now is None:
-            return False
-        event = self.pending
-        if _iso_epoch(event["expires_at"]) <= epoch_now:
-            self.pending = None
-            return False
-        if _iso_epoch(event["due_at"]) > epoch_now:
-            return False
-        self.pending = None
-        if self._event_key(event) in self.seen:
-            return False
-        return self._start(event, now)
+                return self._start(event, now, queued=True)
+        return False
 
-    def _start(self, event, now, already_seen=False):
-        if not already_seen:
+    def _start(self, event, now, queued=False):
+        if not queued:
+            if self.queue_concurrent and (self.active(now) or self.queued or now < self.next_queued_at):
+                if len(self.queued) < self.queue_limit:
+                    self.queued.append(event)
+                    self.seen.append(self._event_key(event))
+                    del self.seen[:-self.seen_limit]
+                return False
             self.seen.append(self._event_key(event))
             del self.seen[:-self.seen_limit]
         self.event = event
         self.started_at = float(now)
         self.active_duration_seconds = self._event_duration(event)
+        self.next_queued_at = now + self.active_duration_seconds + 6
         return True
 
     def _event_duration(self, event):
@@ -392,8 +402,10 @@ class FlashState:
         if not self.enabled:
             self.clear()
             self.pending = None
+            self.queued = []
             self.hp_pending = None
             self.hp_priority_queue = []
+            self.hp_latest_revision = None
 
     def active(self, now):
         return (

@@ -79,6 +79,10 @@ MIN_CUBS_POLL_SECONDS = 3600
 MAX_CUBS_POLL_SECONDS = 604800
 DISPLAY_BRIGHTNESS_LEVELS = (25, 50, 75, 100)
 DEFAULT_DISPLAY_BRIGHTNESS_PERCENT = 100
+MQTT_POLL_INTERVAL_CHOICES = (1.5, 2, 3, 5, 10, 15, 30)
+DEFAULT_MQTT_ADAPTIVE_ENABLED = True
+DEFAULT_MQTT_IDLE_POLL_SECONDS = 5
+DEFAULT_MQTT_LIVE_POLL_SECONDS = 1.5
 DEFAULT_RECYCLING_DURATION_SECONDS = 20
 DEFAULT_RECYCLING_SCROLL_SPEED = 15
 DEFAULT_RECYCLING_DAYS_BEFORE = 2
@@ -318,10 +322,10 @@ FEED_REGISTRY = {
     },
     "sl7_bus": {
         "label": "SL7 bus departures",
-        "provider": "transitous",
+        "provider": "Transitous / TfL (selectable)",
         "display_group": "transit",
         "mutable_fields": (
-            "enabled", "heathrow_enabled", "new_malden_enabled",
+            "enabled", "provider", "heathrow_enabled", "new_malden_enabled",
             "bus_intro_enabled", "animation_speed", "words", "layout_mode",
             "screen_duration_seconds", "no_services_duration_seconds",
             "display_every_cycles", "upcoming_bus_count",
@@ -375,7 +379,12 @@ def default_runtime_config(env: dict[str, str] | None = None) -> dict[str, Any]:
     thorpe_poll = _int_env(env, "LED_THORPE_PARK_CACHE_SECONDS", 300)
     result = {
         "config_version": 0,
-        "display": {"brightness_percent": DEFAULT_DISPLAY_BRIGHTNESS_PERCENT},
+        "display": {
+            "brightness_percent": DEFAULT_DISPLAY_BRIGHTNESS_PERCENT,
+            "mqtt_adaptive_enabled": DEFAULT_MQTT_ADAPTIVE_ENABLED,
+            "mqtt_idle_poll_seconds": DEFAULT_MQTT_IDLE_POLL_SECONDS,
+            "mqtt_live_poll_seconds": DEFAULT_MQTT_LIVE_POLL_SECONDS,
+        },
         "feeds": {
             "steam_train": {
                 "enabled": True,
@@ -527,6 +536,7 @@ def default_runtime_config(env: dict[str, str] | None = None) -> dict[str, Any]:
             "christmas": {"enabled": True},
             "sl7_bus": {
                 "enabled": False,
+                "provider": "transitous",
                 "heathrow_enabled": True,
                 "new_malden_enabled": True,
                 "bus_intro_enabled": True,
@@ -625,6 +635,7 @@ def schema_metadata() -> dict[str, Any]:
         if feed_id == "recycling":
             fields["slide_speed"] = {"type": "integer", "minimum": MIN_RECYCLING_SCROLL_SPEED, "maximum": MAX_RECYCLING_SCROLL_SPEED}
         if feed_id == "sl7_bus":
+            fields["provider"] = {"type": "select", "values": ["transitous", "tfl"]}
             fields["heathrow_enabled"] = {"type": "boolean"}
             fields["new_malden_enabled"] = {"type": "boolean"}
             fields["bus_intro_enabled"] = {"type": "boolean"}
@@ -664,25 +675,59 @@ def schema_metadata() -> dict[str, Any]:
         "display": {
             "label": "Display",
             "provider": "MatrixPortal",
-            "mutable_fields": ["brightness_percent"],
+            "mutable_fields": [
+                "brightness_percent", "mqtt_adaptive_enabled",
+                "mqtt_idle_poll_seconds", "mqtt_live_poll_seconds",
+            ],
             "fields": {
-                "brightness_percent": {
-                    "type": "select",
-                    "values": list(DISPLAY_BRIGHTNESS_LEVELS),
-                },
+                "brightness_percent": {"type": "select", "values": list(DISPLAY_BRIGHTNESS_LEVELS)},
+                "mqtt_adaptive_enabled": {"type": "boolean"},
+                "mqtt_idle_poll_seconds": {"type": "select", "values": list(MQTT_POLL_INTERVAL_CHOICES)},
+                "mqtt_live_poll_seconds": {"type": "select", "values": list(MQTT_POLL_INTERVAL_CHOICES)},
             },
         },
     }
 
 
-def validate_display_patch(patch: Any) -> dict[str, int]:
-    if not isinstance(patch, dict) or set(patch) != {"brightness_percent"}:
-        raise RuntimeConfigValidationError("display patch must contain brightness_percent only")
-    percent = patch["brightness_percent"]
-    if isinstance(percent, bool) or not isinstance(percent, int) or percent not in DISPLAY_BRIGHTNESS_LEVELS:
-        allowed = ", ".join(str(value) for value in DISPLAY_BRIGHTNESS_LEVELS)
-        raise RuntimeConfigValidationError(f"display.brightness_percent must be one of {allowed}")
-    return {"brightness_percent": percent}
+def validate_display_patch(patch: Any) -> dict[str, Any]:
+    """Validate partial display updates; never accept broker credentials here."""
+    allowed = {
+        "brightness_percent", "mqtt_adaptive_enabled",
+        "mqtt_idle_poll_seconds", "mqtt_live_poll_seconds",
+    }
+    if not isinstance(patch, dict) or not patch or set(patch) - allowed:
+        raise RuntimeConfigValidationError("display patch contains missing or unknown fields")
+    result = {}
+    if "brightness_percent" in patch:
+        percent = patch["brightness_percent"]
+        if isinstance(percent, bool) or not isinstance(percent, int) or percent not in DISPLAY_BRIGHTNESS_LEVELS:
+            raise RuntimeConfigValidationError("display.brightness_percent must be 25, 50, 75 or 100")
+        result["brightness_percent"] = percent
+    if "mqtt_adaptive_enabled" in patch:
+        if type(patch["mqtt_adaptive_enabled"]) is not bool:
+            raise RuntimeConfigValidationError("display.mqtt_adaptive_enabled must be boolean")
+        result["mqtt_adaptive_enabled"] = patch["mqtt_adaptive_enabled"]
+    for field in ("mqtt_idle_poll_seconds", "mqtt_live_poll_seconds"):
+        if field not in patch:
+            continue
+        value = patch[field]
+        if type(value) not in (int, float) or value not in MQTT_POLL_INTERVAL_CHOICES:
+            raise RuntimeConfigValidationError(
+                f"display.{field} must be one of {MQTT_POLL_INTERVAL_CHOICES}"
+            )
+        result[field] = value
+    return result
+
+
+def _dynamodb_compatible(value: Any) -> Any:
+    """Boto3 DynamoDB forbids floats; encode fractional seconds as Decimal."""
+    if isinstance(value, float):
+        return Decimal(str(value))
+    if isinstance(value, dict):
+        return {key: _dynamodb_compatible(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_dynamodb_compatible(item) for item in value]
+    return value
 
 
 def _normalize_number(value: Any) -> Any:
@@ -852,6 +897,10 @@ def validate_feed_patch(
             if field in patch:
                 result[field] = _validate_integer(feed_id, field, patch[field], minimum, maximum)
     if feed_id == "sl7_bus":
+        if "provider" in patch:
+            if patch["provider"] not in ("transitous", "tfl") or not isinstance(patch["provider"], str):
+                raise RuntimeConfigValidationError("sl7_bus.provider must be transitous or tfl")
+            result["provider"] = patch["provider"]
         if "layout_mode" in patch:
             if patch["layout_mode"] not in ("split_columns", "separate_stops") or not isinstance(patch["layout_mode"], str):
                 raise RuntimeConfigValidationError("sl7_bus.layout_mode must be split_columns or separate_stops")
@@ -902,8 +951,10 @@ def validate_runtime_config(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise RuntimeConfigValidationError("runtime configuration must be an object")
     defaults = default_runtime_config({})
-    raw_display = value.get("display", copy.deepcopy(defaults["display"]))
-    display = validate_display_patch(raw_display)
+    raw_display = value.get("display", {})
+    if not isinstance(raw_display, dict):
+        raise RuntimeConfigValidationError("display must be an object")
+    display = validate_display_patch({**defaults["display"], **raw_display})
     raw_feeds = value.get("feeds")
     if not isinstance(raw_feeds, dict):
         raise RuntimeConfigValidationError("feeds must be an object")
@@ -957,6 +1008,9 @@ def validate_runtime_config(value: Any) -> dict[str, Any]:
             raw.setdefault("animation_speed", DEFAULT_STEAM_TRAIN_SPEED)
             raw.setdefault("words", DEFAULT_BUS_INTRO_WORDS)
             raw.setdefault("layout_mode", "split_columns")
+            # Existing saved configurations stay on Transitous until the TfL
+            # live-arrival feed has been accepted and explicitly selected.
+            raw.setdefault("provider", "transitous")
             # Previous versions allowed up to five rows, but the actual
             # 32-pixel matrix can show at most three legible rows.
             raw["upcoming_bus_count"] = min(
@@ -1056,7 +1110,7 @@ class RuntimeConfigStore:
         upgraded["feeds"]["chessington"]["rides"] = list(DEFAULT_CHESSINGTON_RIDES)
         upgraded["config_version"] = current["config_version"] + 1
         upgraded["updated_at"] = _iso_now(self.utcnow)
-        item = {"config_id": CONFIG_ID, **upgraded}
+        item = _dynamodb_compatible({"config_id": CONFIG_ID, **upgraded})
         try:
             self.table.put_item(
                 Item=item,
@@ -1077,7 +1131,7 @@ class RuntimeConfigStore:
         seeded["config_version"] = 1
         seeded["updated_at"] = _iso_now(self.utcnow)
         seeded["updated_by"] = "system:defaults"
-        item = {"config_id": CONFIG_ID, **seeded}
+        item = _dynamodb_compatible({"config_id": CONFIG_ID, **seeded})
         try:
             self.table.put_item(Item=item, ConditionExpression="attribute_not_exists(config_id)")
             return seeded
@@ -1106,7 +1160,7 @@ class RuntimeConfigStore:
         next_config["config_version"] = expected_version + 1
         next_config["updated_at"] = _iso_now(self.utcnow)
         next_config["updated_by"] = updated_by
-        item = {"config_id": CONFIG_ID, **next_config}
+        item = _dynamodb_compatible({"config_id": CONFIG_ID, **next_config})
         try:
             if expected_version == 0:
                 self.table.put_item(Item=item, ConditionExpression="attribute_not_exists(config_id)")
@@ -1140,7 +1194,7 @@ class RuntimeConfigStore:
         next_config["config_version"] = expected_version + 1
         next_config["updated_at"] = _iso_now(self.utcnow)
         next_config["updated_by"] = updated_by
-        item = {"config_id": CONFIG_ID, **next_config}
+        item = _dynamodb_compatible({"config_id": CONFIG_ID, **next_config})
         try:
             if expected_version == 0:
                 self.table.put_item(Item=item, ConditionExpression="attribute_not_exists(config_id)")

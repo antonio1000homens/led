@@ -2,12 +2,11 @@
 
 import json
 import re
-import time
 
 from mqtt_screens import _epoch
 
 
-FOOTBALL_TEAMS = ("sporting_cp", "millwall")
+FOOTBALL_TEAMS = ("sporting_cp", "millwall", "portugal", "england")
 FOOTBALL_STATUSES = ("PRE", "IN", "POST", "BYE", "NOT_FOUND", "UNKNOWN", "UNAVAILABLE")
 FOOTBALL_TEAM_NAMES = {
     "sporting_cp": "Sporting CP", "millwall": "Millwall FC",
@@ -28,11 +27,12 @@ FOOTBALL_TEAM_COLORS = {
 FOOTBALL_FIXTURE_TEXT_COLOR = (255, 255, 0)
 FOOTBALL_TEAM_NAME_MAX_LENGTH = 16
 LIVE_STALE_SECONDS = 600
-GOALAPI_LIVE_STALE_SECONDS = 10 * 60
+GOALAPI_LIVE_STALE_SECONDS = 4 * 60 * 60
 GOAL_FLASH_SECONDS = 8
 SCREEN_DURATION_SECONDS = 20
 FOOTBALL_DEFAULT_ANIMATION_SPEED = 80
 FOOTBALL_PRE_CLEAR_SECONDS = 0.5
+FOOTBALL_SETTLED_ROLL_SECONDS = 6.0
 FOOTBALL_MIN_ANIMATION_SPEED = 20
 FOOTBALL_MAX_ANIMATION_SPEED = 160
 FOOTBALL_START_X = 256
@@ -42,6 +42,19 @@ FOOTBALL_TEXT_X = FOOTBALL_END_X + FOOTBALL_BALL_WIDTH + 4
 FOOTBALL_LIVE_RIGHT_X = 184
 FOOTBALL_LIVE_TEXT_MAX_CHARS = (FOOTBALL_LIVE_RIGHT_X - FOOTBALL_TEXT_X) // 6
 FOOTBALL_VS_COLUMN = 10
+
+
+def football_presentation_expired(screen, elapsed_seconds):
+    """Hold a fresh in-progress match until it ends or its snapshot goes stale."""
+    if isinstance(screen, dict) and screen.get("status") == "IN":
+        return False
+    duration = 20
+    if isinstance(screen, dict):
+        try:
+            duration = float(screen.get("duration_seconds") or duration)
+        except (TypeError, ValueError):
+            pass
+    return elapsed_seconds >= duration
 
 
 def football_team_name_span(screen, line):
@@ -121,6 +134,15 @@ def _last_sunday(year, month):
     return last_day - ((weekday + 1) % 7)
 
 
+def _london_date_ordinal(epoch_seconds):
+    """Return the Europe/London calendar date as days since the epoch."""
+    utc_year, _, _ = _civil_from_days(epoch_seconds // 86400)
+    dst_start = _days_since_epoch(utc_year, 3, _last_sunday(utc_year, 3)) * 86400 + 3600
+    dst_end = _days_since_epoch(utc_year, 10, _last_sunday(utc_year, 10)) * 86400 + 3600
+    is_bst = dst_start <= epoch_seconds < dst_end
+    return (epoch_seconds + (3600 if is_bst else 0)) // 86400
+
+
 def kickoff_local_label(kickoff):
     """Format a timezone-aware kickoff in Europe/London without zoneinfo."""
     try:
@@ -186,8 +208,9 @@ def football_entry_phase(phase, status):
 def football_due_in(kickoff, now_epoch):
     """Compact absolute-time PRE countdown for the right side of the board.
 
-    Show whole days at or above 24 hours; below that, show the clock
-    countdown without days. Seconds appear only above 60 seconds.
+    Show the number of Europe/London calendar days until kickoff when it is
+    on a later local date. Same-date fixtures use a clock countdown.
+    Seconds appear only above 60 seconds.
     """
     if not kickoff or now_epoch is None:
         return "TBC"
@@ -199,8 +222,14 @@ def football_due_in(kickoff, now_epoch):
         return "DUE NOW"
     if remaining <= 60:
         return "UNDER 1 MIN"
-    if remaining >= 86400:
-        days = remaining // 86400
+    try:
+        now_seconds = int(now_epoch)
+        kickoff_seconds = _epoch(kickoff) // 1000
+        days = (_london_date_ordinal(kickoff_seconds)
+                - _london_date_ordinal(now_seconds))
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return "TBC"
+    if days > 0:
         return "{} {}".format(days, "DAY" if days == 1 else "DAYS")
     if remaining > 3600:
         hours, rest = divmod(remaining, 3600)
@@ -229,15 +258,20 @@ def football_slide_offset(phase, animation_speed=None):
 
 
 def football_roll_frame(phase, animation_speed=None):
-    """Eight orientations, two full turns during the slide; frozen on arrival."""
-    _, settled = football_slide_offset(phase, animation_speed)
-    if settled:
-        return 0
+    """Return the rolling ball orientation throughout a PRE presentation.
+
+    Keep the entrance roll, then turn once every six seconds while the
+    settled kickoff countdown is visible.
+    """
     try:
         elapsed = max(0.0, float(phase or 0))
     except (ValueError, TypeError):
         elapsed = 0.0
-    return int(elapsed * 16 / football_slide_seconds(animation_speed)) % 8
+    slide_duration = football_slide_seconds(animation_speed)
+    if elapsed < slide_duration:
+        return int(elapsed * 16 / slide_duration) % 8
+    settled_elapsed = elapsed - slide_duration
+    return int(settled_elapsed * 8 / FOOTBALL_SETTLED_ROLL_SECONDS) % 8
 
 
 def _normalize_fixture_separator(fixture):
@@ -331,14 +365,16 @@ def _has_fixture_data(screen):
 def _live_stale(snapshot, now_ms):
     if now_ms is None:
         return True
-    # Goal API webhooks carry the event's creation time as well as the time
-    # this bridge published the snapshot. An old event can be delivered late;
-    # freshness must describe the bridge delivery, while score/clock ordering
-    # continues to use the source event timestamp.
-    if snapshot.get("source") == "nrwindsor" and snapshot.get("provider") == "goalapi":
-        source_updated = snapshot.get("_published_epoch")
-    else:
-        source_updated = snapshot.get("_source_epoch")
+    providers = snapshot.get("_provider_source_epochs")
+    if isinstance(providers, dict) and providers:
+        for provider, source_updated in providers.items():
+            stale_after = (GOALAPI_LIVE_STALE_SECONDS
+                           if provider == "goalapi" else LIVE_STALE_SECONDS)
+            if (source_updated is not None
+                    and now_ms - source_updated <= stale_after * 1000):
+                return False
+        return True
+    source_updated = snapshot.get("_source_epoch")
     if source_updated is None:
         return True
     stale_after = LIVE_STALE_SECONDS
@@ -347,115 +383,106 @@ def _live_stale(snapshot, now_ms):
     return now_ms - source_updated > stale_after * 1000
 
 
-def _clock_phase(value):
-    """Coarse phase key used to recognize meaningful clock transitions."""
-    if not isinstance(value, str):
+def _session_details(snapshot):
+    kickoff = snapshot.get("_kickoff_epoch")
+    if kickoff is None and snapshot.get("kickoff") is not None:
+        try:
+            kickoff = _epoch(snapshot.get("kickoff"))
+        except (TypeError, ValueError):
+            kickoff = None
+    fixture_date = snapshot.get("fixture_date")
+    fixture_key = snapshot.get("fixture_key")
+    if (not isinstance(fixture_date, str) and isinstance(fixture_key, str)):
+        parts = fixture_key.split("|")
+        if len(parts) >= 2:
+            fixture_date = parts[1]
+    if not isinstance(fixture_date, str) or not re.match(r"^\d{4}-\d{2}-\d{2}$", fixture_date):
+        fixture_date = None
+    if fixture_date is None and kickoff is not None:
+        fixture_date = _epoch_date(kickoff)
+    opponent = snapshot.get("opponent_long_name") or snapshot.get("opponent")
+    if isinstance(opponent, str):
+        opponent = re.sub(r"\b(football club|fc|afc)\b", " ", opponent.lower())
+        opponent = re.sub(r"[^a-z0-9]+", " ", opponent).strip()
+    else:
+        opponent = None
+    ids = tuple(snapshot.get(name) for name in
+                ("fixture_key", "match_id", "provider_match_id") if snapshot.get(name))
+    return fixture_date, kickoff, opponent, ids
+
+
+def _epoch_date(epoch):
+    # Keep this compatible with CircuitPython's small datetime implementation.
+    try:
+        from time import gmtime
+        value = gmtime(int(epoch / 1000))
+        return "%04d-%02d-%02d" % (value.tm_year, value.tm_mon, value.tm_mday)
+    except (ImportError, AttributeError, OverflowError, ValueError):
         return None
-    text = value.strip().lower()
-    words = text.replace("-", " ").replace("'", " ").replace(".", " ").split()
-    if "ft" in words or "ended" in words or ("full" in words and "time" in words):
-        return "FT"
-    if "ht" in words or "break" in words or ("half" in words and "time" in words):
-        return "HT"
-    if "et" in words or ("extra" in words and "time" in words):
-        return "ET"
-    if "penalties" in words or "penalty" in words or "pens" in words:
-        return "PEN"
-    if "2h" in words or ("second" in words and "half" in words):
-        return "2H"
-    if "1h" in words or ("first" in words and "half" in words):
-        return "1H"
-    return "live"
 
 
-def _name_key(value):
-    if not isinstance(value, str):
-        return ""
-    words = []
-    word = ""
-    for char in value.lower():
-        if "a" <= char <= "z" or "0" <= char <= "9":
-            word += char
-        elif word:
-            words.append(word)
-            word = ""
-    if word:
-        words.append(word)
-    while words and words[-1] in ("fc", "cf", "afc", "football", "club"):
-        words.pop()
-    return " ".join(words)
-
-
-def _names_match(left, right):
-    left, right = _name_key(left), _name_key(right)
-    if not left or not right:
+def _same_match_session(previous, incoming):
+    """Compare match lifecycle evidence; provider IDs are hints, not join keys."""
+    if previous is None or incoming is None:
         return False
-    if left == right:
-        return True
-    synonym_groups = (
-        ("sporting cp", "sporting clube de portugal", "sporting lisbon", "scp"),
-        ("benfica", "sl benfica", "benfica lisbon", "ben"),
-        ("millwall", "millwall fc"),
-    )
-    for group in synonym_groups:
-        if left in group and right in group:
-            return True
-    # Accept common short/full provider aliases while avoiding one-letter and
-    # very short collisions (for example, "United" alone is not an identity).
-    shorter, longer = sorted((left, right), key=len)
-    if " " not in shorter:
-        return len(shorter) >= 8 and longer.startswith(shorter + " ")
-    return shorter in longer.split()
-
-
-def _goalapi_team_key(payload, topic_team_key):
-    home = payload.get("home_team") or payload.get("team_name")
-    away = payload.get("away_team") or payload.get("opponent_long_name") or payload.get("opponent")
-    matches = []
-    aliases = {
-        "sporting_cp": ("Sporting CP", "Sporting Clube de Portugal", "Sporting Lisbon"),
-        "millwall": ("Millwall",),
-    }
-    for key, names in aliases.items():
-        if any((home and _names_match(home, name)) or
-               (away and _names_match(away, name)) for name in names):
-            matches.append(key)
-    return matches[0] if len(matches) == 1 else topic_team_key
-
-
-def _fixture_matches(previous, incoming):
-    """Compare fixture evidence without treating provider IDs or aliases as truth alone."""
-    old_kickoff, new_kickoff = previous.get("_kickoff_epoch"), incoming.get("_kickoff_epoch")
-    old_home = previous.get("home_team") or previous.get("team_name")
-    old_away = previous.get("away_team") or previous.get("opponent_long_name") or previous.get("opponent")
-    new_home = incoming.get("home_team") or incoming.get("team_name")
-    new_away = incoming.get("away_team") or incoming.get("opponent_long_name") or incoming.get("opponent")
-    if old_home and new_home and not _names_match(old_home, new_home):
-        return False
-    if old_away and new_away and not _names_match(old_away, new_away):
+    old_date, old_kickoff, old_opponent, old_ids = _session_details(previous)
+    new_date, new_kickoff, new_opponent, new_ids = _session_details(incoming)
+    close_kickoff = (old_kickoff is not None and new_kickoff is not None
+                     and abs(old_kickoff - new_kickoff) <= 15 * 60 * 1000)
+    if old_date and new_date and old_date != new_date and not close_kickoff:
         return False
     if old_kickoff is not None and new_kickoff is not None:
-        # For one tracked club, matching kickoff is strong evidence that
-        # independent providers are describing the same match.
-        return abs(old_kickoff - new_kickoff) <= 6 * 60 * 60 * 1000
-    old_id, new_id = previous.get("match_id"), incoming.get("match_id")
-    if old_id and new_id and old_id == new_id:
+        # Provider kickoff values for one match should be close. A different
+        # kickoff is a session rollover even when it is a same-day doubleheader.
+        if abs(old_kickoff - new_kickoff) > 15 * 60 * 1000:
+            return False
+    if old_opponent and new_opponent and old_opponent != new_opponent:
+        return False
+    if old_ids and new_ids and set(old_ids).intersection(new_ids):
         return True
-    old_date = previous.get("_source_epoch") or previous.get("_published_epoch")
-    new_date = incoming.get("_source_epoch") or incoming.get("_published_epoch")
-    if old_date is not None and new_date is not None:
-        # Provider IDs differ across feeds. Close timestamps and compatible
-        # participants are enough to bridge the same live fixture; a later
-        # match is distinguished by its date, not by a spelling variation.
-        return abs(old_date - new_date) <= 36 * 60 * 60 * 1000
-    # Missing evidence is inconclusive. Keep the team-key session stable and
-    # let the score/event ordering rules below prevent an unsafe rollback.
-    return True
+    if (old_kickoff is not None and new_kickoff is not None
+            and abs(old_kickoff - new_kickoff) <= 15 * 60 * 1000):
+        return True
+    if old_date and new_date and old_date == new_date and old_opponent and new_opponent:
+        return True
+    # If one provider omits the stable fixture metadata, only overlap the
+    # current team session when its source event time is near the active event.
+    old_source, new_source = previous.get("_source_epoch"), incoming.get("_source_epoch")
+    return (old_source is not None and new_source is not None
+            and abs(old_source - new_source) <= 4 * 60 * 60 * 1000)
 
 
-def _score_timestamp(item):
-    """Best available event time for ordering score semantics, never receipt time."""
-    return item.get("_event_epoch") or item.get("_source_epoch")
+def _strong_same_match_session(previous, incoming):
+    old_date, old_kickoff, old_opponent, old_ids = _session_details(previous)
+    new_date, new_kickoff, new_opponent, new_ids = _session_details(incoming)
+    close_kickoff = (old_kickoff is not None and new_kickoff is not None
+                     and abs(old_kickoff - new_kickoff) <= 15 * 60 * 1000)
+    if old_date and new_date and old_date != new_date and not close_kickoff:
+        return False
+    if (old_kickoff is not None and new_kickoff is not None and not close_kickoff):
+        return False
+    if old_opponent and new_opponent and old_opponent != new_opponent:
+        return False
+    if old_ids and new_ids and set(old_ids).intersection(new_ids):
+        return True
+    if close_kickoff:
+        return True
+    return bool(old_date and old_date == new_date and old_opponent and new_opponent
+                and old_opponent == new_opponent)
+
+
+def _is_later_match(previous, incoming):
+    old_date, old_kickoff, old_opponent, _ = _session_details(previous)
+    new_date, new_kickoff, new_opponent, _ = _session_details(incoming)
+    if old_date and new_date and new_date > old_date:
+        return True
+    if (old_kickoff is not None and new_kickoff is not None
+            and new_kickoff - old_kickoff > 15 * 60 * 1000):
+        return True
+    old_source, new_source = previous.get("_source_epoch"), incoming.get("_source_epoch")
+    return bool(old_opponent and new_opponent and old_opponent != new_opponent
+                and old_source is not None and new_source is not None
+                and new_source > old_source)
 
 
 def _normalize(topic, payload, prefix="led/football/"):
@@ -479,12 +506,20 @@ def _normalize(topic, payload, prefix="led/football/"):
     nrwindsor_goalapi = source == "nrwindsor" and provider == "goalapi"
     if not (homeassistant_teamtracker or nrwindsor_goalapi):
         return None
+    if nrwindsor_goalapi:
+        # Older bridge messages used event/id instead of event_type/event_id.
+        # The canonical fields take precedence; all values are validated below.
+        payload = dict(payload)
+        if payload.get("event_id") is None and payload.get("id") is not None:
+            payload["event_id"] = payload["id"]
+        if payload.get("event_type") is None and payload.get("event") is not None:
+            payload["event_type"] = payload["event"]
     if not isinstance(topic, str) or not topic.startswith(prefix):
         return None
-    topic_team_key = topic[len(prefix):]
-    if not _valid_team_key(topic_team_key) or payload.get("team_key") != topic_team_key:
+    team_key = topic[len(prefix):]
+    if not _valid_team_key(team_key) or payload.get("team_key") != team_key:
         return None
-    if homeassistant_teamtracker and topic_team_key not in FOOTBALL_TEAMS:
+    if homeassistant_teamtracker and team_key not in FOOTBALL_TEAMS:
         return None
     status = payload.get("status")
     if status not in FOOTBALL_STATUSES:
@@ -505,12 +540,12 @@ def _normalize(topic, payload, prefix="led/football/"):
     match_id = payload.get("match_id")
     if match_id is not None and not _short_text(match_id, 128):
         return None
-    event_id = payload.get("event_id") or payload.get("id")
-    if event_id is not None and not _short_text(event_id, 128):
+    fixture_key = payload.get("fixture_key")
+    if fixture_key is not None and not _short_text(fixture_key, 128):
         return None
-    for name in ("event", "event_type", "source_event_at", "createdAt"):
+    for name in ("provider_match_id", "event_id", "event_type"):
         value = payload.get(name)
-        if value is not None and (not isinstance(value, str) or len(value) > 128):
+        if value is not None and not _short_text(value, 128):
             return None
     for name in ("team_name", "opponent", "opponent_long_name", "display_fixture",
                  "home_team", "away_team", "homeaway", "team_homeaway",
@@ -522,31 +557,38 @@ def _normalize(topic, payload, prefix="led/football/"):
         if not _score(payload.get(name)):
             return None
     result = dict(payload)
-    team_key = (_goalapi_team_key(payload, topic_team_key)
-                if nrwindsor_goalapi else topic_team_key)
     result["team_key"] = team_key
-    result["_topic_team_key"] = topic_team_key
-    result["_provider_match_id"] = match_id
-    event_time = payload.get("source_event_at") or payload.get("createdAt")
-    try:
-        result["_event_epoch"] = _epoch(event_time) if event_time is not None else None
-    except (TypeError, ValueError):
-        return None
     result["_published_epoch"] = published
     result["_source_epoch"] = _epoch(source_updated) if source_updated is not None else None
     result["_kickoff_epoch"] = _epoch(kickoff) if kickoff is not None else None
+    result["fixture_key"] = fixture_key or match_id
     return result
 
 
 def football_post_expired(screen, now_epoch):
-    """Return whether a POST event has passed its optional local expiry."""
-    expiry = screen.get("post_expires_at")
-    if screen.get("status") != "POST" or expiry is None or now_epoch is None:
+    """Fail closed when a POST event lacks a verifiable local expiry."""
+    if screen.get("status") != "POST":
         return False
+    expiry = screen.get("post_expires_at")
+    if expiry is None or now_epoch is None:
+        return True
     try:
         return int(now_epoch * 1000) >= _epoch(expiry)
     except (TypeError, ValueError):
         return True
+
+
+def _valid_final(snapshot):
+    try:
+        expiry = _epoch(snapshot.get("post_expires_at"))
+    except (TypeError, ValueError):
+        return False
+    return (snapshot.get("status") == "POST"
+            and type(snapshot.get("home_score")) is int
+            and type(snapshot.get("away_score")) is int
+            and snapshot.get("_source_epoch") is not None
+            and snapshot.get("_published_epoch") is not None
+            and expiry > snapshot.get("_published_epoch"))
 
 
 class FootballScreenState:
@@ -560,313 +602,383 @@ class FootballScreenState:
         self.enabled = bool(enabled)
         self._teams = {}
         self._dynamic_flags = {}
-        # Small, per-team ledgers survive provider hand-offs while a fixture is
-        # active. They are intentionally in-memory only on this device.
-        self._accepted_scores = {}
-        self._accepted_clocks = {}
-        self._goal_transitions = {}
-        self._provider_epochs = {}
-        self._provider_event_epochs = {}
-        self._recent_event_ids = {}
-        self._revoked_scores = {}
-        self._terminals = {}
-        self._provider_match_ids = {}
-
-    @staticmethod
-    def _log_decision(item, reason, raw_score, accepted):
-        score = (item.get("home_score"), item.get("away_score"))
-        print("FOOTBALL {} provider={}/{} event={} id={} source={} publish={} "
-              "receive={} raw={} accepted={} clock={} status={} reason={} animation={}".format(
-                  "ACCEPT" if accepted else "REJECT", item.get("source"),
-                  item.get("provider"), item.get("event") or item.get("event_type") or "snapshot",
-                  item.get("event_id") or item.get("id") or "-",
-                  item.get("source_updated_at") or "-", item.get("published_at") or "-",
-                  item.get("_received_epoch") or "-", raw_score, score,
-                  item.get("clock") or "-", item.get("status"), reason,
-                  item.get("_goal_id") or "-"))
+        self._goal_events = {}
+        self._finished_sessions = {}
+        self.last_decision = "none"
 
     def _prune_goalapi(self, now_ms):
         if now_ms is None:
             return
+        for team_key, events in tuple(self._goal_events.items()):
+            recent = [event for event in events
+                      if event[1] is None
+                      or now_ms - event[1] <= GOALAPI_LIVE_STALE_SECONDS * 1000]
+            if recent:
+                self._goal_events[team_key] = recent
+            else:
+                del self._goal_events[team_key]
         for team_key, snapshot in tuple(self._teams.items()):
             if snapshot.get("source") != "nrwindsor" or snapshot.get("provider") != "goalapi":
                 continue
-            updated = snapshot.get("_published_epoch")
-            if updated is not None and now_ms - updated > GOALAPI_LIVE_STALE_SECONDS * 1000:
+            if _live_stale(snapshot, now_ms):
                 del self._teams[team_key]
                 self._dynamic_flags.pop(team_key, None)
 
     def accept(self, topic, payload):
+        self.last_decision = "rejected"
         if not self.enabled or not isinstance(topic, str) or not topic.startswith(self.prefix):
+            self.last_decision = "invalid_topic_or_disabled"
             return False
-        item = _normalize(topic, payload, self.prefix)
-        if item is None:
+        incoming = _normalize(topic, payload, self.prefix)
+        if incoming is None:
+            self.last_decision = "invalid_snapshot"
             return False
-        self._prune_goalapi(item["_published_epoch"])
-        team_key = item["team_key"]
-        item["_received_epoch"] = time.time()
-        raw_score = (item.get("home_score"), item.get("away_score"))
-        item["_goal_id"] = None
+        self._prune_goalapi(incoming["_published_epoch"])
+        team_key = incoming["team_key"]
         previous = self._teams.get(team_key)
-        provider_key = (item.get("source"), item.get("provider"))
-        provider_epochs = self._provider_epochs.setdefault(team_key, {})
-        if item["_published_epoch"] <= provider_epochs.get(provider_key, -1):
-            self._log_decision(item, "provider_publish_time_not_newer", raw_score, False)
+        is_goal_api = (incoming.get("source") == "nrwindsor"
+                       and incoming.get("provider") == "goalapi")
+        event_id = incoming.get("event_id")
+        event_type = str(incoming.get("event_type") or "").lower()
+        source_epoch = incoming.get("_source_epoch")
+        finished = self._finished_sessions.get(team_key)
+        if incoming.get("status") == "IN" and finished is not None:
+            if (_same_match_session(finished, incoming)
+                    or not _is_later_match(finished, incoming)):
+                self.last_decision = "late_live_after_post_rejected"
+                return False
+        if is_goal_api:
+            recent_events = self._goal_events.get(team_key, ())
+            if event_id and any(event_id == prior_id for prior_id, _ in recent_events):
+                self.last_decision = "duplicate_goalapi_event"
+                return False
+            latest_epoch = max((epoch for _, epoch in recent_events if epoch is not None),
+                               default=None)
+            if (source_epoch is not None and latest_epoch is not None
+                    and source_epoch <= latest_epoch):
+                self.last_decision = "out_of_order_goalapi_event"
+                return False
+        same_session = previous is not None and _same_match_session(previous, incoming)
+        incoming_score = (incoming.get("home_score"), incoming.get("away_score"))
+        valid_incoming_score = all(type(value) is int for value in incoming_score)
+        if (same_session and is_goal_api and incoming.get("status") == "IN"
+                and event_type in ("goal.scored", "score.changed")
+                and valid_incoming_score and source_epoch is not None
+                and incoming_score != (previous.get("home_score"),
+                                       previous.get("away_score"))
+                and previous.get("_accepted_score_epoch") is not None
+                and source_epoch <= previous.get("_accepted_score_epoch")
+                and ((event_type == "goal.scored"
+                         and sum(incoming_score) < sum((previous.get("home_score"),
+                                                        previous.get("away_score"))))
+                     or (event_type == "score.changed"
+                         and previous.get("_teamtracker_score") is not None
+                         and sum(previous.get("_teamtracker_score"))
+                             > sum(previous.get("_goal_authoritative_score") or
+                                   (previous.get("home_score"), previous.get("away_score")))
+                         and previous.get("_teamtracker_source_epoch") is not None
+                         and source_epoch <= previous.get("_teamtracker_source_epoch")))):
+            self.last_decision = "out_of_order_goalapi_score"
             return False
-        event_id = item.get("event_id") or item.get("id")
-        event_kind = str(item.get("event") or item.get("event_type") or "").lower()
-        event_epochs = self._provider_event_epochs.setdefault(team_key, {})
-        prior_event_epoch = event_epochs.get(provider_key)
-        recent_ids = self._recent_event_ids.setdefault(team_key, [])
-        if event_id is not None and event_id in recent_ids:
-            self._log_decision(item, "duplicate_event_id", raw_score, False)
-            return False
-        same_fixture_as_previous = previous is not None and _fixture_matches(previous, item)
-        terminal = self._terminals.get(team_key)
-        same_terminal_fixture = terminal is not None and _fixture_matches(terminal, item)
-        if previous is not None and not same_fixture_as_previous:
+        if previous is not None and previous.get("status") == "IN":
             old_kickoff = previous.get("_kickoff_epoch")
-            new_kickoff = item.get("_kickoff_epoch")
-            if (old_kickoff is not None and new_kickoff is not None and
-                    new_kickoff <= old_kickoff):
-                self._log_decision(item, "fixture_not_newer_than_current", raw_score, False)
+            old_session_start = previous.get("_session_started_epoch")
+            incoming_kickoff = incoming.get("_kickoff_epoch")
+            # A delayed event carrying the previous fixture's kickoff or source
+            # timestamp must not roll a newer live team session backwards.
+            if (incoming.get("status") == "IN" and old_kickoff is not None
+                    and incoming_kickoff is not None and incoming_kickoff < old_kickoff):
+                self.last_decision = "stale_fixture_session"
                 return False
-        if item.get("status") == "IN" and same_terminal_fixture:
-            # A late tracker poll cannot resurrect a fixture after a verified
-            # final. A later fixture must carry distinct kickoff evidence.
-            self._log_decision(item, "late_live_after_final", raw_score, False)
-            return False
-        if terminal is not None and not same_terminal_fixture:
-            old_kickoff = terminal.get("_kickoff_epoch")
-            new_kickoff = item.get("_kickoff_epoch")
-            if (old_kickoff is not None and new_kickoff is not None and
-                    new_kickoff <= old_kickoff):
-                self._log_decision(item, "fixture_older_than_terminal", raw_score, False)
+            if (incoming.get("status") == "IN" and old_session_start is not None
+                    and source_epoch is not None and source_epoch < old_session_start
+                    and not same_session and incoming_kickoff == old_kickoff):
+                self.last_decision = "stale_fixture_event"
                 return False
-        if item.get("status") == "POST":
-            if (item.get("provider") == "goalapi" and
-                    (event_kind != "match.finished" or item.get("_event_epoch") is None)):
-                self._log_decision(item, "unverified_goalapi_final", raw_score, False)
+            if incoming.get("status") == "POST":
+                if (not same_session
+                        or (source_epoch is not None
+                            and previous.get("_source_epoch") is not None
+                            and source_epoch <= previous.get("_source_epoch"))):
+                    self.last_decision = "post_wrong_or_stale_session"
+                    return False
+            elif (incoming.get("status") != "IN"
+                  and not _live_stale(previous, incoming["_published_epoch"])):
+                self.last_decision = "live_status_regression_rejected"
                 return False
-            accepted = self._accepted_scores.get(team_key)
-            final_score = (item.get("home_score"), item.get("away_score"))
-            if (same_fixture_as_previous and accepted is not None and
-                    all(value is not None for value in final_score) and
-                    all(value is not None for value in accepted["score"]) and
-                    final_score != accepted["score"] and item.get("provider") == "teamtracker"):
-                final_time = _score_timestamp(item)
-                if (final_time is None or accepted.get("time") is None or
-                        final_time <= accepted["time"] or
-                        final_score[0] < accepted["score"][0] or
-                        final_score[1] < accepted["score"][1]):
-                    self._log_decision(item, "conflicting_unverified_final", raw_score, False)
-                    return False
-            if terminal is not None and same_terminal_fixture:
-                terminal_score = (terminal.get("home_score"), terminal.get("away_score"))
-                final_score = (item.get("home_score"), item.get("away_score"))
-                final_correction = (any(token in event_kind for token in ("correct", "amend")) or
-                                    event_kind == "score.changed")
-                old_event_time = terminal.get("_event_epoch")
-                new_event_time = item.get("_event_epoch")
-                if final_score != terminal_score and not (
-                        final_correction and new_event_time is not None and
-                        old_event_time is not None and new_event_time > old_event_time):
-                    self._log_decision(item, "conflicting_unordered_final", raw_score, False)
-                    return False
-                if (new_event_time is not None and old_event_time is not None and
-                        new_event_time < old_event_time):
-                    self._log_decision(item, "stale_final_event_time", raw_score, False)
-                    return False
-            # POST is a one-shot display event. Keep no per-team copy after
-            # handing it to the presentation queue.
+            session_source = previous.get("_session_started_source_epoch")
+            kickoff_epoch = previous.get("_kickoff_epoch")
+            if (incoming.get("status") == "IN" and source_epoch is not None
+                    and session_source is not None and source_epoch < session_source
+                    and not _strong_same_match_session(previous, incoming)
+                    and (kickoff_epoch is None or source_epoch < kickoff_epoch)):
+                self.last_decision = "ambiguous_old_event_rejected"
+                return False
+        if incoming.get("status") == "POST":
+            if not _valid_final(incoming):
+                self.last_decision = "invalid_final_result"
+                return False
+            # A final result is a one-shot presentation, never a retained live
+            # snapshot. It is accepted only for the current team session.
+            self._finished_sessions[team_key] = {
+                name: incoming.get(name) for name in (
+                    "team_key", "fixture_key", "match_id", "provider_match_id",
+                    "kickoff", "_kickoff_epoch", "fixture_date", "opponent",
+                    "opponent_long_name", "_source_epoch", "_published_epoch",
+                    "source_updated_at",
+                )
+            }
             self._teams.pop(team_key, None)
             self._dynamic_flags.pop(team_key, None)
-            if same_fixture_as_previous:
-                self._accepted_scores[team_key] = {
-                    "score": (item.get("home_score"), item.get("away_score")),
-                    "match_id": item.get("match_id"),
-                    "time": _score_timestamp(item),
-                }
-            self._terminals[team_key] = item
-            provider_epochs[provider_key] = item["_published_epoch"]
-            self._provider_match_ids.setdefault(team_key, {})[provider_key] = item.get("_provider_match_id")
-            if item.get("_event_epoch") is not None:
-                event_epochs[provider_key] = max(
-                    item["_event_epoch"], prior_event_epoch or item["_event_epoch"])
-            if event_id is not None:
-                recent_ids.append(event_id)
-                if len(recent_ids) > 16:
-                    del recent_ids[0]
-            self._log_decision(item, "verified_terminal", raw_score, True)
+            self.last_decision = "post_accepted"
             return True
-        item["_goal_until"] = None
-        item["_goal_side"] = None
-        old_score = self._accepted_scores.get(team_key)
-        current_score = (item.get("home_score"), item.get("away_score"))
-        correction = event_kind
-        explicit_correction = ("correct" in correction or "cancel" in correction or
-                               correction == "score.changed")
-        same_fixture = (old_score is not None and same_fixture_as_previous)
-        if previous is not None and not same_fixture:
-            self._goal_transitions[team_key] = []
-            self._revoked_scores[team_key] = []
-            self._accepted_clocks.pop(team_key, None)
-            old_score = None
-        revoked_scores = self._revoked_scores.setdefault(team_key, [])
-        correction_time = _score_timestamp(item)
-        correction_ordered = (explicit_correction and old_score is not None and
-                              correction_time is not None and old_score.get("time") is not None and
-                              correction_time > old_score["time"] and event_id is not None)
-        if (same_fixture and not explicit_correction and
-                all(value is not None for value in current_score) and
-                all(value is not None for value in old_score["score"]) and
-                (current_score[0] < old_score["score"][0] or
-                 current_score[1] < old_score["score"][1])):
-            # A poll catching up behind an event feed must not revoke an
-            # already accepted goal. Keep fresh non-score fields from the poll.
-            item["home_score"], item["away_score"] = old_score["score"]
-            current_score = old_score["score"]
-        elif same_fixture and explicit_correction and not correction_ordered:
-            item["home_score"], item["away_score"] = old_score["score"]
-            current_score = old_score["score"]
-        elif same_fixture and correction_ordered:
-            if all(value is not None for value in old_score["score"]):
-                revoked_scores.append(old_score["score"])
-                if len(revoked_scores) > 4:
-                    del revoked_scores[0]
-            # Allow a later genuine re-score to animate after an explicit
-            # correction revoked the old transition.
-            transitions = self._goal_transitions.get(team_key, [])
-            for revoked in tuple(transitions):
-                if revoked != current_score:
-                    transitions.remove(revoked)
+        if previous is not None and previous.get("status") == "IN" and not same_session:
+            # A genuinely later live fixture starts a fresh, bounded session.
+            previous_stale = _live_stale(previous, incoming["_published_epoch"])
+            if incoming.get("status") != "IN" and not previous_stale:
+                self.last_decision = "session_transition_rejected"
+                return False
+            if (incoming.get("status") == "IN" and source_epoch is not None
+                    and previous.get("_session_started_epoch") is not None
+                    and source_epoch < previous["_session_started_epoch"]
+                    and (old_kickoff is None or incoming_kickoff is None
+                         or incoming_kickoff <= old_kickoff)):
+                self.last_decision = "stale_fixture_event"
+                return False
+            previous = None
+            self._goal_events.pop(team_key, None)
 
-        is_goal_event = any(word in event_kind for word in ("goal.scored", "goal_scored", "score.increased"))
-        if current_score in revoked_scores:
-            # A tracker poll can replay a revoked score after refreshing its
-            # own timestamp. Only a new, ordered Goal API goal event can
-            # confirm that the same score has genuinely happened again.
-            if (item.get("provider") == "goalapi" and is_goal_event and
-                    correction_time is not None and old_score is not None and
-                    old_score.get("time") is not None and correction_time > old_score["time"] and
-                    event_id is not None):
-                revoked_scores.remove(current_score)
-            elif old_score is not None:
-                item["home_score"], item["away_score"] = old_score["score"]
-                current_score = old_score["score"]
-
-        clock = self._accepted_clocks.get(team_key)
-        clock_is_older = False
-        if item.get("clock") is not None and clock is not None and same_fixture:
-            incoming_time = _score_timestamp(item)
-            accepted_time = clock.get("time")
-            # Clock text is a display value, not an ordering key. Compare its
-            # source timestamps so a delayed webhook cannot move the display
-            # backwards. A phase transition remains authoritative.
-            ambiguous_time = incoming_time is None or accepted_time is None
-            older_time = (incoming_time is not None and accepted_time is not None and
-                          incoming_time <= accepted_time and item.get("clock") != clock["clock"])
-            same_provider_clock = (item.get("source"), item.get("provider")) == clock.get("provider")
-            if older_time or (ambiguous_time and not same_provider_clock):
-                item["clock"] = clock["clock"]
-                clock_is_older = True
-        if item.get("clock") is not None and not clock_is_older:
-            self._accepted_clocks[team_key] = {
-                "clock": item["clock"],
-                "time": _score_timestamp(item),
-                "phase": _clock_phase(item["clock"]),
-                "provider": (item.get("source"), item.get("provider")),
-            }
-
-        transition = current_score
-        seen = self._goal_transitions.setdefault(team_key, [])
-        if (transition in seen and previous is not None and same_fixture_as_previous and
-                previous.get("_goal_until") is not None):
-            item["_goal_until"] = previous["_goal_until"]
-            item["_goal_side"] = previous.get("_goal_side")
-            item["_goal_id"] = previous.get("_goal_id")
-        is_goal_event = any(word in event_kind for word in ("goal.scored", "goal_scored", "score.increased"))
-        goal_event_is_ordered = (
-            item.get("provider") == "goalapi" and is_goal_event and event_id is not None and
-            item.get("_event_epoch") is not None and
-            (prior_event_epoch is None or item["_event_epoch"] > prior_event_epoch)
-        )
-        if previous is not None and (
-            previous.get("status") == "IN"
-            and item.get("status") == "IN"
-            and same_fixture_as_previous
-            and previous.get("home_score") is not None
-            and previous.get("away_score") is not None
-            and item.get("home_score") is not None
-            and item.get("away_score") is not None
-            and (goal_event_is_ordered or (
-                _score_timestamp(item) is not None
-                and _score_timestamp(previous) is not None
-                and _score_timestamp(item) > _score_timestamp(previous)
-            ))
-        ):
-            baseline = old_score["score"] if same_fixture else (
-                previous["home_score"], previous["away_score"])
-            home_delta = item["home_score"] - baseline[0]
-            away_delta = item["away_score"] - baseline[1]
-            if home_delta == 1 and away_delta == 0:
-                if transition not in seen:
-                    item["_goal_until"] = item["_published_epoch"] + GOAL_FLASH_SECONDS * 1000
-                    item["_goal_side"] = "home"
-            elif away_delta == 1 and home_delta == 0:
-                if transition not in seen:
-                    item["_goal_until"] = item["_published_epoch"] + GOAL_FLASH_SECONDS * 1000
-                    item["_goal_side"] = "away"
-            if item.get("_goal_until") is not None:
-                item["_goal_id"] = "{}:{}:{}-{}".format(
-                    team_key, item.get("_kickoff_epoch") or item.get("match_id") or "session",
-                    current_score[0], current_score[1])
-                item["_goal_id"] += ":{}".format(
-                    event_id or item.get("_event_epoch") or item["_published_epoch"])
-        if all(value is not None for value in current_score):
-            if old_score is None or current_score != old_score["score"]:
-                self._accepted_scores[team_key] = {
-                    "score": current_score,
-                    "match_id": item.get("match_id"),
-                    "time": _score_timestamp(item),
-                    "provider": provider_key,
-                    "event_id": event_id,
-                }
-            if transition not in seen and item.get("_goal_side"):
-                seen.append(transition)
-                if len(seen) > 8:
-                    del seen[0]
+        if same_session:
+            provider = "goalapi" if is_goal_api else "teamtracker"
+            provider_epochs = dict(previous.get("_provider_source_epochs") or {})
+            prior_provider_epoch = provider_epochs.get(provider)
+            if (source_epoch is not None and prior_provider_epoch is not None
+                    and source_epoch <= prior_provider_epoch):
+                self.last_decision = "out_of_order_provider_update"
+                return False
+            item = dict(previous)
+            item.pop("_last_score_decision", None)
+            clear_fixture_data = (incoming.get("status") == "PRE"
+                                  and not _has_fixture_data(incoming))
+            if clear_fixture_data:
+                for name in ("team_name", "opponent", "opponent_long_name",
+                             "display_fixture", "kickoff"):
+                    item[name] = None
+            item.update({key: value for key, value in incoming.items()
+                         if not key.startswith("_") and value is not None})
+            # Preserve richer fixture metadata from the other feed when a
+            # snapshot omits those values or supplies only a short alias.
+            for name in ("clock", "competition", "team_name", "opponent",
+                         "opponent_long_name", "display_fixture", "home_team",
+                         "away_team", "homeaway", "team_homeaway", "kickoff",
+                         "fixture_date"):
+                if (not clear_fixture_data and incoming.get(name) is None
+                        and previous.get(name) is not None):
+                    item[name] = previous[name]
+            provider_epochs[provider] = source_epoch
+            item["_provider_source_epochs"] = provider_epochs
+            if (source_epoch is not None
+                    and (previous.get("_source_epoch") is None
+                         or source_epoch >= previous.get("_source_epoch"))):
+                item["_source_epoch"] = source_epoch
+                item["source_updated_at"] = incoming.get("source_updated_at")
+            else:
+                item["_source_epoch"] = previous.get("_source_epoch")
+                item["source_updated_at"] = previous.get("source_updated_at")
+            item["_published_epoch"] = max(
+                previous.get("_published_epoch", 0), incoming["_published_epoch"])
+            item["published_at"] = incoming.get("published_at")
+            incoming_score = (incoming.get("home_score"), incoming.get("away_score"))
+            previous_score = (previous.get("home_score"), previous.get("away_score"))
+            valid_score = all(type(value) is int for value in incoming_score)
+            goal_score = previous.get("_goal_score")
+            authoritative_score = previous.get("_goal_authoritative_score")
+            if is_goal_api and valid_score and event_type in ("goal.scored", "score.changed"):
+                item["home_score"], item["away_score"] = incoming_score
+                item["_goal_authoritative_score"] = incoming_score
+                item["_goal_score"] = incoming_score
+                item["_score_source"] = "goalapi"
+                if (item.get("_accepted_score_epoch") is None
+                        or source_epoch is None
+                        or source_epoch >= item.get("_accepted_score_epoch")):
+                    item["_accepted_score_epoch"] = source_epoch
+                    item["_accepted_score_source"] = "goalapi"
+                if event_type == "goal.scored":
+                    old_score = (incoming.get("previous_home_score"),
+                                 incoming.get("previous_away_score"))
+                    if not all(type(value) is int for value in old_score):
+                        old_score = previous_score
+                    if (old_score[0] is not None and incoming_score[0] == old_score[0] + 1
+                            and incoming_score[1] == old_score[1]):
+                        item["_goal_until"] = incoming["_published_epoch"] + GOAL_FLASH_SECONDS * 1000
+                        item["_goal_side"] = "home"
+                    elif (old_score[1] is not None and incoming_score[1] == old_score[1] + 1
+                          and incoming_score[0] == old_score[0]):
+                        item["_goal_until"] = incoming["_published_epoch"] + GOAL_FLASH_SECONDS * 1000
+                        item["_goal_side"] = "away"
+                else:
+                    item["_goal_until"] = None
+                    item["_goal_side"] = None
+            elif not is_goal_api and valid_score:
+                if incoming_score != previous_score:
+                    item["_goal_until"] = None
+                    item["_goal_side"] = None
+                if (incoming_score == previous_score
+                        and (incoming_score == authoritative_score
+                             or incoming_score == goal_score)):
+                    item["_goal_score_confirmed"] = True
+                    item["_score_source"] = "teamtracker"
+                    item.pop("_goal_score", None)
+                    if (source_epoch is not None
+                            and (item.get("_accepted_score_epoch") is None
+                                 or source_epoch > item["_accepted_score_epoch"])):
+                        item["_accepted_score_epoch"] = source_epoch
+                        item["_accepted_score_source"] = "teamtracker"
+                elif authoritative_score is not None:
+                    old_tracker = previous.get("_teamtracker_score")
+                    old_tracker_epoch = previous.get("_teamtracker_source_epoch")
+                    advanced = (old_tracker is not None and source_epoch is not None
+                                and old_tracker_epoch is not None
+                                and source_epoch > old_tracker_epoch
+                                and (incoming_score[0] > old_tracker[0]
+                                     or incoming_score[1] > old_tracker[1]))
+                    if advanced:
+                        item["home_score"], item["away_score"] = incoming_score
+                        item["_score_source"] = "teamtracker"
+                        if (item.get("_accepted_score_epoch") is None
+                                or source_epoch > item["_accepted_score_epoch"]):
+                            item["_accepted_score_epoch"] = source_epoch
+                            item["_accepted_score_source"] = "teamtracker"
+                    else:
+                        item["home_score"], item["away_score"] = previous_score
+                        item["_score_source"] = previous.get("_score_source") or "goalapi_protected"
+                        item["_last_score_decision"] = "teamtracker_rollback_ignored"
+                else:
+                    item["home_score"], item["away_score"] = incoming_score
+                    item["_score_source"] = "teamtracker"
+                    if (source_epoch is not None
+                            and (item.get("_accepted_score_epoch") is None
+                                 or source_epoch > item["_accepted_score_epoch"])):
+                        item["_accepted_score_epoch"] = source_epoch
+                        item["_accepted_score_source"] = "teamtracker"
+                item["_teamtracker_score"] = incoming_score
+                item["_teamtracker_source_epoch"] = source_epoch
+                if (incoming_score != previous_score
+                        and all(type(value) is int for value in previous_score)
+                        and item.get("_score_source") == "teamtracker"
+                        and source_epoch is not None):
+                    home_delta = incoming_score[0] - (previous_score[0] or 0)
+                    away_delta = incoming_score[1] - (previous_score[1] or 0)
+                    if home_delta == 1 and away_delta == 0:
+                        item["_goal_until"] = incoming["_published_epoch"] + GOAL_FLASH_SECONDS * 1000
+                        item["_goal_side"] = "home"
+                    elif away_delta == 1 and home_delta == 0:
+                        item["_goal_until"] = incoming["_published_epoch"] + GOAL_FLASH_SECONDS * 1000
+                        item["_goal_side"] = "away"
+            else:
+                # No score in this update: preserve both feeds' accepted score.
+                item["home_score"], item["away_score"] = previous_score
+            item["_session_started_epoch"] = previous.get("_session_started_epoch")
+            item["_session_started_source_epoch"] = (
+                previous.get("_session_started_source_epoch") or
+                (source_epoch if incoming.get("status") == "IN" else None))
+        else:
+            item = dict(incoming)
+            provider = "goalapi" if is_goal_api else "teamtracker"
+            item["_provider_source_epochs"] = {provider: source_epoch}
+            item["_session_started_epoch"] = (
+                incoming.get("_kickoff_epoch") or source_epoch)
+            item["_session_started_source_epoch"] = (
+                source_epoch if incoming.get("status") == "IN" else None)
+            item["_score_source"] = provider
+            if all(type(value) is int for value in (
+                    incoming.get("home_score"), incoming.get("away_score"))):
+                item["_accepted_score_epoch"] = source_epoch
+                item["_accepted_score_source"] = provider
+            if is_goal_api and incoming.get("status") == "IN":
+                initial_score = (incoming.get("home_score"), incoming.get("away_score"))
+                if (event_type in ("goal.scored", "score.changed")
+                        and all(type(value) is int for value in initial_score)):
+                    item["_goal_authoritative_score"] = initial_score
+                    item["_goal_score"] = initial_score
+                    item["_accepted_score_epoch"] = source_epoch
+                    item["_accepted_score_source"] = "goalapi"
+                    if event_type == "goal.scored":
+                        old_score = (incoming.get("previous_home_score"),
+                                     incoming.get("previous_away_score"))
+                        if (all(type(value) is int for value in old_score)
+                                and initial_score[0] == old_score[0] + 1
+                                and initial_score[1] == old_score[1]):
+                            item["_goal_until"] = incoming["_published_epoch"] + GOAL_FLASH_SECONDS * 1000
+                            item["_goal_side"] = "home"
+                        elif (all(type(value) is int for value in old_score)
+                              and initial_score[1] == old_score[1] + 1
+                              and initial_score[0] == old_score[0]):
+                            item["_goal_until"] = incoming["_published_epoch"] + GOAL_FLASH_SECONDS * 1000
+                            item["_goal_side"] = "away"
+            elif not is_goal_api:
+                item["_teamtracker_score"] = (incoming.get("home_score"),
+                                               incoming.get("away_score"))
+                item["_teamtracker_source_epoch"] = source_epoch
+        if is_goal_api:
+            recent_events = self._goal_events.setdefault(team_key, [])
+            recent_events.append((event_id, source_epoch))
+            if len(recent_events) > 64:
+                del recent_events[:-64]
         self._teams[team_key] = item
-        self._provider_match_ids.setdefault(team_key, {})[provider_key] = item.get("_provider_match_id")
-        if item.get("status") == "IN" and terminal is not None and not same_terminal_fixture:
-            self._terminals.pop(team_key, None)
-        provider_epochs[provider_key] = item["_published_epoch"]
-        if event_id is not None:
-            recent_ids.append(event_id)
-            if len(recent_ids) > 16:
-                del recent_ids[0]
-        if item.get("_event_epoch") is not None:
-            event_epochs[provider_key] = max(
-                item["_event_epoch"], prior_event_epoch or item["_event_epoch"])
-        if (previous is None or not same_fixture_as_previous or current_score != raw_score or
-                item.get("_goal_until") is not None):
-            self._log_decision(item, "score_or_fixture_reconciled", raw_score, True)
+        if not same_session:
+            self.last_decision = "new_match_session"
+        elif is_goal_api and event_type == "score.changed":
+            self.last_decision = "goalapi_score_correction"
+        elif is_goal_api and event_type == "goal.scored":
+            self.last_decision = "goalapi_goal_applied"
+        elif not is_goal_api and valid_incoming_score:
+            if item.get("_last_score_decision"):
+                self.last_decision = item["_last_score_decision"]
+            elif item.get("_score_source") == "goalapi_protected":
+                self.last_decision = "teamtracker_rollback_ignored"
+            elif item.get("_goal_score_confirmed"):
+                self.last_decision = "teamtracker_score_confirmed"
+            else:
+                self.last_decision = "teamtracker_score_applied"
+        else:
+            self.last_decision = "match_snapshot_merged"
         return True
 
     def accept_for_presentation(self, topic, payload, now_epoch=None):
-        """Accept a snapshot and return its display event without storing POST."""
+        """Accept a snapshot and return its display event or state refresh."""
         item = _normalize(topic, payload, self.prefix)
+        team_key = item["team_key"] if item is not None else None
+        previous = self._teams.get(team_key) if team_key is not None else None
         if item is None or not self.accept(topic, payload):
             return False, None
         if item.get("status") == "POST":
-            screen = self._screen_from_snapshot(item, now_epoch)
-            return True, screen
-        return True, self.screen_for_team(item["team_key"], now_epoch)
+            # POST is intentionally not retained in _teams. The accepted MQTT
+            # payload itself is the one-shot presentation.
+            return True, self._screen_from_snapshot(item, now_epoch)
+        screen = self.screen_for_team(item["team_key"], now_epoch)
+        if screen is None:
+            return True, None
+        current = self._teams.get(item["team_key"], item)
+        same_session = (previous is not None
+                        and previous.get("status") == current.get("status")
+                        and _same_match_session(previous, current))
+        score_changed = same_session and (
+            (previous.get("home_score"), previous.get("away_score"))
+            != (current.get("home_score"), current.get("away_score"))
+        )
+        screen["presentation_update"] = (
+            "new_fixture_or_status" if not same_session
+            else ("score_changed" if score_changed else "data_refresh")
+        )
+        return True, screen
 
     @staticmethod
     def _screen_from_snapshot(snapshot, now_epoch):
         status = snapshot["status"]
         if status not in ("PRE", "IN", "POST"):
+            return None
+        if status == "POST" and not _valid_final(snapshot):
             return None
         if status == "PRE" and not _has_fixture_data(snapshot):
             return None
@@ -874,6 +986,7 @@ class FootballScreenState:
             return None
         now_ms = int(now_epoch * 1000) if now_epoch is not None else None
         screen = {key: value for key, value in snapshot.items() if not key.startswith("_")}
+        screen["score_source"] = snapshot.get("_score_source")
         stale_live = status == "IN" and _live_stale(snapshot, now_ms)
         if stale_live:
             screen["status"] = "UNAVAILABLE"
@@ -884,8 +997,6 @@ class FootballScreenState:
             return None
         screen["stale"] = False
         goal_until = snapshot.get("_goal_until")
-        if snapshot.get("_goal_id") is not None:
-            screen["semantic_animation_id"] = snapshot["_goal_id"]
         if goal_until is not None and now_ms is not None and now_ms < goal_until:
             screen["goal_side"] = snapshot.get("_goal_side")
             screen["goal_flash_active"] = True
@@ -897,6 +1008,21 @@ class FootballScreenState:
             "source": "{}_{}".format(screen.get("source"), screen.get("provider")),
         })
         return screen
+
+    def has_live_match(self, now_epoch):
+        """Use fresh IN snapshots from any team to choose the fast MQTT cadence.
+
+        PRE is not live; POST stays in the normal rotation until its local
+        expiry. Stale snapshots must not leave the device polling quickly.
+        """
+        if not self.enabled or now_epoch is None:
+            return False
+        now_ms = int(now_epoch * 1000)
+        self._prune_goalapi(now_ms)
+        return any(
+            item.get("status") == "IN" and not _live_stale(item, now_ms)
+            for item in self._teams.values()
+        )
 
     def screens(self, now_epoch):
         if not self.enabled:
@@ -910,14 +1036,40 @@ class FootballScreenState:
                 result.append(screen)
         return result
 
+    def rotation_screens(self, now_epoch):
+        """Return fresh live matches as cycle screens.
+
+        PRE fixtures are supplied by the calendar feed. POST results are
+        one-shot MQTT presentations and are never stored in the rotation.
+        """
+        result = []
+        for screen in self.screens(now_epoch):
+            if screen.get("status") != "IN":
+                continue
+            screen = dict(screen)
+            screen["id"] = "football-live-{}".format(screen["team_key"])
+            result.append(screen)
+        return result
+
     def screen_for_team(self, team_key, now_epoch):
         for screen in self.screens(now_epoch):
             if screen.get("team_key") == team_key:
                 return screen
         return None
 
+    def clear_live(self):
+        """Forget cached live snapshots after a prolonged MQTT outage."""
+        removed = []
+        for team_key, snapshot in tuple(self._teams.items()):
+            if snapshot.get("status") == "IN":
+                removed.append(team_key)
+                del self._teams[team_key]
+                self._dynamic_flags.pop(team_key, None)
+                self._goal_events.pop(team_key, None)
+        return removed
+
     def staleness_changed(self, now_epoch):
-        """Signal only when a retained IN snapshot crosses the stale boundary."""
+        """Signal on live staleness, goal expiry, or final-result expiry changes."""
         if not self.enabled or now_epoch is None:
             return False
         now_ms = int(now_epoch * 1000)
@@ -929,7 +1081,8 @@ class FootballScreenState:
                 stale = _live_stale(snapshot, now_ms)
             goal_until = snapshot.get("_goal_until")
             goal_active = goal_until is not None and now_ms < goal_until
-            current[team_key] = (stale, goal_active)
+            post_expired = football_post_expired(snapshot, now_epoch)
+            current[team_key] = (stale, goal_active, post_expired)
         if current == self._dynamic_flags:
             return False
         self._dynamic_flags = current
@@ -937,23 +1090,83 @@ class FootballScreenState:
 
 
 class FootballPresentationQueue:
-    """Queue live team refreshes and one-shot POST screens deferred by a flash."""
+    """Queue live team refreshes and new POST screens deferred by a flash."""
 
     def __init__(self):
         self._pending = []
+        self.last_update = "none"
 
-    def accept_snapshot(self, state, topic, payload, now_epoch=None):
-        """Accept updates, retaining POST only until it is displayed or expires."""
+    def accept_snapshot(self, state, topic, payload, now_epoch=None,
+                        presenting_screen=None):
+        """Accept updates and queue one-shot POST presentations."""
+        item = _normalize(topic, payload, state.prefix)
+        if item is None:
+            self.last_update = "rejected"
+            return False
+        # Protect the screen currently on the matrix as well as the state cache.
+        # A POST may arrive after a reconnect or state-cache reset, when
+        # FootballScreenState no longer has the IN snapshot to compare against.
+        if (presenting_screen is not None
+                and presenting_screen.get("team_key") == item.get("team_key")
+                and presenting_screen.get("status") == "IN"
+                and item.get("status") != "IN"):
+            live_source = presenting_screen.get("source_updated_at")
+            incoming_source = item.get("_source_epoch")
+            try:
+                live_source = _epoch(live_source) if live_source is not None else None
+            except (TypeError, ValueError):
+                live_source = None
+            if (item.get("status") != "POST"
+                    or not _same_match_session(presenting_screen, item)
+                    or live_source is None or incoming_source is None
+                    or incoming_source <= live_source):
+                self.last_update = "rejected_active_match_transition"
+                return False
         accepted, screen = state.accept_for_presentation(topic, payload, now_epoch)
         if not accepted:
+            self.last_update = state.last_decision
             return False
-        team_key = screen.get("team_key") if isinstance(screen, dict) else topic[len(state.prefix):]
+        team_key = topic[len(state.prefix):]
         if screen is None:
+            self.last_update = "unavailable"
             self.discard(team_key)
         elif screen.get("status") == "POST":
-            self.schedule_screen(screen)
-        else:
+            if screen.get("presentation_update") == "data_refresh":
+                self.last_update = "post_refresh"
+            else:
+                self.last_update = "post_event"
+                self.schedule_screen(screen)
+        elif screen.get("status") == "IN" and screen.get("presentation_update") == "new_fixture_or_status":
+            self._pending = [
+                pending for pending in self._pending
+                if not (isinstance(pending, dict)
+                        and pending.get("team_key") == team_key
+                        and pending.get("status") == "POST"
+                        and not _same_match_session(pending, screen))
+            ]
+            if not (presenting_screen is not None
+                    and presenting_screen.get("team_key") == team_key
+                    and _same_match_session(presenting_screen, screen)):
+                self.last_update = screen.get("presentation_update")
+                self.schedule(team_key)
+            else:
+                self.last_update = "active_data_refresh"
+        elif (screen.get("presentation_update") != "data_refresh"
+              and not (presenting_screen is not None
+                       and presenting_screen.get("team_key") == team_key
+                       and _same_match_session(presenting_screen, screen))):
+            self.last_update = screen.get("presentation_update", "score_changed")
             self.schedule(team_key)
+        elif (presenting_screen is not None
+              and presenting_screen.get("team_key") == team_key
+              and _same_match_session(presenting_screen, screen)):
+            self.last_update = (
+                "active_score_refresh"
+                if screen.get("presentation_update") == "score_changed"
+                else "active_data_refresh"
+            )
+        else:
+            self.last_update = screen.get("presentation_update", "data_refresh")
         return True
 
     def discard(self, team_key):
@@ -965,16 +1178,30 @@ class FootballPresentationQueue:
         ]
         return len(self._pending) != before
 
+    def discard_live(self, team_key):
+        """Remove a deferred live prompt without dropping a queued final result."""
+        before = len(self._pending)
+        self._pending = [
+            pending for pending in self._pending
+            if not (
+                (pending.get("team_key") == team_key
+                 and pending.get("status") == "IN")
+                if isinstance(pending, dict)
+                else pending == team_key
+            )
+        ]
+        return len(self._pending) != before
+
     def schedule_screen(self, screen):
         """Keep the latest pending result once per team/match until eligible."""
         team_key = screen.get("team_key")
         if not _valid_team_key(team_key):
             return False
-        match_id = screen.get("match_id")
         for index, pending in enumerate(self._pending):
             if (isinstance(pending, dict)
                     and pending.get("team_key") == team_key
-                    and pending.get("match_id") == match_id):
+                    and pending.get("status") == "POST"
+                    and _same_match_session(pending, screen)):
                 try:
                     pending_epoch = _epoch(pending.get("published_at"))
                     incoming_epoch = _epoch(screen.get("published_at"))
@@ -989,6 +1216,8 @@ class FootballPresentationQueue:
     def schedule(self, team_key):
         if not _valid_team_key(team_key):
             return False
+        if team_key in self._pending:
+            return True
         self._pending.append(team_key)
         return True
 
