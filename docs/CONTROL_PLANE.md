@@ -237,7 +237,7 @@ For end-to-end testing, use the public LED hostname through Cloudflare Access. C
 
 ## Seed and reset
 
-The DynamoDB table is retained across stack replacement/deletion. The control plane stores a single item with `config_id=runtime`.
+The DynamoDB table is retained across stack replacement/deletion. The control plane stores a single item with `config_id=runtime`. It is encrypted at rest with DynamoDB's AWS-owned key (`SSEEnabled: false` in CloudFormation), which avoids separate KMS request charges.
 
 To seed a new installation, deploy the stack and perform an authenticated `GET /api/control/v1/config`; the control Lambda conditionally writes version 1 from deployment defaults.
 

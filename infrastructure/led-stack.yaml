@@ -84,7 +84,8 @@ Resources:
         - {AttributeName: config_id, AttributeType: S}
       KeySchema:
         - {AttributeName: config_id, KeyType: HASH}
-      SSESpecification: {SSEEnabled: true}
+      # DynamoDB always encrypts at rest; false selects the no-cost AWS-owned key.
+      SSESpecification: {SSEEnabled: false}
 
   PublisherRole:
     Type: AWS::IAM::Role
