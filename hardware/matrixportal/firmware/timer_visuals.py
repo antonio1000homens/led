@@ -315,3 +315,19 @@ OVEN_COLORS_2BIT = (0, 0xFFFFFF, 0xFFAA00, 0xFF5555)
 def oven_heat_positions(phase):
     step = int(max(0, phase) * 3) % 4
     return ((56, 4 + step), (66, 7 - step), (76, 4 + step))
+
+# Distinct standalone minute-minder: clock face, no heating elements.
+KITCHEN_TIMER_ROWS = (
+    "......WW......",
+    ".....WWWW.....",
+    "...WWWWWWWW...",
+    "..WW......WW..",
+    ".WW...Y....WW.",
+    ".W....Y.....W.",
+    ".W....YYYY..W.",
+    ".W..........W.",
+    ".WW........WW.",
+    "..WW......WW..",
+    "...WWWWWWWW...",
+    ".....WWWW.....",
+)

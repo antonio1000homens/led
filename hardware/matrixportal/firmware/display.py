@@ -30,7 +30,7 @@ from brightness import BrightnessState, pixel_is_blocked
 from bus_departures import normalise_bus_screen
 from flash_events import assistant_message_page
 from mqtt_screens import _epoch
-from timer_visuals import OVEN_ROWS, OVEN_SYMBOLS, OVEN_COLORS, OVEN_COLORS_2BIT, OVEN_HEAT_ROWS, oven_heat_positions
+from timer_visuals import OVEN_ROWS, OVEN_SYMBOLS, OVEN_COLORS, OVEN_COLORS_2BIT, OVEN_HEAT_ROWS, oven_heat_positions, KITCHEN_TIMER_ROWS
 from timer_state import (caterpillar_position, timer_apples_eaten,
                          timer_apple_center, TIMER_APPLE_COUNT, format_countdown)
 from timer_visuals import (
@@ -3711,21 +3711,25 @@ class MatrixDisplay:
         import displayio
         text = format_countdown(screen.get("remaining_seconds", 0))
         clock_x, clock_y, scale, width = clock_layout(text)
-        key = ("oven", scale, width)
+        kitchen = screen.get("theme") == "kitchen"
+        key = ("kitchen" if kitchen else "oven", scale, width)
         changed = False
         if getattr(self, "_timer_scene_key", None) != key:
             group = displayio.Group()
             colors = OVEN_COLORS_2BIT if MATRIX_BIT_DEPTH == 2 else OVEN_COLORS
-            group.append(self._timer_sprite(OVEN_ROWS, colors, OVEN_SYMBOLS,
-                                           x=5, y=4, scale=2))
-            self._label(group, "Oven", colors[2], 86, 11)
-            heat = self._timer_sprite(OVEN_HEAT_ROWS, colors, OVEN_SYMBOLS, scale=2)
-            waves = [heat]
-            group.append(heat)
-            for _ in range(2):
-                tile = displayio.TileGrid(heat.bitmap, pixel_shader=heat.pixel_shader)
-                group.append(tile)
-                waves.append(tile)
+            group.append(self._timer_sprite(KITCHEN_TIMER_ROWS if kitchen else OVEN_ROWS,
+                                           colors, OVEN_SYMBOLS, x=5, y=4, scale=2))
+            self._label(group, "Kitchen Timer" if kitchen else "Oven", colors[2],
+                        42 if kitchen else 86, 11)
+            waves = []
+            if not kitchen:
+                heat = self._timer_sprite(OVEN_HEAT_ROWS, colors, OVEN_SYMBOLS, scale=2)
+                waves.append(heat)
+                group.append(heat)
+                for _ in range(2):
+                    tile = displayio.TileGrid(heat.bitmap, pixel_shader=heat.pixel_shader)
+                    group.append(tile)
+                    waves.append(tile)
             palette = displayio.Palette(2)
             palette[0], palette[1] = 0, 0xFFFFFF
             palette.make_transparent(0)
@@ -3758,7 +3762,7 @@ class MatrixDisplay:
 
     def _show_alexa_timer(self, screen, phase):
         """Only complete timers allocate animated scenery; no per-frame bitmaps."""
-        if screen.get("theme") == "cooking":
+        if screen.get("theme") in ("cooking", "kitchen"):
             self._show_oven_timer(screen, phase)
             return
         import displayio
@@ -5811,12 +5815,16 @@ class FixtureDisplay:
     def _draw_screen(self, screen, phase, clock_date="", clock_time="--:--", now_epoch=None):
         kind = screen.get("kind")
         if kind == "alexa_timer":
-            if screen.get("theme") == "cooking":
+            if screen.get("theme") in ("cooking", "kitchen"):
                 text = format_countdown(screen.get("remaining_seconds", 0))
                 clock_x, clock_y, scale, _ = clock_layout(text)
                 colors = OVEN_COLORS_2BIT if MATRIX_BIT_DEPTH == 2 else OVEN_COLORS
-                self._text("Oven", 86, 11, _rgb_tuple(colors[2]))
-                for rows, x0, y0 in [(OVEN_ROWS, 5, 4)] + [(OVEN_HEAT_ROWS, x, y) for x, y in oven_heat_positions(phase)]:
+                kitchen = screen.get("theme") == "kitchen"
+                self._text("Kitchen Timer" if kitchen else "Oven", 42 if kitchen else 86, 11, _rgb_tuple(colors[2]))
+                sprites = [(KITCHEN_TIMER_ROWS if kitchen else OVEN_ROWS, 5, 4)]
+                if not kitchen:
+                    sprites.extend((OVEN_HEAT_ROWS, x, y) for x, y in oven_heat_positions(phase))
+                for rows, x0, y0 in sprites:
                     for y, row in enumerate(rows):
                         for x, char in enumerate(row):
                             index = OVEN_SYMBOLS[char]

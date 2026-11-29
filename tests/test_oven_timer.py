@@ -150,3 +150,36 @@ class OvenTests(unittest.TestCase):
         self.assertEqual(pick(15, True), "a")
         self.assertEqual(pick(16), "a")
         self.assertEqual(pick(19), "primary")
+
+    def test_independent_kitchen_topic_and_rotation(self):
+        now = 1800000000
+        cooking = OvenTimerState()
+        kitchen = OvenTimerState("oven-kitchen", "kitchen", "Kitchen Timer", "kitchen")
+        topic = "led/timers/oven/kitchen"
+        def send(target, payload, sec):
+            return accept_timer_message(target, payload, "led/timer/+", "led/timers/oven",
+                {}, cooking, now+sec, now+sec, sec, kitchen_topic=topic, kitchen_timer=kitchen)
+        self.assertEqual(settings.MQTT_OVEN_KITCHEN_TIMER_TOPIC, topic)
+        self.assertTrue(send(topic, {"state":"active","ends_at":now+120}, 0)[2])
+        self.assertIsNone(cooking.selected(now, 0))
+        self.assertTrue(send("led/timers/oven", {"state":"active","ends_at":now+240}, 0)[2])
+        rotation = TimerRotation()
+        self.assertEqual(rotation.select({}, cooking, now, 0, now, kitchen=kitchen)["timer_id"], "primary")
+        selected = rotation.select({}, cooking, now+6, 6, now+6, kitchen=kitchen)
+        self.assertEqual((selected["timer_id"], selected["theme"], selected["remaining_seconds"]),
+                         ("kitchen", "kitchen", 114))
+        self.assertTrue(send(topic, {"state":"idle","ends_at":None}, 7)[2])
+        self.assertEqual(rotation.select({}, cooking, now+7, 7, now+7, kitchen=kitchen)["timer_id"], "primary")
+        self.assertEqual(cooking.selected(now+7, 7)["remaining_seconds"], 233)
+        self.assertFalse(send(topic, {"state":"active","ends_at":True}, 8)[2])
+
+    def test_kitchen_clock_gate_and_visual_geometry(self):
+        from timer_visuals import KITCHEN_TIMER_ROWS
+        t = OvenTimerState("oven-kitchen", "kitchen", "Kitchen Timer", "kitchen")
+        self.assertTrue(t.accept({"state":"active","ends_at":1800000060}, None, 0)[0])
+        self.assertIsNone(t.selected(None, 1))
+        self.assertEqual(t.selected(1800000000, 2)["remaining_seconds"], 60)
+        self.assertIsNone(t.selected(1800000060, 62))
+        self.assertTrue(all(c in OVEN_SYMBOLS for row in KITCHEN_TIMER_ROWS for c in row))
+        self.assertLessEqual(len(KITCHEN_TIMER_ROWS)*2+4, 32)
+        self.assertLess(42+13*6, clock_layout("168:00:00")[0])
