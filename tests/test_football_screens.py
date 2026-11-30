@@ -1650,6 +1650,15 @@ class FootballEventOverlayTests(unittest.TestCase):
         self.queue.observe(self.topic, end, None, None, self.now+5)
         self.assertEqual([e["title"] for e in self.queue.pending],
                          ["HALF TIME", "SECOND HALF", "FULL TIME"])
+
+    def test_uppercase_goalapi_periods_trigger_phase_overlays(self):
+        self.send(0, 0)
+        for offset, phase in enumerate((
+                "HALF_TIME", "SECOND_HALF", "EXTRA_TIME", "PENALTIES"), 1):
+            self.send(offset, 0, provider="goalapi", phase=phase)
+        self.assertEqual([event["title"] for event in self.queue.pending], [
+            "HALF TIME", "SECOND HALF", "EXTRA TIME", "PENALTIES",
+        ])
     def test_calendar_kickoff_requires_recent_source(self):
         stamp = datetime.fromtimestamp(self.now, timezone.utc).isoformat()
         before = snapshot(kickoff=stamp)

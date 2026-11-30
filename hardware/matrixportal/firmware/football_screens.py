@@ -556,6 +556,11 @@ def _normalize(topic, payload, prefix="led/football/"):
             return None
     result = dict(payload)
     result["team_key"] = team_key
+    phase = result.get("phase")
+    if isinstance(phase, str):
+        # Goal API period names arrive uppercase from the provider. Keep the
+        # stored contract canonical so phase transition overlays can match it.
+        result["phase"] = phase.lower()
     result["_published_epoch"] = published
     result["_source_epoch"] = _epoch(source_updated) if source_updated is not None else None
     result["_kickoff_epoch"] = _epoch(kickoff) if kickoff is not None else None
