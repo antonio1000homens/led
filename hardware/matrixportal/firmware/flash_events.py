@@ -316,7 +316,7 @@ class FlashState:
             return self.tick(now, epoch_now)
         return self._start(event, now)
 
-    def tick(self, now, epoch_now, allow_hp=True):
+    def tick(self, now, epoch_now, allow_hp=True, hp_current_screen=None):
         """Fire the cached occurrence using the local clock, without network I/O."""
         if not self.enabled or epoch_now is None:
             return False
@@ -339,8 +339,10 @@ class FlashState:
             return False
         while self.hp_priority_queue:
             event = self.hp_priority_queue.pop(0)
-            if (_iso_epoch(event["expires_at"]) > epoch_now
-                    and (event["status_epoch"], event["published_epoch"]) == self.hp_latest_revision):
+            if _iso_epoch(event["expires_at"]) > epoch_now:
+                event = self._refresh_hp_event(event, hp_current_screen)
+                if event is None:
+                    continue
                 return self._start(event, now, queued=True)
         if self.hp_pending is not None:
             pending = self.hp_pending
@@ -349,8 +351,26 @@ class FlashState:
                 self.hp_pending = None
             elif float(now) >= pending["ready_at"]:
                 self.hp_pending = None
+                event = self._refresh_hp_event(event, hp_current_screen)
+                if event is None:
+                    return False
                 return self._start(event, now, queued=True)
         return False
+
+    @staticmethod
+    def _refresh_hp_event(event, current_screen):
+        """Use the newest retained balance when a queued event reaches display."""
+        if not isinstance(current_screen, dict):
+            return event
+        try:
+            current_epoch = _iso_epoch(current_screen.get("status_at"))
+        except (TypeError, ValueError):
+            return event
+        if current_epoch > event["status_epoch"]:
+            event = dict(event)
+            event["screen"] = current_screen
+            event["status_epoch"] = current_epoch
+        return event
 
     def _start(self, event, now, queued=False):
         if not queued:

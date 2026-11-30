@@ -426,7 +426,10 @@ def _service_reminder_clock(now):
     epoch_now = _reminder_epoch(now)
     if hp_work_pending:
         timer_active = _selected_timer(epoch_now, now) is not None
-        started = flash.tick(now, epoch_now, allow_hp=not timer_active)
+        hp_current_screen = next((item for item in mqtt_screens.screens(epoch_now)
+                                  if item.get("id") == "hp-printer"), None)
+        started = flash.tick(now, epoch_now, allow_hp=not timer_active,
+                             hp_current_screen=hp_current_screen)
     else:
         started = flash.tick(now, epoch_now)
     if started:
