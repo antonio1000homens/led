@@ -195,6 +195,11 @@ class FlashMqttClient:
                 print("MQTT Alexa timer subscription skipped: invalid wildcard")
             oven_topic = getattr(self.settings, "MQTT_OVEN_TIMER_TOPIC", "led/timers/oven")
             self.client.subscribe(oven_topic, qos=1)
+            kitchen_topic = getattr(self.settings, "MQTT_OVEN_KITCHEN_TIMER_TOPIC", "led/timers/oven/kitchen")
+            if kitchen_topic != oven_topic:
+                self.client.subscribe(kitchen_topic, qos=1)
+            else:
+                print("MQTT kitchen timer subscription skipped: conflicts with cooking topic")
             hp_printer_topic = getattr(self.settings, "MQTT_HP_PRINTER_TOPIC", "led/flash/hp-printer")
             self.client.subscribe(hp_printer_topic, qos=1)
             self.connected = True
@@ -216,8 +221,8 @@ class FlashMqttClient:
                     qos=0,
                 )
                 self.pending_health = None
-            print("MQTT subscribed reminder={} assistant={} screens={} football={} timer={} oven={}".format(
-                self.settings.MQTT_TOPIC, assistant_topic, screen_topic, football_topic, timer_topic, oven_topic))
+            print("MQTT subscribed reminder={} assistant={} screens={} football={} timer={} oven={} kitchen={}".format(
+                self.settings.MQTT_TOPIC, assistant_topic, screen_topic, football_topic, timer_topic, oven_topic, kitchen_topic))
         except Exception as error:
             self.connect_failures += 1
             self._discard_client()

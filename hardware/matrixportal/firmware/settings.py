@@ -46,6 +46,7 @@ MQTT_FOOTBALL_TOPIC = "led/football/+"
 MQTT_TIMER_TOPIC = "led/timer/+"
 # Separate retained Home Assistant oven snapshot; Alexa keeps its own wildcard.
 MQTT_OVEN_TIMER_TOPIC = "led/timers/oven"
+MQTT_OVEN_KITCHEN_TIMER_TOPIC = "led/timers/oven/kitchen"
 MQTT_FOOTBALL_ENABLED = True
 MQTT_BOARD_STATUS_TOPIC = "led/board/screen"
 MQTT_BOARD_HEALTH_TOPIC = "led/board/health"

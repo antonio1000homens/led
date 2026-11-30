@@ -297,6 +297,68 @@ class TimerVisualTests(unittest.TestCase):
                     self.assertEqual(renderer._timer_clock_bitmap.width, 64)
                     self.assertEqual(renderer._timer_clock_grid.x, 191)
 
+    def test_kitchen_timer_renders_its_clock_label_without_oven_heat(self):
+        class Group(list):
+            pass
+
+        class Bitmap:
+            def __init__(self, width, height, count):
+                self.width, self.height, self.count = width, height, count
+                self.data = {}
+
+            def __setitem__(self, pos, color):
+                x, y = pos
+                if not (0 <= x < self.width and 0 <= y < self.height):
+                    raise AssertionError("bitmap write out of bounds")
+                self.data[pos] = color
+
+            def fill(self, color):
+                self.data.clear()
+
+        class Palette(list):
+            def __init__(self, count):
+                super().__init__([0] * count)
+
+            def make_transparent(self, index):
+                pass
+
+        class Grid:
+            def __init__(self, bitmap, pixel_shader=None, x=0, y=0):
+                self.bitmap, self.pixel_shader = bitmap, pixel_shader
+                self.x, self.y = x, y
+
+        fake_displayio = types.SimpleNamespace(
+            Group=Group, Bitmap=Bitmap, Palette=Palette, TileGrid=Grid)
+        sys.modules.setdefault("board", types.SimpleNamespace(GP0=0))
+        with patch.dict(sys.modules, {"displayio": fake_displayio}):
+            import display
+            renderer = display.MatrixDisplay.__new__(display.MatrixDisplay)
+            renderer.display = types.SimpleNamespace(root_group=None)
+            renderer.font = object()
+            renderer.label_type = lambda *_args, **kwargs: types.SimpleNamespace(**kwargs)
+            renderer._present = lambda group: setattr(renderer.display, "root_group", group)
+            renderer._refresh = lambda *_args: True
+
+            renderer._show_alexa_timer({
+                "kind": "alexa_timer", "theme": "kitchen",
+                "remaining_seconds": 180, "state": "running",
+            }, 0)
+            kitchen_group = renderer.display.root_group
+            labels = [item for item in kitchen_group if hasattr(item, "text")]
+            self.assertEqual([(item.text, item.x, item.y) for item in labels],
+                             [("Kitchen Timer", 42, 11)])
+            self.assertEqual(renderer._oven_waves, [])
+            self.assertTrue(renderer._timer_clock_bitmap.data)
+
+            renderer._show_alexa_timer({
+                "kind": "alexa_timer", "theme": "cooking",
+                "remaining_seconds": 180, "state": "running",
+            }, 1)
+            oven_labels = [item for item in renderer.display.root_group
+                           if hasattr(item, "text")]
+            self.assertEqual([item.text for item in oven_labels], ["Oven"])
+            self.assertEqual(len(renderer._oven_waves), 3)
+
     @unittest.skipUnless(shutil.which("node"), "Node.js needed for simulator parity")
     def test_simulator_and_firmware_geometry_agree(self):
         html = (ROOT / "simulator/index.html").read_text()

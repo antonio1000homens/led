@@ -25,3 +25,16 @@ No full-screen animation buffers or per-frame sprite allocations.
 Run repository CI and verify physical MQTT start/edit/idle/expiry, reconnect,
 boot before clock sync, multiple Alexa IDs and oven, concurrent reminder alerts,
 1/2-bit visibility, GC and frame cadence. No physical acceptance claimed.
+
+## Standalone kitchen timer (#370)
+
+The cooking topic remains led/timers/oven. The independent generic panel
+timer uses led/timers/oven/kitchen (MQTT_OVEN_KITCHEN_TIMER_TOPIC), retained
+QoS 1, same strict state/ends_at payload and separate OvenTimerState instance.
+Cooking, kitchen and Alexa timers cycle in six-second slots; cancellation or
+expiry clears only its own store. Both oven-related timers require synchronized
+wall clock before activation and count down locally. Kitchen Timer uses a
+clock sprite and no heating animation; all existing alert priorities remain.
+The actual physical minute-minder capability and HA binding are unverified
+(antonio1000homens/homeassistant#93). No need to enable heating to test the
+standalone timer. Do not merge/deploy before producer and physical acceptance.
