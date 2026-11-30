@@ -1708,6 +1708,31 @@ class FootballReconciliation357Tests(unittest.TestCase):
         advanced = self.send(5, (3, 0))
         self.assertEqual(advanced["home_score"], 3)
 
+    def test_unrelated_goal_does_not_release_cancelled_score_fence(self):
+        self.goal(0, 1)
+        self.send(1, (0, 0), "goalapi", event_type="score.changed",
+                  event_id="cancel-1")
+        unrelated = self.send(
+            2, (0, 1), "goalapi", event_type="goal.scored", event_id="away-goal",
+            previous_home_score=0, previous_away_score=0,
+        )
+        self.assertEqual(unrelated.get("_revoked_score"), (1, 0))
+        replay = self.send(3, (1, 1), clock="34")
+        self.assertEqual((replay["home_score"], replay["away_score"]), (0, 1))
+
+    def test_long_mqtt_outage_hides_but_retains_reconciliation_history(self):
+        self.goal(0, 1)
+        self.send(1, (0, 0), "goalapi", event_type="score.changed",
+                  event_id="cancel-1")
+        self.assertEqual(self.state.clear_live(), ["millwall"])
+        self.assertIn("millwall", self.state._teams)
+        self.assertEqual(self.state._teams["millwall"].get("_revoked_score"), (1, 0))
+        self.assertEqual(self.state.screens(self.now + 2), [])
+        self.send(3, (1, 0), clock="35")
+        self.assertEqual((self.state._teams["millwall"]["home_score"],
+                          self.state._teams["millwall"]["away_score"]), (0, 0))
+        self.assertEqual(len(self.state._goal_events["millwall"]), 2)
+
     def test_confirmation_does_not_extend_goal_flash(self):
         self.send(0, (0, 0))
         first = self.send(1, (1, 0))

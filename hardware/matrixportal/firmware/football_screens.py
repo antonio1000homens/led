@@ -842,11 +842,18 @@ class FootballScreenState:
                     item["_accepted_score_epoch"] = source_epoch
                     item["_accepted_score_source"] = "goalapi"
                 if event_type == "goal.scored":
-                    item.pop("_revoked_score", None)
                     old_score = (incoming.get("previous_home_score"),
                                  incoming.get("previous_away_score"))
                     if not all(type(value) is int for value in old_score):
                         old_score = previous_score
+                    revoked_score = previous.get("_revoked_score")
+                    # Only a Goal API event that explicitly re-scores the
+                    # cancelled transition can release its rollback fence.
+                    # An unrelated goal elsewhere in the match is not proof.
+                    if (revoked_score is not None
+                            and incoming_score == revoked_score
+                            and old_score == previous_score):
+                        item.pop("_revoked_score", None)
                     if (incoming_score != previous_score and old_score[0] is not None
                             and incoming_score[0] == old_score[0] + 1
                             and incoming_score[1] == old_score[1]):
@@ -984,6 +991,7 @@ class FootballScreenState:
             recent_events.append((event_id, source_epoch))
             if len(recent_events) > 64:
                 del recent_events[:-64]
+        item.pop("_mqtt_outage_hidden", None)
         self._teams[team_key] = item
         if not same_session:
             self.last_decision = "new_match_session"
@@ -1041,6 +1049,8 @@ class FootballScreenState:
     @staticmethod
     def _screen_from_snapshot(snapshot, now_epoch):
         status = snapshot["status"]
+        if snapshot.get("_mqtt_outage_hidden"):
+            return None
         if status not in ("PRE", "IN", "POST"):
             return None
         if status == "POST" and not _valid_final(snapshot):
@@ -1085,7 +1095,8 @@ class FootballScreenState:
         now_ms = int(now_epoch * 1000)
         self._prune_goalapi(now_ms)
         return any(
-            item.get("status") == "IN" and not _live_stale(item, now_ms)
+            item.get("status") == "IN" and not item.get("_mqtt_outage_hidden")
+            and not _live_stale(item, now_ms)
             for item in self._teams.values()
         )
 
@@ -1123,14 +1134,14 @@ class FootballScreenState:
         return None
 
     def clear_live(self):
-        """Forget cached live snapshots after a prolonged MQTT outage."""
+        """Hide live cards after an outage while retaining score reconciliation."""
         removed = []
         for team_key, snapshot in tuple(self._teams.items()):
-            if snapshot.get("status") == "IN":
+            if (snapshot.get("status") == "IN"
+                    and not snapshot.get("_mqtt_outage_hidden")):
                 removed.append(team_key)
-                del self._teams[team_key]
+                snapshot["_mqtt_outage_hidden"] = True
                 self._dynamic_flags.pop(team_key, None)
-                self._goal_events.pop(team_key, None)
         return removed
 
     def staleness_changed(self, now_epoch):
