@@ -324,3 +324,20 @@ an existing session; producers must establish the actual semantics first
 (nrwindsor #10). Explicit changed score shows SCORE CORRECTED, not GOAL
 CANCELLED without cancellation evidence. Existing score reconciliation bugs
 remain tracked in #357; keep overlays disabled until that fix, verified producer lifecycle signals (nrwindsor #10), and physical acceptance. Merging dormant code is not approval to enable the overlays. No admin backend schema change in this draft.
+
+## Reconciliation hardening (#357)
+
+Cross-provider score authority compares component-wise against accepted score,
+not last raw tracker poll. A Goal API correction fences a revoked score until
+a distinct ordered Goal API goal confirms a re-score; this deliberately favors
+avoiding false celebrations over accepting ambiguous tracker-only re-scores.
+A goal confirmation does not restart or cancel the existing flash. Clock and
+phase use independent source timestamps. Strong same-match kickoff/ID evidence
+outweighs opponent aliases; a different name alone is not a new fixture.
+A verified match.finished may follow a newer clock-only poll; conflicting
+or older finals are rejected, identical tracker final refresh remains one-shot.
+When tracker was observed, both feeds require recent activity (10 minutes);
+Goal API-only retains its bounded 4-hour event window, and stale state is
+hidden without dropping score authority. No synthetic full-time.
+Overlay enable remains opt-in pending producer lifecycle verification
+(nrwindsor #10) and physical acceptance. Do not infer phase from clock.
