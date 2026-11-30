@@ -301,7 +301,7 @@ No score, live clock, goal event or changing countdown is embedded in PRE.
 
 ## Match-event overlays (#358)
 
-Optional local settings FOOTBALL_EVENT_OVERLAYS_ENABLED (default false),
+Optional local settings FOOTBALL_EVENT_OVERLAYS_ENABLED (default true),
 FOOTBALL_GOAL_OVERLAY_SECONDS (4), FOOTBALL_STATUS_OVERLAY_SECONDS (3),
 and FOOTBALL_EVENT_OVERLAYS_DISABLED (tuple of event keys) control the overlay.
 Durations are clamped to 1–8 seconds. The 256x32 renderer uses a cached indexed
@@ -322,8 +322,10 @@ phase values half_time, second_half, extra_time, penalties, postponed, suspended
 resumed and cancelled are supported on accepted IN snapshots when observed in
 an existing session; producers must establish the actual semantics first
 (nrwindsor #10). Explicit changed score shows SCORE CORRECTED, not GOAL
-CANCELLED without cancellation evidence. Existing score reconciliation bugs
-remain tracked in #357; keep overlays disabled until that fix, verified producer lifecycle signals (nrwindsor #10), and physical acceptance. Merging dormant code is not approval to enable the overlays. No admin backend schema change in this draft.
+CANCELLED without cancellation evidence. Score reconciliation was hardened in
+#357. Overlays are enabled by default; verify the producer lifecycle signals
+tracked in nrwindsor #10 and confirm behavior on the physical board after
+firmware deployment. No admin backend schema change in this draft.
 
 ## Reconciliation hardening (#357)
 
@@ -339,5 +341,6 @@ or older finals are rejected, identical tracker final refresh remains one-shot.
 When tracker was observed, both feeds require recent activity (10 minutes);
 Goal API-only retains its bounded 4-hour event window, and stale state is
 hidden without dropping score authority. No synthetic full-time.
-Overlay enable remains opt-in pending producer lifecycle verification
-(nrwindsor #10) and physical acceptance. Do not infer phase from clock.
+Overlay enable is on by default. Confirm producer lifecycle semantics with
+nrwindsor #10 and validate deployed behavior on the physical board. Do not
+infer phase from clock.
