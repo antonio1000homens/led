@@ -612,7 +612,7 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                     live_state.get("_goal_score") is not None
                 )
                 print("FOOTBALL UPDATE ACCEPTED team={} update={} decision={} "
-                      "score_source={} score_pending={} pending={} session={}".format(
+                      "score_source={} score_pending={} pending={} session={} score={}-{} clock={} source_time={} received={}".format(
                     team_key,
                     football_presentations.last_update,
                     football_screens.last_decision,
@@ -620,6 +620,8 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                     goal_pending,
                     len(football_presentations),
                     live_state.get("fixture_key") or live_state.get("match_id", "unknown"),
+                    live_state.get("home_score"), live_state.get("away_score"),
+                    live_state.get("clock"), live_state.get("source_updated_at"), epoch_now,
                 ))
             else:
                 print("FOOTBALL UPDATE IGNORED team={} update={} decision={}".format(
