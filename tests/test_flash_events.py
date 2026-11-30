@@ -38,6 +38,29 @@ ASSISTANT = {
 }
 
 
+def hp_printer_screen(status_at, total_remaining=50):
+    return {
+        "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
+        "duration_seconds": 8, "source": "homeassistant", "status_at": status_at,
+        "counter_read_at": None, "period_start": "2098-12-01",
+        "renewal_date": "2099-01-02", "monthly_allowance": 50,
+        "monthly_remaining": max(0, total_remaining - 2),
+        "rollover_remaining": min(2, total_remaining),
+        "total_remaining": total_remaining, "low_threshold": 40,
+        "overprint_pages": None,
+        "status": "low" if total_remaining <= 40 else "ok", "stale": False,
+    }
+
+
+def hp_printer_event(event_id, reason, published_at, screen):
+    return {
+        "schema_version": 1, "type": "hp_printer", "event": "due",
+        "id": event_id, "published_at": published_at,
+        "expires_at": "2099-01-01T12:02:00Z", "source": "homeassistant",
+        "reason": reason, "screen": screen,
+    }
+
+
 class FlashEventTests(unittest.TestCase):
     def test_hp_printer_event_contract_dedup_and_stale_revision(self):
         screen = {
@@ -116,6 +139,37 @@ class FlashEventTests(unittest.TestCase):
         self.assertFalse(deferred.tick(1, 0, allow_hp=False))
         self.assertTrue(deferred.tick(2, 0))
         self.assertEqual(deferred.screen()["reason"], "low_balance")
+
+    def test_newer_print_does_not_discard_queued_priority_notification(self):
+        priority_screen = hp_printer_screen("2099-01-01T12:00:00Z", 40)
+        priority = hp_printer_event(
+            "low-1", "low_balance", "2099-01-01T12:00:01Z", priority_screen,
+        )
+        printed_screen = hp_printer_screen("2099-01-01T12:01:00Z", 39)
+        printed = hp_printer_event(
+            "print-1", "printed", "2099-01-01T12:01:01Z", printed_screen,
+        )
+        state = FlashState(enabled=True)
+        self.assertFalse(state.accept(priority, 0, epoch_now=0, allow_hp_immediate=False))
+        self.assertEqual(len(state.hp_priority_queue), 1)
+        self.assertFalse(state.accept(printed, 1, epoch_now=0))
+        self.assertEqual(len(state.hp_priority_queue), 1)
+        self.assertTrue(state.tick(2, 0))
+        self.assertEqual(state.screen()["reason"], "low_balance")
+
+    def test_queued_priority_uses_latest_retained_balance_at_display(self):
+        original = hp_printer_screen("2099-01-01T12:00:00Z", 40)
+        priority = hp_printer_event(
+            "renewal-1", "renewed", "2099-01-01T12:00:01Z", original,
+        )
+        latest = hp_printer_screen("2099-01-01T12:01:00Z", 72)
+        state = FlashState(enabled=True)
+        self.assertFalse(state.accept(priority, 0, epoch_now=0, allow_hp_immediate=False))
+        self.assertTrue(state.tick(1, 0, hp_current_screen=latest))
+        visible = state.screen()
+        self.assertEqual(visible["reason"], "renewed")
+        self.assertEqual(visible["status_at"], latest["status_at"])
+        self.assertEqual(visible["total_remaining"], 72)
 
     def test_assistant_text_wraps_into_quote_style_pages(self):
         self.assertEqual(
