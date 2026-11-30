@@ -421,6 +421,7 @@ class MqttTransportTests(unittest.TestCase):
     def test_custom_oven_topic_is_subscribed_again_after_reconnect(self):
         class CustomSettings(FakeSettings):
             MQTT_OVEN_TIMER_TOPIC = "home/oven/countdown"
+            MQTT_OVEN_KITCHEN_TIMER_TOPIC = "home/oven/minute_minder"
 
         first = FakeMqtt(fail_loop=True)
         second = FakeMqtt()
@@ -438,6 +439,7 @@ class MqttTransportTests(unittest.TestCase):
             ("led/football/+", 1),
             ("led/timer/+", 1),
             ("home/oven/countdown", 1),
+            ("home/oven/minute_minder", 1),
             ("led/flash/hp-printer", 1),
         ]
         self.assertEqual(second.subscriptions, expected)
@@ -535,7 +537,7 @@ class MqttTransportTests(unittest.TestCase):
         transport.set_enabled(True)
         transport.poll(2)
         self.assertTrue(transport.connected)
-        self.assertEqual(second.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1), ("led/flash/hp-printer", 1)])
+        self.assertEqual(second.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1), ("led/timers/oven/kitchen", 1), ("led/flash/hp-printer", 1)])
 
     def test_runtime_disable_before_first_poll_prevents_connection(self):
         attempts = []
@@ -557,7 +559,7 @@ class MqttTransportTests(unittest.TestCase):
         client = FakeMqtt(json_payload := '{"id":"x","type":"reminder","label":"Hi","expires_at":"2099-01-01T00:00:00Z"}')
         transport = FlashMqttClient(FakeSettings, lambda topic, payload: received.append((topic, payload)), mqtt_factory=lambda settings: client)
         transport.poll(0)
-        self.assertEqual(client.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1), ("led/flash/hp-printer", 1)])
+        self.assertEqual(client.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1), ("led/timers/oven/kitchen", 1), ("led/flash/hp-printer", 1)])
         self.assertEqual(received, [("led/flash/reminder", json_payload)])
         self.assertEqual(client.loop_timeouts, [MQTT_SOCKET_TIMEOUT_SECONDS])
 
@@ -610,7 +612,7 @@ class MqttTransportTests(unittest.TestCase):
         self.assertEqual(client.loop_calls, 1)
         transport.poll(5)
         self.assertEqual(client.loop_calls, 2)
-        self.assertEqual(client.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1), ("led/flash/hp-printer", 1)])
+        self.assertEqual(client.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1), ("led/timers/oven/kitchen", 1), ("led/flash/hp-printer", 1)])
 
     def test_initial_failure_is_contained_and_later_connect_retries(self):
         attempts = []
@@ -664,7 +666,7 @@ class MqttTransportTests(unittest.TestCase):
         transport.poll(5)
         self.assertTrue(transport.connected)
         self.assertEqual(clients, [])
-        self.assertEqual(second.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1), ("led/flash/hp-printer", 1)])
+        self.assertEqual(second.subscriptions, [("led/flash/reminder", 1), ("led/flash/assistant-response", 1), ("led/screens/+", 1), ("led/football/+", 1), ("led/timer/+", 1), ("led/timers/oven", 1), ("led/timers/oven/kitchen", 1), ("led/flash/hp-printer", 1)])
 
     def test_mqtt_outage_does_not_block_http_screen_fetch(self):
         from screen_client import ScreenClient

@@ -362,6 +362,7 @@ timer_states = {
     "hall-alexa": TimerState("hall-alexa"),
 }
 oven_timer = OvenTimerState()
+kitchen_timer = OvenTimerState("oven-kitchen", "kitchen", "Kitchen Timer", "kitchen")
 timer_rotation = TimerRotation()
 timer_rotation_resume = None
 timer_visible_id = None
@@ -393,7 +394,8 @@ def _selected_timer(epoch_now, monotonic_now):
     """Cycle active timer IDs; only a synchronized clock activates the oven."""
     return timer_rotation.select(timer_states, oven_timer, epoch_now, monotonic_now,
                                  oven_epoch=clock.epoch(monotonic_now),
-                                 hidden=flash.active(monotonic_now) or football_events.active is not None)
+                                 hidden=flash.active(monotonic_now) or football_events.active is not None,
+                                 kitchen=kitchen_timer)
 
 
 def _flash_started(now):
@@ -544,9 +546,11 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
             return
         timer_topic = str(getattr(settings, "MQTT_TIMER_TOPIC", "led/timer/+"))
         oven_topic = getattr(settings, "MQTT_OVEN_TIMER_TOPIC", "led/timers/oven")
+        kitchen_topic = getattr(settings, "MQTT_OVEN_KITCHEN_TIMER_TOPIC", "led/timers/oven/kitchen")
         handled, is_oven, accepted, reason = accept_timer_message(
             topic, payload, timer_topic, oven_topic, timer_states, oven_timer,
             clock.epoch(now), _reminder_epoch(now), now,
+            kitchen_topic=kitchen_topic, kitchen_timer=kitchen_timer,
         )
         if handled:
             if reason == "subscription_must_end_in_slash_plus":

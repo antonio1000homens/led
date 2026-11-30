@@ -444,8 +444,12 @@ def select_timer(timer_states, now_epoch, now_monotonic=None):
 
 
 class OvenTimerState:
-    """Independent retained primary cavity deadline; no guessed duration."""
-    def __init__(self):
+    """Independent retained deadline; no guessed duration."""
+    def __init__(self, device="oven", timer_id="primary", label="Oven", theme="cooking"):
+        self.device = device
+        self.timer_id = timer_id
+        self.label = label
+        self.theme = theme
         self.ends_epoch = None
         self.ends_monotonic = None
         self.selection = {}
@@ -498,12 +502,12 @@ class OvenTimerState:
             self.ends_epoch = self.ends_monotonic = None
             return None
         result = self.selection
-        result["timer_id"] = "primary"
-        result["device"] = "oven"
+        result["timer_id"] = self.timer_id
+        result["device"] = self.device
         result["state"] = "running"
         result["remaining_seconds"] = remaining
-        result["label"] = "Oven"
-        result["theme"] = "cooking"
+        result["label"] = self.label
+        result["theme"] = self.theme
         result["theme_status"] = "ready"
         result["progress"] = 0
         return result
@@ -511,13 +515,18 @@ class OvenTimerState:
 
 def accept_timer_message(topic, payload, timer_topic, oven_topic,
                          timer_states, oven_timer, oven_epoch,
-                         alexa_epoch, now_monotonic):
+                         alexa_epoch, now_monotonic, kitchen_topic=None, kitchen_timer=None):
     """Route one MQTT timer snapshot to the independent oven or Alexa store.
 
     Returns (handled, is_oven, accepted, reason). An unrelated topic is not
     handled, allowing the caller to continue routing other MQTT families.
     """
-    if topic == oven_topic:
+    if kitchen_topic is not None and topic == kitchen_topic and topic != oven_topic:
+        device = "oven-kitchen"
+        store = kitchen_timer
+        epoch_now = oven_epoch
+        is_oven = True
+    elif topic == oven_topic:
         device = "oven"
         store = oven_timer
         epoch_now = oven_epoch
@@ -547,7 +556,7 @@ class TimerRotation:
         self.until = None
         self.hidden_since = None
 
-    def select(self, states, oven, now_epoch, now_monotonic, oven_epoch=None, hidden=False):
+    def select(self, states, oven, now_epoch, now_monotonic, oven_epoch=None, hidden=False, kitchen=None):
         # Count dwell only while timers are visible.
         if hidden and self.hidden_since is None:
             self.hidden_since = now_monotonic
@@ -573,6 +582,9 @@ class TimerRotation:
         oven_result = oven.selected(oven_epoch, now_monotonic)
         if oven_result is not None:
             keys.append(("oven", "primary"))
+        kitchen_result = kitchen.selected(oven_epoch, now_monotonic) if kitchen is not None else None
+        if kitchen_result is not None:
+            keys.append(("oven-kitchen", "kitchen"))
         if not keys:
             self.key = self.until = self.hidden_since = None
             return None
@@ -588,6 +600,8 @@ class TimerRotation:
         device, timer_id = self.key
         if device == "oven":
             return oven_result
+        if device == "oven-kitchen":
+            return kitchen_result
         result = states[device].selected(now_epoch, now_monotonic, preferred_id=timer_id)
         if result is None:
             return None
