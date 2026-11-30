@@ -1373,6 +1373,8 @@ process.stdout.write(JSON.stringify(results));
             "millwall", fixture_key="millwall|2026-10-26|leeds-united",
             status="IN", home_score=0, away_score=0, clock="1",
             published="2026-10-26T20:01:00Z",
+            source_updated_at="2026-10-26T20:01:00Z",
+            kickoff="2026-10-26T23:00:00Z",
         )
         self.assertTrue(state.accept("led/football/millwall", original))
         self.assertTrue(state.accept("led/football/millwall", next_match))
@@ -1509,7 +1511,7 @@ process.stdout.write(JSON.stringify(results));
         )
         self.assertTrue(self.state.accept("led/football/" + key, goal))
         self.assertTrue(self.state.accept("led/football/" + key, tracker))
-        self.assertTrue(self.state.has_live_match(epoch("2026-10-26T20:16:00Z")))
+        self.assertFalse(self.state.has_live_match(epoch("2026-10-26T20:16:00Z")))
         self.assertFalse(self.state.has_live_match(epoch("2026-10-27T00:06:00Z")))
 
     def test_fresh_pregame_or_unavailable_snapshot_cannot_regress_live_session(self):
@@ -1666,6 +1668,93 @@ class FootballEventOverlayTests(unittest.TestCase):
         self.send(0, 2)
         self.send(1, 2, clock="45")
         self.assertEqual(self.queue.pending, [])
+
+
+class FootballReconciliation357Tests(unittest.TestCase):
+    def setUp(self):
+        self.state = FootballScreenState()
+        self.topic = "led/football/millwall"
+        self.now = epoch("2026-10-26T20:00:00Z")
+
+    def packet(self, sec, score, provider="teamtracker", **extra):
+        stamp = datetime.fromtimestamp(self.now + sec, timezone.utc).isoformat()
+        item = snapshot("millwall", status="IN", published=stamp,
+                        home_score=score[0], away_score=score[1],
+                        provider=provider,
+                        source="nrwindsor" if provider == "goalapi" else "homeassistant")
+        item.update(extra)
+        return item
+
+    def send(self, sec, score, provider="teamtracker", **extra):
+        item = self.packet(sec, score, provider, **extra)
+        self.assertTrue(self.state.accept(self.topic, item), self.state.last_decision)
+        return self.state._teams["millwall"]
+
+    def goal(self, sec, home, **extra):
+        return self.send(sec, (home, 0), "goalapi", event_type="goal.scored",
+                         event_id="goal-" + str(sec), previous_home_score=home-1,
+                         previous_away_score=0, **extra)
+
+    def test_incremental_tracker_catchup_cannot_rollback_or_cancel_flash(self):
+        self.send(0, (0, 0))
+        self.goal(1, 1)
+        second = self.goal(2, 2)
+        until = second["_goal_until"]
+        catchup = self.send(3, (1, 0), clock="32")
+        self.assertEqual((catchup["home_score"], catchup["away_score"]), (2, 0))
+        self.assertEqual(catchup["_goal_until"], until)
+        mixed = self.send(4, (1, 1))
+        self.assertEqual((mixed["home_score"], mixed["away_score"]), (2, 0))
+        advanced = self.send(5, (3, 0))
+        self.assertEqual(advanced["home_score"], 3)
+
+    def test_confirmation_does_not_extend_goal_flash(self):
+        self.send(0, (0, 0))
+        first = self.send(1, (1, 0))
+        until = first["_goal_until"]
+        confirmed = self.goal(3, 1)
+        self.assertEqual(confirmed["_goal_until"], until)
+
+    def test_delayed_goal_does_not_rollback_clock_and_alias(self):
+        self.send(10, (0, 0), clock="33", opponent="Derby",
+                  opponent_long_name="Derby County")
+        delayed = self.goal(8, 1, clock="31", opponent="DER",
+                            opponent_long_name="DER", match_id="api-1")
+        self.assertEqual((delayed["home_score"], delayed["clock"]), (1, "33"))
+        self.assertEqual(delayed["_clock_epoch"], self.now * 1000 + 10000)
+
+    def test_correction_fences_replayed_goal_until_explicit_rescore(self):
+        self.send(0, (0, 0))
+        self.goal(1, 1)
+        self.send(2, (1, 0))
+        self.send(3, (0, 0), "goalapi", event_type="score.changed", event_id="var")
+        self.send(4, (0, 0))
+        stale = self.send(5, (1, 0))
+        self.assertEqual(stale["home_score"], 0)
+        self.assertEqual(self.goal(6, 1)["home_score"], 1)
+
+    def test_delayed_verified_finish_after_clock_poll_and_final_fence(self):
+        self.send(0, (0, 0))
+        self.goal(2, 1)
+        self.send(10, (1, 0), clock="90+4")
+        final = self.packet(8, (1, 0), "goalapi", status="POST",
+                            event_type="match.finished", event_id="final",
+                            post_expires_at="2026-10-27T00:00:00Z")
+        queue = FootballPresentationQueue()
+        self.assertTrue(queue.accept_snapshot(self.state, self.topic, final,
+                        self.now+10, presenting_screen=self.state._teams["millwall"]))
+        self.assertEqual(queue.pop(self.now+10)["status"], "POST")
+        self.assertFalse(self.state.accept(self.topic, final))
+        self.assertFalse(self.state.accept(self.topic, self.packet(11, (0, 0), status="POST",
+                         post_expires_at="2026-10-27T00:00:00Z")))
+        self.assertFalse(self.state.accept(self.topic, self.packet(12, (1, 0))))
+
+    def test_stale_tracker_does_not_keep_live_visible_for_four_hours(self):
+        self.goal(0, 1)
+        self.send(10, (1, 0))
+        self.assertTrue(self.state.has_live_match(self.now+610))
+        self.assertFalse(self.state.has_live_match(self.now+611))
+        self.assertEqual(self.state._teams["millwall"]["home_score"], 1)
 
 if __name__ == "__main__":
     unittest.main()

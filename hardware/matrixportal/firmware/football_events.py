@@ -106,8 +106,9 @@ class FootballEventQueue:
             self._enqueue(old, team, "started", score, None, source, current)
         # Future producers may expose an explicit normalized phase. Baseline
         # snapshots only establish phase, unless a phase transition is observed.
-        phase = incoming.get("phase")
-        if phase in PHASES:
+        phase = current.get("phase")
+        if (phase in PHASES and incoming.get("phase") == phase
+                and current.get("_phase_epoch") == source):
             if same and phase != old["phase"]:
                 self._enqueue(old, team, phase, score, None, source, current)
             old["phase"] = phase
@@ -116,7 +117,9 @@ class FootballEventQueue:
                 self._discard(team, goals_only=True)
                 if any(a < b for a, b in zip(score, prior)):
                     old["revoked"] = prior
-                    old["seen"] = [key for key in old["seen"] if key[0] != "goal"]
+                    old["seen"] = [key for key in old["seen"]
+                                   if key[0] != "goal" or key[1] is None
+                                   or all(a <= b for a, b in zip(key[1], score))]
                 self._enqueue(old, team, "correction", score, None, source, current)
             return
         if score is None or score == prior:
