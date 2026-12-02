@@ -6,7 +6,9 @@ QoS 1. Active: `{"state":"active","ends_at":1800000000}`; idle:
 strictly future, <= seven days ahead. Malformed data cannot clear a valid timer.
 Before clock sync cache only the deadline; validate it when the clock is ready.
 The countdown uses a monotonic deadline once synchronized. No per-second MQTT
-traffic, no invented original cook duration. At zero or idle release the oven.
+traffic, no invented original cook duration. The LED readout rounds up to
+whole minutes (HH:MM above an hour) and does not show a seconds countdown. At
+zero or idle release the oven.
 Reconnect subscribes again to the retained topic; Alexa stores remain independent.
 
 ## Presentation
@@ -33,8 +35,9 @@ timer uses led/timers/oven/kitchen (MQTT_OVEN_KITCHEN_TIMER_TOPIC), retained
 QoS 1, same strict state/ends_at payload and separate OvenTimerState instance.
 Cooking, kitchen and Alexa timers cycle in six-second slots; cancellation or
 expiry clears only its own store. Both oven-related timers require synchronized
-wall clock before activation and count down locally. Kitchen Timer uses a
-clock sprite and no heating animation; all existing alert priorities remain.
+wall clock before activation and count down locally. Oven and Kitchen Timer
+readouts both show whole minutes. Kitchen Timer uses a clock sprite and no
+heating animation; all existing alert priorities remain.
 The actual physical minute-minder capability and HA binding are unverified
 (antonio1000homens/homeassistant#93). No need to enable heating to test the
 standalone timer. Do not merge/deploy before producer and physical acceptance.

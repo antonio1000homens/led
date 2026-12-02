@@ -23,6 +23,16 @@ def format_countdown(remaining_seconds):
     return "{:02d}:{:02d}".format(minutes, seconds)
 
 
+def format_minute_countdown(remaining_seconds):
+    """Format oven timers at minute precision, rounding up while time remains."""
+    from math import ceil
+    remaining_minutes = max(0, int(ceil(max(0, remaining_seconds) / 60)))
+    hours, minutes = divmod(remaining_minutes, 60)
+    if hours:
+        return "{}:{:02d}".format(hours, minutes)
+    return "{:02d}".format(minutes)
+
+
 # Ten apples are eaten at evenly spaced milestones of the actual timer.
 # The final apple is reserved for the explicit completed state.
 TIMER_APPLE_COUNT = 10

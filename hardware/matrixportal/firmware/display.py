@@ -32,7 +32,8 @@ from flash_events import assistant_message_page
 from mqtt_screens import _epoch
 from timer_visuals import OVEN_ROWS, OVEN_SYMBOLS, OVEN_COLORS, OVEN_COLORS_2BIT, OVEN_HEAT_ROWS, oven_heat_positions, KITCHEN_TIMER_ROWS
 from timer_state import (caterpillar_position, timer_apples_eaten,
-                         timer_apple_center, TIMER_APPLE_COUNT, format_countdown)
+                         timer_apple_center, TIMER_APPLE_COUNT, format_countdown,
+                         format_minute_countdown)
 from timer_visuals import (
     TIMER_THEMES, CLOCK_FONT, SCENE_WIDTH, BACKGROUND_COLORS_2BIT,
     ACCENT_COLORS_2BIT,
@@ -3709,7 +3710,7 @@ class MatrixDisplay:
 
     def _show_oven_timer(self, screen, phase):
         import displayio
-        text = format_countdown(screen.get("remaining_seconds", 0))
+        text = format_minute_countdown(screen.get("remaining_seconds", 0))
         clock_x, clock_y, scale, width = clock_layout(text)
         kitchen = screen.get("theme") == "kitchen"
         key = ("kitchen" if kitchen else "oven", scale, width)
@@ -5816,7 +5817,7 @@ class FixtureDisplay:
         kind = screen.get("kind")
         if kind == "alexa_timer":
             if screen.get("theme") in ("cooking", "kitchen"):
-                text = format_countdown(screen.get("remaining_seconds", 0))
+                text = format_minute_countdown(screen.get("remaining_seconds", 0))
                 clock_x, clock_y, scale, _ = clock_layout(text)
                 colors = OVEN_COLORS_2BIT if MATRIX_BIT_DEPTH == 2 else OVEN_COLORS
                 kitchen = screen.get("theme") == "kitchen"
