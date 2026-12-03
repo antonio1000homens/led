@@ -75,7 +75,7 @@ class ScoutsFleurTests(unittest.TestCase):
                 led_display.SCOUTS_FLEUR_PALETTE[band + 1],
                 js_wheel[(band * led_display.SCOUTS_FLEUR_GRADIENT_SPACING) % 48],
             )
-        self.assertIn("drawScoutsFleur(x, 2, elapsed);", html)
+        self.assertIn("drawScoutsFleur(x - 5, 2, elapsed);", html)
         self.assertNotIn("drawScoutsTent", html)
         self.assertIn("const SCOUTS_INTRO_SLIDE_SECONDS = 4.8", html)
         self.assertIn("const SCOUTS_FLEUR_GRADIENT_STEP_SECONDS = 0.20", html)

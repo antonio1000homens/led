@@ -571,6 +571,7 @@ def _fit_text_pixels(text, width):
 SCOUTS_INTRO_SLIDE_SECONDS = 4.8
 SCOUTS_INTRO_HOLD_SECONDS = 2.4
 SCOUTS_INTRO_DURATION_SECONDS = SCOUTS_INTRO_SLIDE_SECONDS + SCOUTS_INTRO_HOLD_SECONDS
+SCOUTS_FLEUR_X_OFFSET = -5  # Align the logo's first visible pixel with the left edge.
 # Advance one subtle hue step every 200ms: a 9.6s seamless colour cycle.
 SCOUTS_FLEUR_GRADIENT_STEP_SECONDS = 0.20
 SCOUTS_FLEUR_GRADIENT_BANDS = 10
@@ -4467,7 +4468,8 @@ class MatrixDisplay:
             for x, symbol in enumerate(row):
                 if symbol == "X":
                     bitmap[x, y] = 1 + x // 4
-        motion.append(displayio.TileGrid(bitmap, pixel_shader=palette))
+        motion.append(displayio.TileGrid(bitmap, pixel_shader=palette,
+                                         x=SCOUTS_FLEUR_X_OFFSET))
         intro_text = str(screen.get("intro_text") or "Be prepared...")
         # Retain the established right-to-left motion and configurable tagline.
         self._label(motion, intro_text[:30], 0xF5CC58, 48, 12)
