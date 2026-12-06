@@ -53,9 +53,14 @@ Transient notifications use `type: hp_printer`, `event: due`, a unique `id`,
 `reason` (`printed`, `daily`, `low_balance`, `exhausted`, `renewed`,
 `rollover_adjusted`, `allowance_adjusted`, `correction`, or `overprint`),
 `published_at`, `expires_at` (at most 120 seconds later), and the complete
-current `screen` object. `delta_pages` is a positive page count for `printed` events and is absent for daily status. Never send a notification for startup, reconnect, unchanged heartbeat, or an unavailable /
-restored transition. HA keeps print-event publication disabled by default until its counter source is verified. The board deduplicates IDs, rejects expired and older
-status revisions, and uses the HP printer overlay duration from the LED portal
+current `screen` object. `delta_pages` is a positive page count for `printed`
+events and is absent for daily status. Never send a notification for startup,
+reconnect, unchanged heartbeat, or an unavailable / restored transition. The
+HA publisher uses the existing SNMP lifetime counter by explicit owner
+acceptance; its unit and equivalence to HP-billable pages remain unverified,
+and a positive correction is indistinguishable from printing. The board
+deduplicates IDs, rejects expired and older status revisions, and uses the HP
+printer overlay duration from the LED portal
 (default ten seconds). Ordinary `printed` events share a five-second quiet
 window capped at fifteen seconds from the first page; the latest complete
 balance is shown and known positive page deltas are summed. Balance-threshold,
