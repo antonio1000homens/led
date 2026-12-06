@@ -80,9 +80,10 @@ class RuntimeConfigTests(unittest.TestCase):
         self.assertEqual(len(config["feeds"]["chessington"]["rides"]), 6)
         self.assertFalse(config["feeds"]["flash"]["enabled"])
         self.assertEqual(config["feeds"]["flash"]["screen_duration_seconds"], 5)
+        self.assertEqual(config["feeds"]["flash"]["hp_printer_duration_seconds"], 10)
         self.assertEqual(
             schema_metadata()["feeds"]["flash"]["mutable_fields"],
-            ["enabled", "screen_duration_seconds"],
+            ["enabled", "screen_duration_seconds", "hp_printer_duration_seconds"],
         )
 
     def test_steam_train_defaults_schema_validation_and_legacy_backfill(self):
@@ -181,6 +182,12 @@ class RuntimeConfigTests(unittest.TestCase):
         self.assertEqual(migrated["display_every_cycles"], 4)
 
     def test_flash_duration_is_bounded_and_legacy_configs_are_backfilled(self):
+        self.assertEqual(
+            validate_feed_patch("flash", {"hp_printer_duration_seconds": 12}),
+            {"hp_printer_duration_seconds": 12},
+        )
+        with self.assertRaises(RuntimeConfigValidationError):
+            validate_feed_patch("flash", {"hp_printer_duration_seconds": 1})
         self.assertEqual(
             validate_feed_patch("flash", {"enabled": True, "screen_duration_seconds": 12}),
             {"enabled": True, "screen_duration_seconds": 12},

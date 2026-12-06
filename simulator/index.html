@@ -2380,8 +2380,16 @@
           context.fillStyle = color; drawLedText(flash ? String(screen.reason || 'changed').replaceAll('_', ' ').toUpperCase() : `HP INSTANT INK${screen.stale ? ' STALE' : ''}`, 20, 1);
           context.fillStyle = '#fff';
         }
-        if (flash && entry >= 1.6) { drawLedText(Number.isInteger(screen.delta_pages) ? `${screen.delta_pages > 0 ? '+' : ''}${screen.delta_pages} PAGES` : 'ALLOWANCE UPDATED', 20, 11); drawLedText(`TOTAL ${screen.total_remaining ?? '?'}`, 20, 22); }
-        else { drawLedText(`TOTAL ${screen.total_remaining ?? '?'} MONTH ${screen.monthly_remaining ?? '?'}/${screen.monthly_allowance ?? '?'}`, 18, 11); drawLedText(`ROLLOVER ${screen.rollover_remaining ?? '?'} RENEW ${String(screen.renewal_date || '?').slice(5)}`, 18, 22); }
+        if (flash && entry >= 1.6) {
+          drawLedText(screen.reason === 'daily' ? `NEXT ${screen.days_to_cycle ?? '?'} DAYS` : Number.isInteger(screen.delta_pages) ? `+${screen.delta_pages} PRINTED` : 'ALLOWANCE UPDATED', 20, 11);
+        } else if (!flash) {
+          drawLedText(Number.isInteger(screen.days_to_cycle) ? `NEXT ${screen.days_to_cycle} DAYS` : `RENEW ${String(screen.renewal_date || '?').slice(5)}`, 20, 11);
+        }
+        if (!flash || entry >= 1.6) {
+          context.fillStyle = '#40a0ff'; drawLedText(`M ${screen.monthly_remaining ?? '?'}`, 20, 22);
+          context.fillStyle = '#e040d0'; drawLedText(`R ${screen.rollover_remaining ?? '?'}`, 86, 22);
+          context.fillStyle = color; drawLedText(`T ${screen.total_remaining ?? '?'}`, 164, 22);
+        }
         status.dataset.detail = flash ? 'HP allowance notification fixture' : 'HP Instant Ink allowance fixture';
       } else if (screen.kind === 'christmas_tracker') {
         drawChristmasTracker(screen, phase, wallClock);
@@ -2671,23 +2679,23 @@
       status.dataset.detail = 'Reminder flash preview';
     });
     document.getElementById('hp-printer-preview').addEventListener('click', () => {
-      const hpStatus = { id: 'hp-printer', kind: 'hp_printer', title: 'HP INSTANT INK', duration_seconds: 8,
+      const hpStatus = { id: 'hp-printer', kind: 'hp_printer', title: 'HP INSTANT INK', duration_seconds: 10,
         source: 'homeassistant', status_at: new Date().toISOString(), counter_read_at: new Date().toISOString(),
         period_start: '2026-10-30', renewal_date: '2026-11-30', monthly_allowance: 50,
         monthly_remaining: 48, rollover_remaining: 263, total_remaining: 311, low_threshold: 40,
-        overprint_pages: 0, stale: false };
+        overprint_pages: 0, days_to_cycle: 3, stale: false };
       screens = [hpStatus];
       screenOffset = 0; paused = false; pauseStarted = performance.now();
       status.dataset.detail = 'HP Instant Ink allowance fixture';
     });
     document.getElementById('hp-printer-flash-preview').addEventListener('click', () => {
       const current = screens.find(screen => screen.kind === 'hp_printer') || {
-        id: 'hp-printer', kind: 'hp_printer', title: 'HP INSTANT INK', duration_seconds: 8,
+        id: 'hp-printer', kind: 'hp_printer', title: 'HP INSTANT INK', duration_seconds: 10,
         monthly_allowance: 50, monthly_remaining: 48, rollover_remaining: 263,
-        total_remaining: 311, low_threshold: 40, renewal_date: '2026-11-30', stale: false
+        total_remaining: 311, low_threshold: 40, renewal_date: '2026-11-30', days_to_cycle: 3, stale: false
       };
       screens = [{ ...current, id: 'hp-flash-preview', kind: 'hp_printer_flash',
-        reason: 'printed', delta_pages: -2, duration_seconds: 8 }];
+        reason: 'printed', delta_pages: 2, duration_seconds: 10 }];
       screenOffset = 0; paused = false; pauseStarted = performance.now();
       status.dataset.detail = 'HP allowance notification animation fixture';
     });

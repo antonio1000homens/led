@@ -38,7 +38,7 @@ start_wifi(settings)
 
 from queue_display import create
 from fixtures import animated_services
-from flash_events import FlashState
+from flash_events import FlashState, hp_overlay_allowed
 from animation_scheduler import (
     earliest_wake_seconds,
     frame_gap_exceeded,
@@ -428,7 +428,8 @@ def _service_reminder_clock(now):
         timer_active = _selected_timer(epoch_now, now) is not None
         hp_current_screen = next((item for item in mqtt_screens.screens(epoch_now)
                                   if item.get("id") == "hp-printer"), None)
-        started = flash.tick(now, epoch_now, allow_hp=not timer_active,
+        started = flash.tick(now, epoch_now,
+                             allow_hp=hp_overlay_allowed(timer_active, active_football_screen is not None),
                              hp_current_screen=hp_current_screen)
     else:
         started = flash.tick(now, epoch_now)
@@ -536,7 +537,7 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                 pass
             timer_active = _selected_timer(epoch_now, now) is not None
             if flash.accept(payload, now, epoch_now=epoch_now,
-                            allow_hp_immediate=not timer_active):
+                            allow_hp_immediate=hp_overlay_allowed(timer_active, active_football_screen is not None)):
                 _flash_started(now)
             return
         if topic in (settings.MQTT_TOPIC, assistant_topic):
@@ -962,6 +963,7 @@ def _apply_flash_config(payload, now=None):
     flash.configure(
         enabled=runtime_enabled,
         duration_seconds=config.get("screen_duration_seconds"),
+        hp_duration_seconds=config.get("hp_printer_duration_seconds"),
     )
 
 

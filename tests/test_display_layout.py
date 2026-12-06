@@ -127,9 +127,9 @@ class DisplayLayoutTests(unittest.TestCase):
         display._record_animation_update = lambda *args: None
         screen = {
             "id": "hp-flash-unit", "kind": "hp_printer_flash", "total_remaining": 48,
-            "monthly_remaining": 45, "monthly_allowance": 50, "rollover_remaining": 3,
+            "monthly_remaining": 0, "monthly_allowance": 50, "rollover_remaining": 48,
             "renewal_date": "2026-11-30", "low_threshold": 40,
-            "reason": "printed", "delta_pages": -2,
+            "reason": "printed", "delta_pages": 2, "days_to_cycle": 3,
         }
         with mock.patch.dict(sys.modules, {"displayio": displayio}):
             display._show_hp_printer(screen, 0)
@@ -142,6 +142,13 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertEqual(display._hp_printer_icon.x, 0)
         self.assertEqual(display._hp_printer_paper_height, 6)
         self.assertEqual(display._hp_printer_labels[0].text, "HP PRINT ALLOWANCE CHANGED")
+        self.assertEqual(display._hp_printer_labels[1].text, "+2 PRINTED")
+        self.assertEqual(display._hp_printer_labels[2].text, "M 0")
+        self.assertEqual(display._hp_printer_labels[3].text, "R 48")
+        self.assertEqual(display._hp_printer_labels[4].text, "T 48")
+        self.assertEqual(display._hp_printer_palette.values[1], 0x32DC5A)
+        self.assertEqual(display._hp_printer_labels[2].color, 0x40A0FF)
+        self.assertEqual(display._hp_printer_labels[3].color, 0xE040D0)
 
     def test_football_scene_uses_supported_group_constructor(self):
         class Group(list):

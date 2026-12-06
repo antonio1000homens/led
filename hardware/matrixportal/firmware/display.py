@@ -5408,7 +5408,8 @@ class MatrixDisplay:
         key = (screen.get("id"), screen.get("kind"), screen.get("total_remaining"),
                screen.get("monthly_remaining"), screen.get("monthly_allowance"),
                screen.get("rollover_remaining"), screen.get("renewal_date"),
-               screen.get("stale"), screen.get("reason"), screen.get("delta_pages"))
+               screen.get("stale"), screen.get("reason"), screen.get("delta_pages"),
+               screen.get("low_threshold"), screen.get("days_to_cycle"))
         if getattr(self, "_hp_printer_key", None) != key:
             group = displayio.Group()
             bitmap = displayio.Bitmap(18, 18, 3)
@@ -5422,28 +5423,27 @@ class MatrixDisplay:
             if notification:
                 heading = self._label(group, "", 0xFFAA00, 20, 1)
                 detail = self._label(group, "", 0xFFFFFF, 20, 11)
-                balance = self._label(group, "", 0xFFFFFF, 20, 22)
+                balance = self._label(group, "", 0x40A0FF, 20, 22)
                 title = ""
                 row = ""
                 footer = ""
             else:
                 title = "HP INSTANT INK" + (" STALE" if screen.get("stale") else "")
-                row = "TOTAL {} MONTH {}/{}".format("?" if remaining is None else remaining,
-                    "?" if screen.get("monthly_remaining") is None else screen.get("monthly_remaining"),
-                    "?" if screen.get("monthly_allowance") is None else screen.get("monthly_allowance"))
-                footer = "ROLLOVER {} RENEW {}".format("?" if screen.get("rollover_remaining") is None else screen.get("rollover_remaining"),
-                    str(screen.get("renewal_date") or "?")[5:])
+                row = ""
+                footer = ""
                 heading = self._label(group, title, color, 20, 1)
                 detail = self._label(group, row, 0xFFFFFF, 20, 11)
-                balance = self._label(group, footer, 0xAAC8FF, 20, 22)
+                balance = self._label(group, footer, 0x40A0FF, 20, 22)
+            rollover = self._label(group, "", 0xE040D0, 86, 22)
+            total = self._label(group, "", color, 164, 22)
             self._hp_printer_group = group
             self._hp_printer_bitmap = bitmap
             self._hp_printer_palette = palette
             self._hp_printer_icon = icon
-            self._hp_printer_labels = (heading, detail, balance)
+            self._hp_printer_labels = (heading, detail, balance, rollover, total)
             self._hp_printer_key = key
             self._hp_printer_paper_height = -1
-            self._hp_printer_label_values = (title, row, footer)
+            self._hp_printer_label_values = (title, row, footer, "", "")
             changed = True
         else:
             changed = False
@@ -5471,15 +5471,28 @@ class MatrixDisplay:
             self._hp_printer_paper_height = paper_height
             changed = True
         if notification:
-            values = ("", "", "")
+            values = ("", "", "", "", "")
             if elapsed >= 1.6:
-                labels = {"printed": "HP PRINT ALLOWANCE CHANGED", "low_balance": "LOW BALANCE",
+                labels = {"printed": "HP PRINT ALLOWANCE CHANGED", "daily": "DAILY STATUS", "low_balance": "LOW BALANCE",
                           "exhausted": "PAGES EXHAUSTED", "renewed": "ALLOWANCE RENEWED",
                           "correction": "BALANCE CORRECTED", "rollover_adjusted": "ROLLOVER ADJUSTED",
                           "allowance_adjusted": "ALLOWANCE ADJUSTED", "overprint": "OVERPRINT"}
-                values = (labels.get(reason, "HP ALLOWANCE CHANGED"),
-                          "{:+d} PAGES".format(screen["delta_pages"]) if type(screen.get("delta_pages")) is int else "ALLOWANCE UPDATED",
-                          "TOTAL {}".format("?" if remaining is None else remaining))
+                detail = ("+{} PRINTED".format(screen["delta_pages"])
+                          if reason == "printed" and type(screen.get("delta_pages")) is int else
+                          "NEXT {} DAYS".format(screen.get("days_to_cycle"))
+                          if reason == "daily" and type(screen.get("days_to_cycle")) is int else
+                          "ALLOWANCE UPDATED")
+                values = (labels.get(reason, "HP ALLOWANCE CHANGED"), detail,
+                          "M {}".format("?" if screen.get("monthly_remaining") is None else screen.get("monthly_remaining")),
+                          "R {}".format("?" if screen.get("rollover_remaining") is None else screen.get("rollover_remaining")),
+                          "T {}".format("?" if remaining is None else remaining))
+            else:
+                days = screen.get("days_to_cycle")
+                footer = "NEXT {}D".format(days) if type(days) is int and days >= 0 else "RENEW {}".format(str(screen.get("renewal_date") or "?")[5:])
+                values = ("HP INSTANT INK", footer,
+                          "M {}".format("?" if screen.get("monthly_remaining") is None else screen.get("monthly_remaining")),
+                          "R {}".format("?" if screen.get("rollover_remaining") is None else screen.get("rollover_remaining")),
+                          "T {}".format("?" if remaining is None else remaining))
             for label, value in zip(self._hp_printer_labels, values):
                 if label.text != value:
                     label.text = value

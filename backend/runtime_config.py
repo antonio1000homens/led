@@ -57,6 +57,7 @@ DEFAULT_WEATHER_SCREEN_DURATION_SECONDS = 8
 DEFAULT_WEATHER_TODAY_DURATION_SECONDS = 8
 DEFAULT_WEATHER_SUN_DURATION_SECONDS = 6
 DEFAULT_FLASH_SCREEN_DURATION_SECONDS = 5
+DEFAULT_HP_PRINTER_DURATION_SECONDS = 10
 MIN_FLASH_SCREEN_DURATION_SECONDS = 2
 MAX_FLASH_SCREEN_DURATION_SECONDS = 60
 MIN_BUS_COUNT = 1
@@ -303,7 +304,7 @@ FEED_REGISTRY = {
     "flash": {
         "label": "Flash events",
         "provider": "mqtt_pending",
-        "mutable_fields": ("enabled", "screen_duration_seconds"),
+        "mutable_fields": ("enabled", "screen_duration_seconds", "hp_printer_duration_seconds"),
         "screen_duration": True,
         "flash": True,
     },
@@ -527,6 +528,7 @@ def default_runtime_config(env: dict[str, str] | None = None) -> dict[str, Any]:
                     minimum=MIN_FLASH_SCREEN_DURATION_SECONDS,
                     maximum=MAX_FLASH_SCREEN_DURATION_SECONDS,
                 ),
+                "hp_printer_duration_seconds": DEFAULT_HP_PRINTER_DURATION_SECONDS,
             },
             "recycling": {
                 "enabled": True,
@@ -575,6 +577,12 @@ def schema_metadata() -> dict[str, Any]:
                 "type": "integer",
                 "minimum": MIN_FLASH_SCREEN_DURATION_SECONDS if definition.get("flash") else MIN_SCREEN_DURATION_SECONDS,
                 "maximum": MAX_FLASH_SCREEN_DURATION_SECONDS if definition.get("flash") else MAX_SCREEN_DURATION_SECONDS,
+            }
+        if feed_id == "flash":
+            fields["hp_printer_duration_seconds"] = {
+                "type": "integer",
+                "minimum": MIN_FLASH_SCREEN_DURATION_SECONDS,
+                "maximum": MAX_FLASH_SCREEN_DURATION_SECONDS,
             }
         if feed_id == "steam_train":
             fields["animation_speed"] = {
@@ -807,6 +815,14 @@ def validate_feed_patch(
             patch["screen_duration_seconds"],
             MIN_FLASH_SCREEN_DURATION_SECONDS if FEED_REGISTRY[feed_id].get("flash") else MIN_SCREEN_DURATION_SECONDS,
             MAX_FLASH_SCREEN_DURATION_SECONDS if FEED_REGISTRY[feed_id].get("flash") else MAX_SCREEN_DURATION_SECONDS,
+        )
+    if feed_id == "flash" and "hp_printer_duration_seconds" in patch:
+        result["hp_printer_duration_seconds"] = _validate_integer(
+            feed_id,
+            "hp_printer_duration_seconds",
+            patch["hp_printer_duration_seconds"],
+            MIN_FLASH_SCREEN_DURATION_SECONDS,
+            MAX_FLASH_SCREEN_DURATION_SECONDS,
         )
     if "animation_speed" in patch:
         minimum, maximum = (
