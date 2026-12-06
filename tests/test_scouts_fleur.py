@@ -37,9 +37,10 @@ class FakePalette(list):
 
 
 class FakeTileGrid:
-    def __init__(self, bitmap, pixel_shader):
+    def __init__(self, bitmap, pixel_shader, x=0, y=0):
         self.bitmap = bitmap
         self.pixel_shader = pixel_shader
+        self.x, self.y = x, y
 
 
 class ScoutsFleurTests(unittest.TestCase):

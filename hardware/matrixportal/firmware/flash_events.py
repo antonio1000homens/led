@@ -10,6 +10,11 @@ ASSISTANT_MESSAGE_LINES_PER_PAGE = 3
 ASSISTANT_MESSAGE_LINE_SECONDS = 2.5
 
 
+def hp_overlay_allowed(timer_active, football_active):
+    """Keep HP overlays queued behind active timers and live football screens."""
+    return not bool(timer_active or football_active)
+
+
 def assistant_message_lines(label, max_chars=ASSISTANT_MESSAGE_CHARS_PER_LINE):
     """Wrap an assistant reply to fit the board's compact text font."""
     try:
@@ -188,7 +193,7 @@ def parse_hp_printer_event(payload, now=None):
         return None
     event_id, reason = payload.get("id"), payload.get("reason")
     if not isinstance(event_id, str) or not event_id.strip() or reason not in (
-        "printed", "low_balance", "exhausted", "renewed", "rollover_adjusted",
+        "printed", "daily", "low_balance", "exhausted", "renewed", "rollover_adjusted",
         "allowance_adjusted", "correction", "overprint",
     ):
         return None
@@ -214,6 +219,8 @@ def parse_hp_printer_event(payload, now=None):
     delta = payload.get("delta_pages")
     if delta is not None and type(delta) is not int:
         return None
+    if reason == "printed" and (type(delta) is not int or delta <= 0):
+        return None
     return {"id": event_id.strip(), "type": "hp_printer", "reason": reason,
             "delta_pages": delta, "expires_at": payload["expires_at"],
             "published_epoch": published, "status_epoch": status_at, "screen": screen}
@@ -222,9 +229,11 @@ def parse_hp_printer_event(payload, now=None):
 class FlashState:
     """Deduplicate events and keep the active event's replacement semantics."""
 
-    def __init__(self, duration_seconds=5, enabled=False, seen_limit=32, queue_concurrent=False):
+    def __init__(self, duration_seconds=5, enabled=False, seen_limit=32, queue_concurrent=False,
+                 hp_duration_seconds=10):
         self.enabled = bool(enabled)
         self.duration_seconds = max(1, int(duration_seconds or 5))
+        self.hp_duration_seconds = max(1, int(hp_duration_seconds or 10))
         self.active_duration_seconds = self.duration_seconds
         self.seen_limit = max(1, int(seen_limit))
         self.seen = []
@@ -262,12 +271,15 @@ class FlashState:
             del self.seen[:-self.seen_limit]
             if event["reason"] == "printed":
                 if self.hp_pending is None:
-                    self.hp_pending = {"event": event, "ready_at": float(now) + 5.0}
+                    self.hp_pending = {"event": event, "first_at": float(now),
+                                       "ready_at": float(now) + 5.0}
                 else:
                     previous = self.hp_pending["event"]
                     delta, next_delta = previous.get("delta_pages"), event.get("delta_pages")
                     event["delta_pages"] = delta + next_delta if delta is not None and next_delta is not None else None
                     self.hp_pending["event"] = event
+                    self.hp_pending["ready_at"] = min(float(now) + 5.0,
+                                                       self.hp_pending["first_at"] + 15.0)
                 return False
             # A newer priority event supersedes an older ordinary balance.
             self.hp_pending = None
@@ -390,7 +402,7 @@ class FlashState:
 
     def _event_duration(self, event):
         if event.get("type") == "hp_printer":
-            return 8
+            return self.hp_duration_seconds
         if event.get("type") == "assistant_response":
             lines = assistant_message_lines(event.get("label"))
             pages = (len(lines) + ASSISTANT_MESSAGE_LINES_PER_PAGE - 1) // ASSISTANT_MESSAGE_LINES_PER_PAGE
@@ -408,7 +420,7 @@ class FlashState:
             return "assistant_response:" + event["id"]
         return event["id"]
 
-    def configure(self, enabled=None, duration_seconds=None):
+    def configure(self, enabled=None, duration_seconds=None, hp_duration_seconds=None):
         """Apply public runtime settings without changing transport settings."""
         if enabled is not None:
             self.enabled = bool(enabled)
@@ -418,6 +430,13 @@ class FlashState:
             except (TypeError, ValueError):
                 pass
             if self.event is not None:
+                self.active_duration_seconds = self._event_duration(self.event)
+        if hp_duration_seconds is not None:
+            try:
+                self.hp_duration_seconds = max(1, int(hp_duration_seconds))
+            except (TypeError, ValueError):
+                pass
+            if self.event is not None and self.event.get("type") == "hp_printer":
                 self.active_duration_seconds = self._event_duration(self.event)
         if not self.enabled:
             self.clear()

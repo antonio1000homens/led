@@ -633,7 +633,10 @@ class PublisherTests(unittest.TestCase):
             utcnow=self.utcnow,
             runtime_config_store=StaticRuntimeConfigStore(runtime),
         ).run()
-        self.assertEqual(payload["flash"], {"enabled": True, "screen_duration_seconds": 10})
+        self.assertEqual(payload["flash"], {
+            "enabled": True, "screen_duration_seconds": 10,
+            "hp_printer_duration_seconds": 10,
+        })
         self.assertNotIn("event", payload["flash"])
 
     def test_adaptive_mqtt_display_settings_reach_board_payload(self):

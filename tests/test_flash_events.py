@@ -10,6 +10,7 @@ from flash_events import (
     assistant_message_page,
     parse_assistant_response,
     parse_hp_printer_event,
+    hp_overlay_allowed,
     parse_flash_event,
     _iso_epoch,
 )
@@ -62,6 +63,12 @@ def hp_printer_event(event_id, reason, published_at, screen):
 
 
 class FlashEventTests(unittest.TestCase):
+    def test_hp_overlay_waits_for_timers_and_live_football(self):
+        self.assertFalse(hp_overlay_allowed(True, False))
+        self.assertFalse(hp_overlay_allowed(False, True))
+        self.assertFalse(hp_overlay_allowed(True, True))
+        self.assertTrue(hp_overlay_allowed(False, False))
+
     def test_hp_printer_event_contract_dedup_and_stale_revision(self):
         screen = {
             "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
@@ -75,7 +82,7 @@ class FlashEventTests(unittest.TestCase):
         event = {"schema_version": 1, "type": "hp_printer", "event": "due",
                  "id": "print-1", "published_at": "2099-01-01T12:00:01Z",
                  "expires_at": "2099-01-01T12:02:01Z", "source": "homeassistant",
-                 "reason": "printed", "delta_pages": -2, "screen": screen}
+                 "reason": "printed", "delta_pages": 2, "screen": screen}
         self.assertIsNotNone(parse_hp_printer_event(event, 0))
         self.assertIsNone(parse_hp_printer_event(dict(event, expires_at="2099-01-01T12:03:00Z"), 0))
         state = FlashState(enabled=True)
@@ -86,8 +93,16 @@ class FlashEventTests(unittest.TestCase):
         older = dict(event, id="old", published_at="2099-01-01T12:00:02Z",
                      screen=dict(screen, status_at="2099-01-01T11:59:00Z"))
         self.assertFalse(state.accept(older, 6, epoch_now=0))
+        self.assertIsNone(parse_hp_printer_event(dict(event, delta_pages=-1), 0))
 
-    def test_hp_print_burst_coalesces_latest_balance_and_signed_deltas(self):
+    def test_hp_duration_uses_flash_portal_setting(self):
+        state = FlashState(enabled=True, duration_seconds=10)
+        event = hp_printer_event("duration-1", "low_balance", "2099-01-01T12:00:01Z",
+                                 hp_printer_screen("2099-01-01T12:00:00Z"))
+        self.assertTrue(state.accept(event, 0, epoch_now=0))
+        self.assertEqual(state.screen()["duration_seconds"], 10)
+
+    def test_hp_print_burst_coalesces_latest_balance_and_positive_deltas(self):
         screen = {
             "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
             "duration_seconds": 8, "source": "homeassistant",
@@ -105,13 +120,14 @@ class FlashEventTests(unittest.TestCase):
                     "expires_at": f"2099-01-01T12:{minute + 2:02d}:01Z", "source": "homeassistant",
                     "reason": "printed", "delta_pages": delta, "screen": current}
         state = FlashState(enabled=True)
-        self.assertFalse(state.accept(event("p1", 0, 50, -1), 10, epoch_now=0))
-        self.assertFalse(state.accept(event("p2", 1, 49, -2), 12, epoch_now=0))
+        self.assertFalse(state.accept(event("p1", 0, 50, 1), 10, epoch_now=0))
+        self.assertFalse(state.accept(event("p2", 1, 49, 2), 12, epoch_now=0))
         self.assertFalse(state.tick(14, 0))
-        self.assertTrue(state.tick(15, 0))
+        self.assertFalse(state.tick(16, 0))
+        self.assertTrue(state.tick(17, 0))
         visible = state.screen()
         self.assertEqual(visible["total_remaining"], 49)
-        self.assertEqual(visible["delta_pages"], -3)
+        self.assertEqual(visible["delta_pages"], 3)
 
     def test_hp_priority_event_waits_for_reminder_and_timer_priority(self):
         screen = {

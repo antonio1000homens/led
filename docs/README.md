@@ -27,13 +27,17 @@ Home Assistant may publish one retained QoS 1 status snapshot to
 remains the source of truth. Unknown counts must be JSON `null`, never zero.
 Use `published_at`, `expires_at`, and `status_at` as ISO UTC timestamps, and
 local `period_start` / `renewal_date` as Europe/London calendar dates. Retained
-status expires after three hours and an hourly heartbeat should retain the same
-status revision when substantive values have not changed. Clear the screen slot
+status expires after three hours. Home Assistant refreshes the retained
+snapshot on metric changes, MQTT reconnect, startup and an hourly heartbeat. Clear the screen slot
 with the existing version 1 `event: clear` envelope.
 
 The status screen accepts nonnegative integer page counts, validates the total
 against monthly and rollover counts when all are known, and displays unknown
-values as `?`. Set `stale: true` when counter freshness cannot be established.
+values as `?`. It is retained for queued-event refreshes but excluded from
+normal rotation. The daily presentation includes `days_to_cycle`; print
+notifications show a positive `delta_pages` count and separate monthly,
+rollover, and total balances. Set `stale: true` when counter freshness cannot
+be established.
 The publisher should wait for these availability-guarded entities to settle
 before constructing a coherent snapshot: `input_number.hp_printer_pages_monthly_allowance`,
 `sensor.hp_printer_pages_allowance_remaining`,
@@ -46,15 +50,20 @@ before constructing a coherent snapshot: `input_number.hp_printer_pages_monthly_
 `sensor.hp_printer_pages_overprint` only when valid.
 
 Transient notifications use `type: hp_printer`, `event: due`, a unique `id`,
-`reason` (`printed`, `low_balance`, `exhausted`, `renewed`,
+`reason` (`printed`, `daily`, `low_balance`, `exhausted`, `renewed`,
 `rollover_adjusted`, `allowance_adjusted`, `correction`, or `overprint`),
 `published_at`, `expires_at` (at most 120 seconds later), and the complete
-current `screen` object. `delta_pages` is optional and signed. Never send a
-notification for startup, reconnect, unchanged heartbeat, or an unavailable /
-restored transition. The board deduplicates IDs, rejects expired and older
-status revisions, and shows accepted events for eight seconds. Ordinary
-`printed` events share one five-second coalescing window; the latest complete
-balance is shown and known page deltas are summed. Balance-threshold,
+current `screen` object. `delta_pages` is a positive page count for `printed`
+events and is absent for daily status. Never send a notification for startup,
+reconnect, unchanged heartbeat, or an unavailable / restored transition. The
+HA publisher uses the existing SNMP lifetime counter by explicit owner
+acceptance; its unit and equivalence to HP-billable pages remain unverified,
+and a positive correction is indistinguishable from printing. The board
+deduplicates IDs, rejects expired and older status revisions, and uses the HP
+printer overlay duration from the LED portal
+(default ten seconds). Ordinary `printed` events share a five-second quiet
+window capped at fifteen seconds from the first page; the latest complete
+balance is shown and known positive page deltas are summed. Balance-threshold,
 exhaustion, renewal, correction, rollover and overprint events bypass that
 window. The browser simulator's **Preview HP Instant Ink** and **Preview HP
 allowance notification** controls render credential-free status and animation
@@ -63,12 +72,12 @@ fixtures without a Home Assistant deployment or live MQTT connection.
 Example retained status:
 
 ```json
-{"schema_version":1,"event":"upsert","published_at":"2026-11-29T10:48:00Z","expires_at":"2026-11-29T13:48:00Z","source":"homeassistant","screen":{"id":"hp-printer","kind":"hp_printer","title":"HP INSTANT INK","duration_seconds":8,"source":"homeassistant","status_at":"2026-11-29T10:48:00Z","counter_read_at":"2026-11-29T10:45:00Z","period_start":"2026-10-30","renewal_date":"2026-11-30","monthly_allowance":50,"monthly_remaining":50,"rollover_remaining":263,"total_remaining":313,"low_threshold":40,"overprint_pages":0,"status":"ok","stale":false}}
+{"schema_version":1,"event":"upsert","published_at":"2026-11-29T10:48:00Z","expires_at":"2026-11-29T13:48:00Z","source":"homeassistant","screen":{"id":"hp-printer","kind":"hp_printer","title":"HP INSTANT INK","duration_seconds":10,"source":"homeassistant","status_at":"2026-11-29T10:48:00Z","counter_read_at":"2026-11-29T10:45:00Z","period_start":"2026-10-30","renewal_date":"2026-11-30","monthly_allowance":50,"monthly_remaining":50,"rollover_remaining":263,"total_remaining":313,"low_threshold":40,"overprint_pages":0,"days_to_cycle":1,"status":"ok","stale":false}}
 ```
 
 Example notification envelope (the `screen` field is the complete status
 object above):
 
 ```json
-{"schema_version":1,"type":"hp_printer","event":"due","id":"hp-print-20261129T104800Z","published_at":"2026-11-29T10:48:00Z","expires_at":"2026-11-29T10:50:00Z","source":"homeassistant","reason":"printed","delta_pages":-2,"screen":{"id":"hp-printer","kind":"hp_printer","title":"HP INSTANT INK","duration_seconds":8,"source":"homeassistant","status_at":"2026-11-29T10:48:00Z","counter_read_at":"2026-11-29T10:45:00Z","period_start":"2026-10-30","renewal_date":"2026-11-30","monthly_allowance":50,"monthly_remaining":48,"rollover_remaining":263,"total_remaining":311,"low_threshold":40,"overprint_pages":0,"status":"ok","stale":false}}
+{"schema_version":1,"type":"hp_printer","event":"due","id":"hp-print-20261129T104800Z","published_at":"2026-11-29T10:48:00Z","expires_at":"2026-11-29T10:50:00Z","source":"homeassistant","reason":"printed","delta_pages":2,"screen":{"id":"hp-printer","kind":"hp_printer","title":"HP INSTANT INK","duration_seconds":10,"source":"homeassistant","status_at":"2026-11-29T10:48:00Z","counter_read_at":"2026-11-29T10:45:00Z","period_start":"2026-10-30","renewal_date":"2026-11-30","monthly_allowance":50,"monthly_remaining":48,"rollover_remaining":263,"total_remaining":311,"low_threshold":40,"overprint_pages":0,"days_to_cycle":1,"status":"ok","stale":false}}
 ```

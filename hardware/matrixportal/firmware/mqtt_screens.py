@@ -146,6 +146,8 @@ def _valid_hp_printer(screen):
     for name in ("low_threshold", "overprint_pages"):
         if not integer(name, True):
             return False
+    if not integer("days_to_cycle", True):
+        return False
     if screen.get("monthly_remaining") is not None and screen.get("monthly_allowance") is not None and screen["monthly_remaining"] > screen["monthly_allowance"]:
         return False
     known = [screen.get(name) for name in ("monthly_remaining", "rollover_remaining")]
@@ -274,6 +276,10 @@ class MqttScreenState:
         policy = self._recycling
         result = []
         for screen in self.screens(now_epoch):
+            # HP status is retained for current balances and queued overlay
+            # refreshes; it is never part of the normal screen rotation.
+            if screen.get("kind") == "hp_printer":
+                continue
             if screen.get("kind") != "bin_collection":
                 result.append(screen)
                 continue

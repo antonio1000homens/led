@@ -157,6 +157,24 @@ class MqttScreenStateTests(unittest.TestCase):
         self.assertFalse(self.state.accept("led/screens/hp-printer", dict(value,
             published_at="2099-01-01T12:02:00Z", screen=inconsistent), self.now))
 
+    def test_hp_status_is_retained_but_never_added_to_rotation(self):
+        screen = {
+            "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
+            "duration_seconds": 10, "source": "homeassistant",
+            "status_at": "2099-01-01T12:00:00Z", "counter_read_at": None,
+            "period_start": "2098-12-01", "renewal_date": "2099-01-02",
+            "monthly_allowance": 50, "monthly_remaining": 48,
+            "rollover_remaining": 2, "total_remaining": 50,
+            "low_threshold": 40, "overprint_pages": None, "days_to_cycle": 1,
+            "status": "ok", "stale": False,
+        }
+        self.assertTrue(self.state.accept("led/screens/hp-printer", {
+            "schema_version": 1, "event": "upsert", "published_at": "2099-01-01T12:00:00Z",
+            "expires_at": "2099-01-01T15:00:00Z", "source": "homeassistant", "screen": screen,
+        }, self.now))
+        self.assertEqual(len(self.state.screens(self.now)), 1)
+        self.assertEqual(self.state.effective_screens(self.now, "2099-01-01"), [])
+
 
 if __name__ == "__main__":
     unittest.main()
