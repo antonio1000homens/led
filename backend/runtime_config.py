@@ -1017,6 +1017,14 @@ def validate_runtime_config(value: Any) -> dict[str, Any]:
             raw.setdefault("today_duration_seconds", DEFAULT_WEATHER_TODAY_DURATION_SECONDS)
             raw.setdefault("sun_enabled", True)
             raw.setdefault("sun_duration_seconds", DEFAULT_WEATHER_SUN_DURATION_SECONDS)
+        if feed_id == "flash":
+            # Older saved control-plane configs predate the HP overlay timing
+            # control. Backfill it without changing the existing Flash gate or
+            # standard overlay duration.
+            raw.setdefault(
+                "hp_printer_duration_seconds",
+                default_feed["hp_printer_duration_seconds"],
+            )
         if feed_id == "sl7_bus":
             # Upgrade saved admin settings from before the optional bus intro
             # controls were introduced. Keep all existing SL7 settings intact.
