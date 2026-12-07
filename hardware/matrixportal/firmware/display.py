@@ -5510,7 +5510,9 @@ class MatrixDisplay:
         if paper_height != self._hp_printer_paper_height:
             bitmap = self._hp_printer_bitmap
             bitmap.fill(0)
-            _hp_printer_pixels(lambda px, py, ink: bitmap.__setitem__((px, py), ink), paper_height)
+            def set_pixel(px, py, ink):
+                bitmap[px, py] = ink
+            _hp_printer_pixels(set_pixel, paper_height)
             self._hp_printer_paper_height = paper_height
             changed = True
         hidden = notification and elapsed < 1.6
