@@ -135,20 +135,56 @@ class DisplayLayoutTests(unittest.TestCase):
             display._show_hp_printer(screen, 0)
             group, bitmap = display._hp_printer_group, display._hp_printer_bitmap
             entry_x = display._hp_printer_icon.x
+            self.assertTrue(display._hp_printer_content.hidden)
             display._show_hp_printer(screen, 2)
         self.assertIs(display._hp_printer_group, group)
         self.assertIs(display._hp_printer_bitmap, bitmap)
         self.assertGreater(entry_x, display._hp_printer_icon.x)
         self.assertEqual(display._hp_printer_icon.x, 0)
         self.assertEqual(display._hp_printer_paper_height, 6)
-        self.assertEqual(display._hp_printer_labels[0].text, "HP PRINT ALLOWANCE CHANGED")
-        self.assertEqual(display._hp_printer_labels[1].text, "+2 PRINTED")
-        self.assertEqual(display._hp_printer_labels[2].text, "M 0")
-        self.assertEqual(display._hp_printer_labels[3].text, "R 48")
-        self.assertEqual(display._hp_printer_labels[4].text, "T 48")
-        self.assertEqual(display._hp_printer_palette.values[1], 0x32DC5A)
-        self.assertEqual(display._hp_printer_labels[2].color, 0x40A0FF)
-        self.assertEqual(display._hp_printer_labels[3].color, 0xE040D0)
+        self.assertEqual([label.text for label in display._hp_printer_labels],
+                         ["HP INSTANT INK", "+2 PRINTED", "MONTHLY", "0",
+                          "ROLLOVER", "48", "TOTAL LEFT", "48"])
+        self.assertFalse(display._hp_printer_content.hidden)
+        self.assertEqual(display._hp_printer_palette.values[1], 0x00AAFF)
+        self.assertEqual(display._hp_printer_labels[3].color, 0x40A0FF)
+        self.assertEqual(display._hp_printer_labels[5].color, 0xE040D0)
+        self.assertEqual(display._hp_printer_labels[7].color, 0x32DC5A)
+        self.assertEqual([display._hp_printer_labels[i].scale for i in (3, 5, 7)], [2, 2, 2])
+
+    def test_hp_printer_daily_layout_preserves_unknown_and_warning_states(self):
+        screen = {"kind": "hp_printer_flash", "reason": "daily",
+                  "days_to_cycle": 23, "monthly_remaining": 0,
+                  "rollover_remaining": 35, "total_remaining": 35,
+                  "low_threshold": 40}
+        layout = led_display._hp_printer_layout(screen)
+        self.assertEqual([item[0] for item in layout],
+                         ["HP INSTANT INK", "23 DAYS LEFT", "MONTHLY", "0",
+                          "ROLLOVER", "35", "TOTAL LEFT", "35"])
+        self.assertEqual(layout[-1][1], 0xFFAA00)
+        self.assertEqual(layout[3][1], 0x40A0FF)
+        screen.update(kind="hp_printer", stale=True, monthly_remaining=None,
+                      rollover_remaining=None, total_remaining=None)
+        layout = led_display._hp_printer_layout(screen)
+        self.assertEqual(layout[0][0], "HP INSTANT INK STALE")
+        self.assertEqual([layout[i][0] for i in (3, 5, 7)], ["?", "?", "?"])
+        self.assertEqual(layout[-1][1], 0xFFAA00)
+        screen.update(stale=False, monthly_remaining=0, rollover_remaining=0, total_remaining=0)
+        self.assertEqual(led_display._hp_printer_layout(screen)[-1][1], 0xFF2814)
+
+    def test_hp_printer_layout_stays_within_physical_columns(self):
+        for value in (0, 400, 12345, 123456, 12345678901, None):
+            screen = {"kind": "hp_printer_flash", "reason": "printed",
+                      "delta_pages": 12345678901234567890, "stale": True,
+                      "monthly_remaining": value, "rollover_remaining": value,
+                      "total_remaining": value}
+            layout = led_display._hp_printer_layout(screen)
+            for index, (text, _, x, y, scale) in enumerate(layout):
+                right = (101 if index in (2, 3) else 180 if index in (4, 5) else 256)
+                self.assertLessEqual(x + len(text) * 6 * scale, right)
+                self.assertLessEqual(y + 7 * scale, 32)
+            title, detail = layout[:2]
+            self.assertLessEqual(title[2] + len(title[0]) * 5, detail[2])
 
     def test_football_scene_uses_supported_group_constructor(self):
         class Group(list):
