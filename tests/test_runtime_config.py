@@ -86,6 +86,25 @@ class RuntimeConfigTests(unittest.TestCase):
             ["enabled", "screen_duration_seconds", "hp_printer_duration_seconds"],
         )
 
+    def test_flash_hp_duration_backfills_existing_configs(self):
+        legacy = default_runtime_config({})
+        legacy["config_version"] = 12
+        legacy["feeds"]["flash"]["enabled"] = True
+        legacy["feeds"]["flash"]["screen_duration_seconds"] = 9
+        del legacy["feeds"]["flash"]["hp_printer_duration_seconds"]
+        table = FakeTable()
+        table.item = {"config_id": "runtime", **copy.deepcopy(legacy)}
+
+        migrated = RuntimeConfigStore(
+            "table", table=table, defaults=default_runtime_config({})
+        ).load()
+
+        self.assertTrue(migrated["feeds"]["flash"]["enabled"])
+        self.assertEqual(migrated["feeds"]["flash"]["screen_duration_seconds"], 9)
+        self.assertEqual(migrated["feeds"]["flash"]["hp_printer_duration_seconds"], 10)
+        self.assertEqual(migrated["config_version"], 12)
+        self.assertNotIn("hp_printer_duration_seconds", table.item["feeds"]["flash"])
+
     def test_steam_train_defaults_schema_validation_and_legacy_backfill(self):
         config = default_runtime_config({})
         steam = config["feeds"]["steam_train"]
