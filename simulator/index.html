@@ -2370,25 +2370,48 @@
       } else if (screen.kind === 'hp_printer' || screen.kind === 'hp_printer_flash') {
         suppressHeader = true;
         const flash = screen.kind === 'hp_printer_flash';
-        const color = screen.total_remaining === 0 || screen.reason === 'exhausted' ? '#ff3322' : screen.reason === 'renewed' ? '#3388ff' : screen.low_threshold != null && screen.total_remaining != null && screen.total_remaining <= screen.low_threshold ? '#ffaa00' : '#33dd66';
+        const color = screen.total_remaining === 0 || screen.reason === 'exhausted' ? '#ff2814' :
+          screen.total_remaining == null || screen.stale || (screen.low_threshold != null && screen.total_remaining <= screen.low_threshold) ? '#ffaa00' : '#32dc5a';
         const entry = Math.max(0, Number(phase) || 0);
-        const printerX = flash ? Math.max(0, 256 - 18 - Math.floor(Math.min(entry, 1.5) * 160)) : 0;
-        context.fillStyle = color; context.fillRect(printerX * FONT_PIXEL_SCALE, 11 * FONT_PIXEL_SCALE, 18 * FONT_PIXEL_SCALE, 12 * FONT_PIXEL_SCALE);
-        context.fillStyle = '#000'; if (!flash) drawLedText('HP', printerX + 3, 14);
-        if (flash && entry >= 1.2) { context.fillStyle = '#fff'; context.fillRect((printerX + 5) * FONT_PIXEL_SCALE, (6 - Math.floor(Math.min(1, (entry - 1.2) * 4)) * 3) * FONT_PIXEL_SCALE, 8 * FONT_PIXEL_SCALE, 5 * FONT_PIXEL_SCALE); }
-        if (!flash || entry >= 1.6) {
-          context.fillStyle = color; drawLedText(flash ? String(screen.reason || 'changed').replaceAll('_', ' ').toUpperCase() : `HP INSTANT INK${screen.stale ? ' STALE' : ''}`, 20, 1);
-          context.fillStyle = '#fff';
+        const printerX = flash ? Math.max(0, 256 - 24 - Math.floor(Math.min(entry, 1.5) * 160)) : 0;
+        const paper = flash ? (entry < 1.2 ? 0 : 3 + Math.floor(Math.min(3, (entry - 1.2) * 12))) : 6;
+        const rect = (x,y,w,h,ink) => {
+          context.fillStyle = ink;
+          context.fillRect(x * FONT_PIXEL_SCALE, y * FONT_PIXEL_SCALE, w * FONT_PIXEL_SCALE, h * FONT_PIXEL_SCALE);
+        };
+        const sprite = (x,y,w,h,ink) => rect(printerX+x,y,w,h,ink);
+        sprite(6,3,13,9,'#ffffff'); sprite(8,5,9,1,'#777777'); sprite(8,7,9,1,'#777777');
+        sprite(2,10,21,13,'#00aaff'); sprite(4,12,17,2,'#66ccff'); sprite(17,15,3,2,'#00ff00');
+        sprite(5,19,15,3,'#000000');
+        if (paper) {
+          sprite(7,20,11,paper+3,'#ffffff');
+          for(let y=23;y<23+paper;y+=2) sprite(9,y,y<27?7:5,1,'#777777');
         }
-        if (flash && entry >= 1.6) {
-          drawLedText(screen.reason === 'daily' ? `NEXT ${screen.days_to_cycle ?? '?'} DAYS` : Number.isInteger(screen.delta_pages) ? `+${screen.delta_pages} PRINTED` : 'ALLOWANCE UPDATED', 20, 11);
-        } else if (!flash) {
-          drawLedText(Number.isInteger(screen.days_to_cycle) ? `NEXT ${screen.days_to_cycle} DAYS` : `RENEW ${String(screen.renewal_date || '?').slice(5)}`, 20, 11);
-        }
         if (!flash || entry >= 1.6) {
-          context.fillStyle = '#40a0ff'; drawLedText(`M ${screen.monthly_remaining ?? '?'}`, 20, 22);
-          context.fillStyle = '#e040d0'; drawLedText(`R ${screen.rollover_remaining ?? '?'}`, 86, 22);
-          context.fillStyle = color; drawLedText(`T ${screen.total_remaining ?? '?'}`, 164, 22);
+          const daily = !flash || screen.reason === 'daily';
+          const labels = {low_balance:'LOW ALLOWANCE',exhausted:'PAGES EXHAUSTED',overprint:'OVERPRINT',
+            renewed:'ALLOWANCE RENEWED',correction:'BALANCE CORRECTED',rollover_adjusted:'ROLLOVER ADJUSTED',allowance_adjusted:'ALLOWANCE ADJUSTED'};
+          let detail = daily ? (Number.isInteger(screen.days_to_cycle) && screen.days_to_cycle >= 0 ? `${screen.days_to_cycle} DAYS LEFT` : 'DAILY STATUS') :
+            screen.reason === 'printed' && Number.isInteger(screen.delta_pages) ? `+${screen.delta_pages} PRINTED` : labels[screen.reason] || 'ALLOWANCE UPDATED';
+          if (detail.length > 20) detail = screen.reason === 'printed' ? 'PAGES PRINTED' : 'ALLOWANCE UPDATED';
+          rect(26,8,229,1,'#555555'); rect(101,10,1,20,'#555555'); rect(180,10,1,20,'#555555');
+          const label = (text,x,y,ink,scale=1) => {
+            context.fillStyle = ink;
+            if(scale===2) drawLedTextScaled(text,x*FONT_PIXEL_SCALE,y*FONT_PIXEL_SCALE,2,true);
+            else drawLedText(text,x*FONT_PIXEL_SCALE,y*FONT_PIXEL_SCALE);
+          };
+          label('HP INSTANT INK' + (screen.stale ? ' STALE' : ''),28,0,'#00aaff');
+          label(detail,255-detail.length*6,0,['low_balance','exhausted','overprint'].includes(screen.reason)?color:'#ffffff');
+          for(const [name,value,ink,x] of [
+            ['MONTHLY',screen.monthly_remaining,'#40a0ff',28],
+            ['ROLLOVER',screen.rollover_remaining,'#e040d0',106],
+            ['TOTAL LEFT',screen.total_remaining,color,185]
+          ]) {
+            let number = String(value ?? '?');
+            if(number.length > 11) number='?';
+            label(name,x,10,ink);
+            label(number,x,number.length<=5?18:21,ink,number.length<=5?2:1);
+          }
         }
         status.dataset.detail = flash ? 'HP allowance notification fixture' : 'HP Instant Ink allowance fixture';
       } else if (screen.kind === 'christmas_tracker') {
