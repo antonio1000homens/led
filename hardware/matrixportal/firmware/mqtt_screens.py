@@ -120,8 +120,6 @@ def _valid_screen(screen, slot):
 
 def _valid_hp_printer(screen):
     """Validate a complete Home Assistant allowance snapshot."""
-    import re
-
     def integer(name, nullable=False):
         value = screen.get(name)
         return (nullable and value is None) or (
@@ -132,7 +130,7 @@ def _valid_hp_printer(screen):
         value = screen.get(name)
         if nullable and value is None:
             return True
-        if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        if not isinstance(value, str) or len(value) != 10:
             return False
         try:
             _epoch(value + "T00:00:00Z")

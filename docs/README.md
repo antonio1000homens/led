@@ -52,7 +52,7 @@ before constructing a coherent snapshot: `input_number.hp_printer_pages_monthly_
 Transient notifications use `type: hp_printer`, `event: due`, a unique `id`,
 `reason` (`printed`, `daily`, `low_balance`, `exhausted`, `renewed`,
 `rollover_adjusted`, `allowance_adjusted`, `correction`, or `overprint`),
-`published_at`, `expires_at` (at most 120 seconds later), and the complete
+`published_at`, `expires_at` (at most five minutes later), and the complete
 current `screen` object. `delta_pages` is a positive page count for `printed`
 events and is absent for daily status. Never send a notification for startup,
 reconnect, unchanged heartbeat, or an unavailable / restored transition. The
@@ -69,6 +69,9 @@ window. The browser simulator's **Preview HP Instant Ink** and **Preview HP
 allowance notification** controls render credential-free status and animation
 fixtures without a Home Assistant deployment or live MQTT connection.
 
+HP alerts use the standard flash queue. They wait behind active or queued
+flashes and use the configured HP overlay duration when displayed.
+
 Example retained status:
 
 ```json
@@ -79,5 +82,5 @@ Example notification envelope (the `screen` field is the complete status
 object above):
 
 ```json
-{"schema_version":1,"type":"hp_printer","event":"due","id":"hp-print-20261129T104800Z","published_at":"2026-11-29T10:48:00Z","expires_at":"2026-11-29T10:50:00Z","source":"homeassistant","reason":"printed","delta_pages":2,"screen":{"id":"hp-printer","kind":"hp_printer","title":"HP INSTANT INK","duration_seconds":10,"source":"homeassistant","status_at":"2026-11-29T10:48:00Z","counter_read_at":"2026-11-29T10:45:00Z","period_start":"2026-10-30","renewal_date":"2026-11-30","monthly_allowance":50,"monthly_remaining":48,"rollover_remaining":263,"total_remaining":311,"low_threshold":40,"overprint_pages":0,"days_to_cycle":1,"status":"ok","stale":false}}
+{"schema_version":1,"type":"hp_printer","event":"due","id":"hp-print-20261129T104800Z","published_at":"2026-11-29T10:48:00Z","expires_at":"2026-11-29T10:53:00Z","source":"homeassistant","reason":"printed","delta_pages":2,"screen":{"id":"hp-printer","kind":"hp_printer","title":"HP INSTANT INK","duration_seconds":10,"source":"homeassistant","status_at":"2026-11-29T10:48:00Z","counter_read_at":"2026-11-29T10:45:00Z","period_start":"2026-10-30","renewal_date":"2026-11-30","monthly_allowance":50,"monthly_remaining":48,"rollover_remaining":263,"total_remaining":311,"low_threshold":40,"overprint_pages":0,"days_to_cycle":1,"status":"ok","stale":false}}
 ```

@@ -140,8 +140,9 @@ class FlashMqttClient:
             self.on_message(topic, message)
         except Exception as error:
             # Do not log the payload: timer messages can contain user labels.
-            print("MQTT message handler failed type={}".format(
-                type(error).__name__))
+            detail = " detail={}".format(error) if isinstance(error, AttributeError) else ""
+            print("MQTT message handler failed type={}{}".format(
+                type(error).__name__, detail))
 
     def _connect(self, now):
         if self.client is not None and self.connected:

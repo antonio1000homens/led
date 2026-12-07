@@ -10,7 +10,6 @@ from flash_events import (
     assistant_message_page,
     parse_assistant_response,
     parse_hp_printer_event,
-    hp_overlay_allowed,
     parse_flash_event,
     _iso_epoch,
 )
@@ -57,18 +56,12 @@ def hp_printer_event(event_id, reason, published_at, screen):
     return {
         "schema_version": 1, "type": "hp_printer", "event": "due",
         "id": event_id, "published_at": published_at,
-        "expires_at": "2099-01-01T12:02:00Z", "source": "homeassistant",
+        "expires_at": "2099-01-01T12:05:01Z", "source": "homeassistant",
         "reason": reason, "screen": screen,
     }
 
 
 class FlashEventTests(unittest.TestCase):
-    def test_hp_overlay_waits_for_timers_and_live_football(self):
-        self.assertFalse(hp_overlay_allowed(True, False))
-        self.assertFalse(hp_overlay_allowed(False, True))
-        self.assertFalse(hp_overlay_allowed(True, True))
-        self.assertTrue(hp_overlay_allowed(False, False))
-
     def test_hp_printer_event_contract_dedup_and_stale_revision(self):
         screen = {
             "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
@@ -81,10 +74,10 @@ class FlashEventTests(unittest.TestCase):
         }
         event = {"schema_version": 1, "type": "hp_printer", "event": "due",
                  "id": "print-1", "published_at": "2099-01-01T12:00:01Z",
-                 "expires_at": "2099-01-01T12:02:01Z", "source": "homeassistant",
+                 "expires_at": "2099-01-01T12:05:01Z", "source": "homeassistant",
                  "reason": "printed", "delta_pages": 2, "screen": screen}
         self.assertIsNotNone(parse_hp_printer_event(event, 0))
-        self.assertIsNone(parse_hp_printer_event(dict(event, expires_at="2099-01-01T12:03:00Z"), 0))
+        self.assertIsNone(parse_hp_printer_event(dict(event, expires_at="2099-01-01T12:05:02Z"), 0))
         state = FlashState(enabled=True)
         self.assertFalse(state.accept(event, 5, epoch_now=0))
         self.assertTrue(state.tick(10, 0))
@@ -117,7 +110,7 @@ class FlashEventTests(unittest.TestCase):
                            total_remaining=balance, monthly_remaining=balance - 2)
             return {"schema_version": 1, "type": "hp_printer", "event": "due",
                     "id": event_id, "published_at": f"2099-01-01T12:{minute:02d}:01Z",
-                    "expires_at": f"2099-01-01T12:{minute + 2:02d}:01Z", "source": "homeassistant",
+                    "expires_at": f"2099-01-01T12:{minute + 5:02d}:01Z", "source": "homeassistant",
                     "reason": "printed", "delta_pages": delta, "screen": current}
         state = FlashState(enabled=True)
         self.assertFalse(state.accept(event("p1", 0, 50, 1), 10, epoch_now=0))
@@ -129,7 +122,7 @@ class FlashEventTests(unittest.TestCase):
         self.assertEqual(visible["total_remaining"], 49)
         self.assertEqual(visible["delta_pages"], 3)
 
-    def test_hp_priority_event_waits_for_reminder_and_timer_priority(self):
+    def test_hp_alert_uses_standard_flash_queue(self):
         screen = {
             "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
             "duration_seconds": 8, "source": "homeassistant",
@@ -139,49 +132,50 @@ class FlashEventTests(unittest.TestCase):
             "low_threshold": 40, "overprint_pages": None, "status": "ok", "stale": False,
         }
         event = {"schema_version": 1, "type": "hp_printer", "event": "due",
-                 "id": "priority-1", "published_at": "2099-01-01T12:00:01Z",
-                 "expires_at": "2099-01-01T12:02:01Z", "source": "homeassistant",
+                 "id": "alert-1", "published_at": "2099-01-01T12:00:01Z",
+                 "expires_at": "2099-01-01T12:05:01Z", "source": "homeassistant",
                  "reason": "low_balance", "screen": screen}
-        state = FlashState(enabled=True)
+        state = FlashState(enabled=True, queue_concurrent=True)
         due = {**EVENT, "due_at": "2026-09-21T17:00:00Z", "expires_at": "2026-09-21T17:05:00Z"}
         self.assertTrue(state.accept(due, 0, epoch_now=_iso_epoch(due["due_at"])))
         self.assertFalse(state.accept(event, 1, epoch_now=0))
         self.assertFalse(state.tick(4, 0))
-        self.assertTrue(state.tick(5, 0))
+        self.assertFalse(state.tick(10, 0))
+        self.assertTrue(state.tick(11, 0))
         self.assertEqual(state.screen()["kind"], "hp_printer_flash")
 
-        deferred = FlashState(enabled=True)
-        self.assertFalse(deferred.accept(event, 0, epoch_now=0, allow_hp_immediate=False))
-        self.assertFalse(deferred.tick(1, 0, allow_hp=False))
-        self.assertTrue(deferred.tick(2, 0))
-        self.assertEqual(deferred.screen()["reason"], "low_balance")
+        immediate = FlashState(enabled=True)
+        self.assertTrue(immediate.accept(event, 0, epoch_now=0))
+        self.assertEqual(immediate.screen()["reason"], "low_balance")
 
-    def test_newer_print_does_not_discard_queued_priority_notification(self):
-        priority_screen = hp_printer_screen("2099-01-01T12:00:00Z", 40)
-        priority = hp_printer_event(
-            "low-1", "low_balance", "2099-01-01T12:00:01Z", priority_screen,
+    def test_print_batch_waits_behind_standard_hp_alert(self):
+        alert_screen = hp_printer_screen("2099-01-01T12:00:00Z", 40)
+        alert = hp_printer_event(
+            "low-1", "low_balance", "2099-01-01T12:00:01Z", alert_screen,
         )
         printed_screen = hp_printer_screen("2099-01-01T12:01:00Z", 39)
         printed = hp_printer_event(
             "print-1", "printed", "2099-01-01T12:01:01Z", printed_screen,
         )
-        state = FlashState(enabled=True)
-        self.assertFalse(state.accept(priority, 0, epoch_now=0, allow_hp_immediate=False))
-        self.assertEqual(len(state.hp_priority_queue), 1)
+        printed["delta_pages"] = 2
+        state = FlashState(enabled=True, queue_concurrent=True)
+        self.assertTrue(state.accept(alert, 0, epoch_now=0))
         self.assertFalse(state.accept(printed, 1, epoch_now=0))
-        self.assertEqual(len(state.hp_priority_queue), 1)
-        self.assertTrue(state.tick(2, 0))
-        self.assertEqual(state.screen()["reason"], "low_balance")
+        self.assertTrue(state.tick(17, 0))
+        self.assertEqual(state.screen()["reason"], "printed")
 
-    def test_queued_priority_uses_latest_retained_balance_at_display(self):
+    def test_queued_hp_event_uses_latest_retained_balance_at_display(self):
         original = hp_printer_screen("2099-01-01T12:00:00Z", 40)
-        priority = hp_printer_event(
+        alert = hp_printer_event(
             "renewal-1", "renewed", "2099-01-01T12:00:01Z", original,
         )
         latest = hp_printer_screen("2099-01-01T12:01:00Z", 72)
-        state = FlashState(enabled=True)
-        self.assertFalse(state.accept(priority, 0, epoch_now=0, allow_hp_immediate=False))
-        self.assertTrue(state.tick(1, 0, hp_current_screen=latest))
+        state = FlashState(enabled=True, queue_concurrent=True)
+        due = {**EVENT, "due_at": "2026-09-21T17:00:00Z", "expires_at": "2026-09-21T17:05:00Z"}
+        self.assertTrue(state.accept(due, 0, epoch_now=_iso_epoch(due["due_at"])))
+        self.assertFalse(state.accept(alert, 1, epoch_now=0))
+        self.assertFalse(state.tick(5, 0, hp_current_screen=latest))
+        self.assertTrue(state.tick(11, 0, hp_current_screen=latest))
         visible = state.screen()
         self.assertEqual(visible["reason"], "renewed")
         self.assertEqual(visible["status_at"], latest["status_at"])
@@ -221,21 +215,29 @@ class FlashEventTests(unittest.TestCase):
         self.assertIsNone(parse_assistant_response({**ASSISTANT, "expires_at": "2099-01-01T12:01:59Z"}, 0))
         self.assertIsNone(parse_assistant_response(ASSISTANT, _iso_epoch(ASSISTANT["expires_at"])))
 
-    def test_assistant_is_replaced_by_reminder_and_preserves_pending_reminder(self):
-        state = FlashState(enabled=True)
-        self.assertTrue(state.accept(ASSISTANT, 0, epoch_now=0))
+    def test_assistant_priority_preempts_active_flash_and_keeps_queue_order(self):
+        state = FlashState(enabled=True, queue_concurrent=True)
+        event_epoch = _iso_epoch(EVENT["due_at"])
+        self.assertTrue(state.accept(EVENT, 0, epoch_now=event_epoch))
+        queued = {**EVENT, "id": "reminder-2", "label": "Another reminder"}
+        self.assertFalse(state.accept(queued, 1, epoch_now=event_epoch))
+        self.assertTrue(state.accept(ASSISTANT, 2, epoch_now=0))
         self.assertEqual(state.screen()["title"], "ASSISTANT")
-        self.assertTrue(state.accept(EVENT, 1, epoch_now=_iso_epoch(EVENT["due_at"])))
-        self.assertEqual(state.screen()["title"], "REMINDER")
-        self.assertFalse(state.accept({**ASSISTANT, "id": "reply-2"}, 2, epoch_now=0))
+        self.assertEqual([item["id"] for item in state.queued], [EVENT["id"], queued["id"]])
+        self.assertFalse(state.tick(8, event_epoch))
+        self.assertTrue(state.tick(13, event_epoch))
         self.assertEqual(state.screen()["label"], EVENT["label"])
+        self.assertTrue(state.tick(24, event_epoch))
+        self.assertEqual(state.screen()["label"], queued["label"])
 
     def test_new_assistant_replaces_assistant_and_duplicate_is_ignored(self):
         state = FlashState(enabled=True)
         self.assertTrue(state.accept(ASSISTANT, 0, epoch_now=0))
         self.assertFalse(state.accept(ASSISTANT, 1, epoch_now=0))
         newer = {**ASSISTANT, "id": "reply-2", "label": "New reply"}
-        self.assertTrue(state.accept(newer, 2, epoch_now=0))
+        self.assertFalse(state.accept(newer, 2, epoch_now=0))
+        self.assertEqual(state.screen()["label"], ASSISTANT["label"])
+        self.assertTrue(state.tick(5, 0))
         self.assertEqual(state.screen()["label"], "New reply")
 
     def test_assistant_id_does_not_collide_with_reminder_id(self):

@@ -5465,7 +5465,9 @@ class MatrixDisplay:
             "rollover_remaining", "renewal_date", "stale", "reason", "delta_pages",
             "low_threshold", "days_to_cycle"))
         if getattr(self, "_hp_printer_key", None) != key:
-            group = displayio.Group()
+            # Keep the heading baseline clear of the top edge while retaining
+            # the newer full-width HP dashboard layout.
+            group = displayio.Group(y=4)
             bitmap = displayio.Bitmap(24, 30, len(HP_PRINTER_COLORS))
             palette = displayio.Palette(len(HP_PRINTER_COLORS))
             for index, color in enumerate(HP_PRINTER_COLORS):

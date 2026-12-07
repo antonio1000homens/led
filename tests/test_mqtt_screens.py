@@ -156,6 +156,9 @@ class MqttScreenStateTests(unittest.TestCase):
         inconsistent = dict(screen, total_remaining=1)
         self.assertFalse(self.state.accept("led/screens/hp-printer", dict(value,
             published_at="2099-01-01T12:02:00Z", screen=inconsistent), self.now))
+        malformed_date = dict(screen, renewal_date="2099-01-02extra")
+        self.assertFalse(self.state.accept("led/screens/hp-printer", dict(value,
+            published_at="2099-01-01T12:03:00Z", screen=malformed_date), self.now))
 
     def test_hp_status_is_retained_but_never_added_to_rotation(self):
         screen = {

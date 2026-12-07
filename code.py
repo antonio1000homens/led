@@ -38,7 +38,7 @@ start_wifi(settings)
 
 from queue_display import create
 from fixtures import animated_services
-from flash_events import FlashState, hp_overlay_allowed
+from flash_events import FlashState
 from animation_scheduler import (
     earliest_wake_seconds,
     frame_gap_exceeded,
@@ -418,21 +418,30 @@ def _flash_started(now):
     print("FLASH START id={}".format(flash.event["id"]))
 
 
+def _hp_current_screen(epoch_now):
+    for item in mqtt_screens.screens(epoch_now):
+        if item.get("id") == "hp-printer":
+            return item
+    return None
+
+
 def _service_reminder_clock(now):
-    hp_work_pending = bool(getattr(flash, "hp_pending", None)
-                           or getattr(flash, "hp_priority_queue", None))
-    if not flash.enabled or (flash.pending is None and not flash.queued and not hp_work_pending):
+    priority_work_pending = bool(flash.priority_queue)
+    hp_work_pending = bool(
+        getattr(flash, "hp_pending", None)
+        or any(item.get("type") == "hp_printer" for item in flash.queued)
+    )
+    if not flash.enabled or (
+        flash.pending is None and not flash.queued
+        and not priority_work_pending and not hp_work_pending
+    ):
         return False
     epoch_now = _reminder_epoch(now)
-    if hp_work_pending:
-        timer_active = _selected_timer(epoch_now, now) is not None
-        hp_current_screen = next((item for item in mqtt_screens.screens(epoch_now)
-                                  if item.get("id") == "hp-printer"), None)
-        started = flash.tick(now, epoch_now,
-                             allow_hp=hp_overlay_allowed(timer_active, active_football_screen is not None),
-                             hp_current_screen=hp_current_screen)
-    else:
-        started = flash.tick(now, epoch_now)
+    hp_current_screen = (
+        _hp_current_screen(epoch_now)
+        if hp_work_pending and epoch_now is not None else None
+    )
+    started = flash.tick(now, epoch_now, hp_current_screen=hp_current_screen)
     if started:
         _flash_started(now)
         return True
@@ -518,6 +527,7 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
         )
         hp_printer_topic = getattr(settings, "MQTT_HP_PRINTER_TOPIC", "led/flash/hp-printer")
         if topic == hp_printer_topic:
+            print("HP printer event received flash_enabled={}".format(flash.enabled))
             epoch_now = _reminder_epoch(now)
             if epoch_now is None:
                 print("HP printer event ignored: clock not synchronized")
@@ -527,18 +537,18 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                 event_data = _json.loads(payload) if isinstance(payload, (str, bytes, bytearray)) else payload
                 incoming_screen = event_data.get("screen", {}) if isinstance(event_data, dict) else {}
                 incoming_status = incoming_screen.get("status_at")
-                current = next((item for item in mqtt_screens.screens(epoch_now)
-                                if item.get("id") == "hp-printer"), None)
+                current = _hp_current_screen(epoch_now)
                 if (current and incoming_status and current.get("status_at")
                         and _epoch(incoming_status) < _epoch(current["status_at"])):
                     print("HP printer event ignored: status older than retained screen")
                     return
             except (ValueError, TypeError, AttributeError):
                 pass
-            timer_active = _selected_timer(epoch_now, now) is not None
-            if flash.accept(payload, now, epoch_now=epoch_now,
-                            allow_hp_immediate=hp_overlay_allowed(timer_active, active_football_screen is not None)):
+            if flash.accept(payload, now, epoch_now=epoch_now):
                 _flash_started(now)
+            else:
+                print("HP printer event processed pending={} queued={}".format(
+                    flash.hp_pending is not None, len(flash.queued)))
             return
         if topic in (settings.MQTT_TOPIC, assistant_topic):
             epoch_now = _reminder_epoch(now)

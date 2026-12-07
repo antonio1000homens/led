@@ -211,13 +211,17 @@ The MatrixPortal also subscribes at QoS 1 to
 payload has `type: "assistant_response"`, `event: "due"`, a unique `id`,
 `label`, matching ISO-8601 `due_at` and `published_at`, an `expires_at` exactly
 120 seconds later, `source: "homeassistant"`, and `room: "living_room"`.
-Replies pause and resume the same screen rotation as reminders, with a fixed
-`ASSISTANT` heading and compact quote-style text. Words wrap to rows of up to
-42 characters, with up to three rows per page; each page remains visible for 2.5 seconds, and the flash
-duration extends when needed to show every page. Replies are deduplicated and
-expire independently; they never change the pending reminder snapshot. An active
-reminder suppresses replies, a due reminder interrupts a reply, and a newer
-reply replaces an older reply. Connected MQTT servicing checks for new events
+Assist replies use the priority flash queue. A reply interrupts an active
+standard flash, which is put at the front of the standard queue to resume after
+the reply. Priority replies run FIFO ahead of standard flashes; a currently
+displaying Assist reply finishes before the next one. Replies also take normal
+flash presentation precedence over timers and football prompts. They pause and
+resume the same screen rotation as reminders, with a fixed `ASSISTANT` heading
+and compact quote-style text. Words wrap to rows of up to 42 characters, with
+up to three rows per page; each page remains visible for 2.5 seconds, and the
+flash duration extends when needed to show every page. Replies are deduplicated
+and expire independently; they never change the pending reminder snapshot. A
+reply still expires after 120 seconds if it remains queued. Connected MQTT servicing checks for new events
 every 1.5 seconds with the socket read bounded below one display frame. The
 producer contract is tracked in [Home Assistant #41](https://github.com/antonio1000homens/homeassistant/issues/41);
 the board consumer is tracked in [LED #251](https://github.com/antonio1000homens/led/issues/251).

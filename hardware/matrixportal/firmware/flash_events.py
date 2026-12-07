@@ -10,11 +10,6 @@ ASSISTANT_MESSAGE_LINES_PER_PAGE = 3
 ASSISTANT_MESSAGE_LINE_SECONDS = 2.5
 
 
-def hp_overlay_allowed(timer_active, football_active):
-    """Keep HP overlays queued behind active timers and live football screens."""
-    return not bool(timer_active or football_active)
-
-
 def assistant_message_lines(label, max_chars=ASSISTANT_MESSAGE_CHARS_PER_LINE):
     """Wrap an assistant reply to fit the board's compact text font."""
     try:
@@ -200,7 +195,7 @@ def parse_hp_printer_event(payload, now=None):
     try:
         published = _iso_epoch(payload.get("published_at"))
         expires = _iso_epoch(payload.get("expires_at"))
-        if expires <= published or expires - published > 120:
+        if expires <= published or expires - published > 300:
             return None
         if now is not None and expires <= int(now):
             return None
@@ -241,15 +236,15 @@ class FlashState:
         self.started_at = None
         self.pending = None
         self.hp_pending = None
-        self.hp_priority_queue = []
         self.hp_latest_revision = None
         self.last_published = None
         self.queue_concurrent = queue_concurrent
         self.queued = []
+        self.priority_queue = []
         self.queue_limit = 8
         self.next_queued_at = 0
 
-    def accept(self, payload, now, epoch_now=None, allow_hp_immediate=True):
+    def accept(self, payload, now, epoch_now=None):
         if not self.enabled:
             return False
         if isinstance(payload, (str, bytes, bytearray)):
@@ -281,24 +276,25 @@ class FlashState:
                     self.hp_pending["ready_at"] = min(float(now) + 5.0,
                                                        self.hp_pending["first_at"] + 15.0)
                 return False
-            # A newer priority event supersedes an older ordinary balance.
-            self.hp_pending = None
-            if (not allow_hp_immediate or self.pending is not None or self.active(now)
-                    or self.queued or (self.queue_concurrent and now < self.next_queued_at)):
-                self.hp_priority_queue.append(event)
-                del self.hp_priority_queue[:-4]
-                return False
-            return self._start(event, now, queued=True)
+            return self._start(event, now)
         if payload.get("type") == "assistant_response":
             event = parse_assistant_response(payload, epoch_now if epoch_now is not None else now)
             event_key = self._event_key(event) if event is not None else None
             if event is None or event_key in self.seen:
                 return False
-            if not self.queue_concurrent and self.active(now) and self.event.get("type") == "reminder":
-                self.seen.append(event_key)
-                del self.seen[:-self.seen_limit]
+            self.seen.append(event_key)
+            del self.seen[:-self.seen_limit]
+            if self.priority_queue or (
+                self.active(now) and self.event.get("type") == "assistant_response"
+            ):
+                if len(self.priority_queue) < self.queue_limit:
+                    self.priority_queue.append(event)
                 return False
-            return self._start(event, now)
+            if self.active(now):
+                self.queued.insert(0, self.event)
+                if len(self.queued) > self.queue_limit:
+                    self.queued.pop()
+            return self._start(event, now, queued=True)
         snapshot = payload.get("event") in ("scheduled", "clear")
         if snapshot:
             if payload.get("type") != "reminder" or epoch_now is None:
@@ -328,14 +324,21 @@ class FlashState:
             return self.tick(now, epoch_now)
         return self._start(event, now)
 
-    def tick(self, now, epoch_now, allow_hp=True, hp_current_screen=None):
+    def tick(self, now, epoch_now, hp_current_screen=None):
         """Fire the cached occurrence using the local clock, without network I/O."""
         if not self.enabled or epoch_now is None:
             return False
+        if self.priority_queue and not self.active(now):
+            while self.priority_queue:
+                event = self.priority_queue.pop(0)
+                if _iso_epoch(event["expires_at"]) > epoch_now:
+                    return self._start(event, now, queued=True)
         if self.queued and not self.active(now) and now >= self.next_queued_at:
             while self.queued:
                 event = self.queued.pop(0)
                 if _iso_epoch(event["expires_at"]) > epoch_now:
+                    if event.get("type") == "hp_printer":
+                        event = self._refresh_hp_event(event, hp_current_screen)
                     return self._start(event, now, queued=True)
         if self.pending is not None:
             event = self.pending
@@ -345,17 +348,8 @@ class FlashState:
                 self.pending = None
                 if self._event_key(event) not in self.seen:
                     return self._start(event, now)
-        if not allow_hp or self.active(now) or self.queued:
+        if self.active(now) or self.queued:
             return False
-        if self.queue_concurrent and now < self.next_queued_at:
-            return False
-        while self.hp_priority_queue:
-            event = self.hp_priority_queue.pop(0)
-            if _iso_epoch(event["expires_at"]) > epoch_now:
-                event = self._refresh_hp_event(event, hp_current_screen)
-                if event is None:
-                    continue
-                return self._start(event, now, queued=True)
         if self.hp_pending is not None:
             pending = self.hp_pending
             event = pending["event"]
@@ -366,7 +360,7 @@ class FlashState:
                 event = self._refresh_hp_event(event, hp_current_screen)
                 if event is None:
                     return False
-                return self._start(event, now, queued=True)
+                return self._start(event, now)
         return False
 
     @staticmethod
@@ -386,14 +380,19 @@ class FlashState:
 
     def _start(self, event, now, queued=False):
         if not queued:
-            if self.queue_concurrent and (self.active(now) or self.queued or now < self.next_queued_at):
+            if self.queue_concurrent and (
+                self.active(now) or self.priority_queue or self.queued
+                or now < self.next_queued_at
+            ):
                 if len(self.queued) < self.queue_limit:
                     self.queued.append(event)
-                    self.seen.append(self._event_key(event))
-                    del self.seen[:-self.seen_limit]
+                    if self._event_key(event) not in self.seen:
+                        self.seen.append(self._event_key(event))
+                        del self.seen[:-self.seen_limit]
                 return False
-            self.seen.append(self._event_key(event))
-            del self.seen[:-self.seen_limit]
+            if self._event_key(event) not in self.seen:
+                self.seen.append(self._event_key(event))
+                del self.seen[:-self.seen_limit]
         self.event = event
         self.started_at = float(now)
         self.active_duration_seconds = self._event_duration(event)
@@ -442,8 +441,8 @@ class FlashState:
             self.clear()
             self.pending = None
             self.queued = []
+            self.priority_queue = []
             self.hp_pending = None
-            self.hp_priority_queue = []
             self.hp_latest_revision = None
 
     def active(self, now):

@@ -39,8 +39,10 @@ overlays that pause and resume that rotation. Assistant replies use the
 version 1 `assistant_response` contract, render with an `ASSISTANT` heading,
 show the complete message in compact quote-style pages of up to three lines,
 and never modify reminder snapshot state. The flash extends as needed to show every page; the event still
-expires if it arrives more than 120 seconds after publication. Reminders take
-priority over assistant replies. See [LED issue #251](https://github.com/antonio1000homens/led/issues/251)
+expires if it arrives more than 120 seconds after publication. Assistant replies
+take priority over standard reminder overlays: an active standard overlay is
+queued to resume after the reply, and replies are shown in arrival order. See
+[LED issue #251](https://github.com/antonio1000homens/led/issues/251)
 and the [Home Assistant publisher issue #41](https://github.com/antonio1000homens/homeassistant/issues/41).
 Non-retained football snapshots on `led/football/sporting_cp`,
 `led/football/millwall`, `led/football/portugal`, and `led/football/england`
