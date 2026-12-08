@@ -1,4 +1,5 @@
 """Scouts outline sprite and low-allocation gradient/slide regression tests."""
+import ast
 import re
 import sys
 import types
@@ -80,6 +81,33 @@ class ScoutsFleurTests(unittest.TestCase):
         self.assertNotIn("drawScoutsTent", html)
         self.assertIn("const SCOUTS_INTRO_SLIDE_SECONDS = 4.8", html)
         self.assertIn("const SCOUTS_FLEUR_GRADIENT_STEP_SECONDS = 0.20", html)
+
+    def test_scouts_uses_live_phase_with_general_animation_disabled(self):
+        tree = ast.parse((ROOT / "code.py").read_text(encoding="utf-8"))
+        functions = [
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name in ("_display_phase", "_smooth_christmas")
+        ]
+        scope = {
+            "settings": types.SimpleNamespace(ANIMATE=False, DISPLAY_BACKEND="matrix"),
+        }
+        for name in ("_smooth_departures", "_smooth_steam_train", "_smooth_bus_intro",
+                     "_smooth_football", "_smooth_queue", "_smooth_sun_weather",
+                     "_smooth_bin_collection"):
+            scope[name] = lambda screen: False
+        exec(compile(ast.Module(body=functions, type_ignores=[]), "code.py", "exec"), scope)
+        display_phase = scope["_display_phase"]
+        for phase in (0.0, 0.2, 2.4, 4.8, 5.2, 7.1):
+            with self.subTest(phase=phase):
+                self.assertEqual(display_phase({"kind": "scouts_intro"}, phase), phase)
+                self.assertEqual(display_phase({"kind": "christmas_tracker_intro"}, phase), phase)
+                self.assertEqual(display_phase({"kind": "christmas_tracker"}, phase), phase)
+        self.assertEqual(display_phase({"kind": "unrelated"}, 7.1), 2)
+        scope["settings"].DISPLAY_BACKEND = "console"
+        self.assertEqual(display_phase({"kind": "scouts_intro"}, 7.1), 2)
+        scope["settings"].ANIMATE = True
+        self.assertEqual(display_phase({"kind": "scouts_intro"}, 7.1), 7.1)
 
     def test_slow_right_to_left_slide_palette_cycles_during_hold_without_rebuild(self):
         fake_displayio = types.SimpleNamespace(

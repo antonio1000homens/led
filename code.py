@@ -791,8 +791,9 @@ def _display_phase(screen, phase):
         return phase
     if _smooth_bin_collection(screen):
         return phase
-    if (settings.DISPLAY_BACKEND == "matrix"
-            and screen.get("kind") in ("christmas_tracker_intro", "christmas_tracker")):
+    # Keep the render phase and frame-paced scheduler in agreement for
+    # dedicated animated scenes, even when general animation is disabled.
+    if _smooth_christmas(screen):
         return phase
     return 2
 
