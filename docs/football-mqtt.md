@@ -42,8 +42,8 @@ describe the payload, mapping and focused validation command. Goal API defines
 
 New fixtures, status changes, and score changes can request a football prompt.
 Duplicate payloads and clock-only refreshes update state without requesting a
-new prompt. A fresh `IN` match takes over the board and stays visible until its
-status changes or its source snapshot becomes stale. MQTT clock and score
+new prompt. Fresh `IN` matches interrupt the board and alternate in 20-second
+slots until no fresh live match remains. MQTT clock and score
 updates refresh the existing scene without restarting its animation phase.
 When the same team match session is already visible, score and clock changes update that
 scene directly. Deferred updates for the same team are coalesced. A transition
@@ -84,11 +84,14 @@ finishes. The already connected MQTT client continues polling
 during active animations every 1.5 seconds with a 10 ms socket timeout.
 Connection handshakes normally wait for an idle window. If MQTT stays
 disconnected for 30 seconds, the firmware permits a reconnect attempt during
-an animation so a continuous live football presentation cannot suppress
+an animation so a long-running presentation cannot suppress
 recovery indefinitely. If the outage reaches 120 seconds, cached `IN`
 snapshots and queued live prompts are discarded and the board returns to its
 normal rotation; queued `POST` results are kept. A successful reconnect resets
 the outage timers, and newly received live snapshots can enter rotation again.
+After receiving an MQTT message the board polls again on the next loop until
+the queue is empty, then resumes its configured polling interval. This prevents
+frequent match updates from leaving reminders and scores behind a stale backlog.
 Non-football rotation rebuilds continue to wait for an idle window. Home
 Assistant republishes POST during the finish-day window; each
 accepted publication is a new one-shot presentation. If a flash reminder

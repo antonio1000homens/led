@@ -63,6 +63,7 @@ from football_events import FootballEventQueue
 from timer_state import (TimerState, OvenTimerState, TimerRotation,
                          accept_timer_message)
 from presentation_priority import select_presentation
+from football_screens import next_live_football_team
 from matrix_config import (
     MATRIX_DIAGNOSTIC_COLOR_COUNTER,
     MATRIX_MQTT_TEMPORARILY_DISABLED,
@@ -467,7 +468,7 @@ def _cancel_active_football(reason="fixture_unavailable"):
     global active_football_screen, active_football_started
     global football_rotation_resume, football_pause_started, flash_resume
     global last_render_key
-    if active_football_screen is None:
+    if active_football_screen is None and football_rotation_resume is None:
         return False
     team_key = active_football_screen.get("team_key")
     _resume_after_football()
@@ -614,7 +615,8 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                 football_events.observe(topic, payload, before,
                                         football_screens._teams.get(team_key), epoch_now,
                                         football_prefix)
-            if accepted and not flash.active(now) and flash.event is None:
+            if (accepted and active_football_screen is None
+                    and not flash.active(now) and flash.event is None):
                 pending = football_presentations.pop(epoch_now)
                 if pending is not None:
                     _start_football_presentation(pending)
@@ -792,7 +794,7 @@ def _display_phase(screen, phase):
     if _smooth_bin_collection(screen):
         return phase
     if (settings.DISPLAY_BACKEND == "matrix"
-            and screen.get("kind") in ("christmas_tracker_intro", "christmas_tracker")):
+            and screen.get("kind") in ("christmas_tracker_intro", "christmas_tracker", "scouts_intro")):
         return phase
     return 2
 
@@ -1247,9 +1249,19 @@ while True:
                     active_football_screen.get("match_id"),
                     active_football_screen.get("fixture_key"),
                 ))
+                previous_team = active_football_screen.get("team_key")
                 active_football_screen = None
                 active_football_started = None
-                _resume_after_football()
+                pending = football_presentations.pop(epoch_now)
+                next_team = next_live_football_team(
+                    football_screens.rotation_screens(epoch_now), previous_team
+                )
+                if pending is not None:
+                    _start_football_presentation(pending)
+                if active_football_screen is None and next_team is not None:
+                    _start_football_presentation(next_team)
+                if active_football_screen is None:
+                    _resume_after_football()
         if active_football_screen is None and football_presentations:
             pending = football_presentations.pop(_reminder_epoch(now))
             if pending is not None:

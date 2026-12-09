@@ -148,13 +148,22 @@ class FootballScreenTests(unittest.TestCase):
         self.assertTrue(self.state.staleness_changed(stale_at))
         self.assertEqual(self.state.rotation_screens(stale_at), [])
 
-    def test_active_live_match_stays_presented_but_post_card_ends(self):
+    def test_live_and_post_prompts_end_after_their_slot(self):
         live = {"status": "IN", "duration_seconds": 20}
         post = {"status": "POST", "duration_seconds": 20}
-        self.assertFalse(football_presentation_expired(live, 21))
-        self.assertFalse(football_presentation_expired(live, 3600))
+        self.assertFalse(football_presentation_expired(live, 19.9))
+        self.assertTrue(football_presentation_expired(live, 20))
         self.assertFalse(football_presentation_expired(post, 19.9))
         self.assertTrue(football_presentation_expired(post, 20))
+
+    def test_fresh_live_matches_alternate_and_single_match_remains_visible(self):
+        from football_screens import next_live_football_team
+        matches = [{"team_key": "millwall", "status": "IN"},
+                   {"team_key": "sporting_cp", "status": "IN"}]
+        self.assertEqual(next_live_football_team(matches, "millwall"), "sporting_cp")
+        self.assertEqual(next_live_football_team(matches, "sporting_cp"), "millwall")
+        self.assertEqual(next_live_football_team(matches[:1], "millwall"), "millwall")
+        self.assertIsNone(next_live_football_team([], "millwall"))
 
     def test_clock_refresh_updates_live_rotation_entry_without_restarting_phase(self):
         state = FootballScreenState()

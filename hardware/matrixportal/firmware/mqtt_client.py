@@ -295,6 +295,7 @@ class FlashMqttClient:
             # Keep MiniMQTT's blocking read below one 8 FPS display frame.
             # Service transient events promptly while keeping reads below one frame.
             poll_started = ticks_ms()
+            messages_before = self.message_count
             try:
                 self.client.loop(timeout=MQTT_SOCKET_TIMEOUT_SECONDS)
             finally:
@@ -302,7 +303,10 @@ class FlashMqttClient:
                     "MQTT_POLL", "DONE",
                     "timeout_ms=10 duration_ms={}".format(ticks_ms() - poll_started),
                 )
-            self.next_loop = now + self.effective_poll_seconds()
+            # MiniMQTT processes one packet per loop. Drain a backlog across
+            # successive frames, then return to the configured idle cadence.
+            self.next_loop = (now if self.message_count > messages_before
+                              else now + self.effective_poll_seconds())
             self.poll_count += 1
             self.poll_max_ms = max(self.poll_max_ms, ticks_ms() - poll_started)
         except Exception as error:

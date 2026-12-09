@@ -45,9 +45,7 @@ FOOTBALL_VS_COLUMN = 10
 
 
 def football_presentation_expired(screen, elapsed_seconds):
-    """Hold a fresh in-progress match until it ends or its snapshot goes stale."""
-    if isinstance(screen, dict) and screen.get("status") == "IN":
-        return False
+    """End a football prompt after its slot so the screen rotation can resume."""
     duration = 20
     if isinstance(screen, dict):
         try:
@@ -55,6 +53,17 @@ def football_presentation_expired(screen, elapsed_seconds):
         except (TypeError, ValueError):
             pass
     return elapsed_seconds >= duration
+
+
+def next_live_football_team(screens, previous_team):
+    """Cycle through currently fresh live teams in their stable source order."""
+    teams = [screen.get("team_key") for screen in screens
+             if screen.get("status") == "IN" and screen.get("team_key")]
+    if not teams:
+        return None
+    if previous_team in teams:
+        return teams[(teams.index(previous_team) + 1) % len(teams)]
+    return teams[0]
 
 
 def football_team_name_span(screen, line):

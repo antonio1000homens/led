@@ -69,6 +69,21 @@ class AdaptiveMqttTests(unittest.TestCase):
         client.poll(11.5)
         self.assertEqual(fake.calls, 4)
 
+    def test_backlog_is_drained_before_returning_to_idle_polling(self):
+        client, fake = self.make_client()
+        def receive_one(timeout=None):
+            fake.calls += 1
+            if fake.calls <= 3:
+                client._handle_message(fake, "topic", "snapshot")
+        fake.loop = receive_one
+        for now in (0, 0.1, 0.2, 0.3):
+            client.poll(now)
+        self.assertEqual(fake.calls, 4)
+        client.poll(0.4)
+        self.assertEqual(fake.calls, 4)
+        client.poll(5.3)
+        self.assertEqual(fake.calls, 5)
+
     def test_admin_config_rejects_malformed_or_unbounded_values(self):
         client, _fake = self.make_client()
         self.assertFalse(client.configure_polling({"mqtt_idle_poll_seconds": 10}, 0))
