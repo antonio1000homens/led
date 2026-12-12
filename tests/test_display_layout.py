@@ -226,6 +226,25 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertTrue(scene["live_group"].hidden)
         self.assertEqual(scene["live_group"].x, led_display.FOOTBALL_LIVE_RIGHT_X)
 
+    def test_new_malden_columns_cycle_independently_and_expire(self):
+        now = int(datetime(2026, 10, 13, 15, 0, tzinfo=timezone.utc).timestamp())
+        def row(route, minute):
+            return {"route": route, "destination": "Kingston", "time_basis": "live_prediction",
+                    "estimated": "2026-10-13T15:{:02d}:00Z".format(minute)}
+        screen = {"bus_layout": "new_malden_j_l", "stale_after_seconds": 180,
+                  "upcoming_bus_pause_seconds": 2, "directions": {
+                      "j": {"status": "ok", "observed_at": "2026-10-13T15:00:00Z",
+                            "departures": [row("SL7", 2), row("213", 5), row("265", 7), row("K1", 9)]},
+                      "l": {"status": "ok", "observed_at": "2026-10-13T15:00:00Z",
+                            "departures": [row("131", 4)]}}}
+        first = led_display.new_malden_bus_rows(screen, now, 0)
+        later = led_display.new_malden_bus_rows(screen, now, 2)
+        self.assertEqual([r[0] for r in first[0][4]], ["SL7", "213", "265"])
+        self.assertEqual([r[0] for r in later[0][4]], ["SL7", "265", "K1"])
+        self.assertEqual(first[1], later[1])
+        expired = led_display.new_malden_bus_rows(screen, now + 181, 0)
+        self.assertTrue(all(side[2] == "unavailable" and not side[4] for side in expired))
+
     def test_combined_sl7_rows_hide_expired_departures_and_keep_upcoming_rows(self):
         now = int(datetime(2026, 10, 13, 15, 0, tzinfo=timezone.utc).timestamp())
         screen = {

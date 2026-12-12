@@ -22,7 +22,7 @@ Navigation uses URL fragments without changing the /admin pathname or API contra
 
 - **/admin#overview** — overall configuration/status and shortcuts.
 - **/admin#screen/departures** — unified Rail Departures + Steam Train settings and one Apply button (old **/admin#screen/steam_train** bookmarks also open this panel).
-- **/admin#screen/sl7_bus** — SL7 bus settings.
+- **/admin#screen/sl7_bus** — New Malden live bus settings (Stops J and L).
 - **/admin#screen/weather-next-24-hours** — Weather's rolling forecast blocks.
 - **/admin#screen/today** — the **standalone** Today/current conditions feed.
 - **/admin#screen/queue_times** — combined Queue Times and ordered park rides.

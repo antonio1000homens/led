@@ -49,7 +49,7 @@
       <button id="timer-preview" type="button">Preview themed Alexa timers</button>
       <button id="hall-timer-preview" type="button">Preview Hall themed timers</button>
       <button id="football-preview" type="button">Preview football</button>
-      <button id="sl7-preview" type="button">Preview SL7 buses</button>
+      <button id="sl7-preview" type="button">Preview New Malden buses</button>
       <button id="flash-preview" type="button">Preview reminder flash</button>
       <button id="stale" type="button" aria-pressed="false">Force stale</button>
       <button id="hardware-preview" type="button" aria-pressed="true">LED hardware</button>
@@ -1702,6 +1702,45 @@
       }
       return String(item.due_text || '--');
     }
+    function newMaldenBusRows(screen, phase, now = Date.now()) {
+      return ['j','l'].map((key,i) => {
+        const side = screen.directions?.[key] || {};
+        let status = side.status || 'unavailable', stale = Boolean(side.stale);
+        const observed = Date.parse(side.observed_at || '');
+        if (status !== 'disabled' && (!Number.isFinite(observed) || now-observed > (screen.stale_after_seconds || 180)*1000)) {
+          status = 'unavailable'; stale = true;
+        }
+        const rows = ['disabled','unavailable'].includes(status) ? [] : (side.departures || []).filter(item =>
+          item.time_basis === 'live_prediction' && Date.parse(item.estimated || '') >= now
+        ).map(item => {
+          const remaining = Date.parse(item.estimated)-now;
+          return {route:String(item.route || '?').slice(0,4), dest:String(item.destination || '').slice(0,10),
+            due:remaining <= 60000 ? 'Due' : Math.min(999,Math.ceil(remaining/60000))+'m'};
+        });
+        if (!rows.length && status === 'ok') status = 'empty';
+        const start = Math.floor(Math.max(0,phase || 0)/Math.max(1,screen.upcoming_bus_pause_seconds || 2)) % Math.max(1,rows.length-2);
+        return {x:i*128,title:'New Malden '+key.toUpperCase(),status,stale,rows:rows.slice(0,1).concat(rows.slice(1+start,3+start))};
+      });
+    }
+    function drawNewMaldenBus(screen, phase, clock) {
+      newMaldenBusRows(screen, phase).forEach(side => {
+        const x = side.x*FONT_PIXEL_SCALE;
+        context.fillStyle = side.stale ? '#ff3300' : '#ffaa00';
+        drawLedText(side.title,x+FONT_PIXEL_SCALE,0);
+        if (side.stale) { context.fillStyle='#ff3300'; drawLedText('!',x+78*FONT_PIXEL_SCALE,0); }
+        if (side.x === 128) { context.fillStyle='#ffaa00'; drawLedText(String(clock?.text || '--:--').slice(0,5),x+96*FONT_PIXEL_SCALE,0); }
+        if (!side.rows.length) {
+          context.fillStyle = side.stale ? '#ff3300' : '#ffffff';
+          drawLedText(side.status==='disabled'?'OFF':side.status==='unavailable'?'Unavailable':'No live buses',x+FONT_PIXEL_SCALE,8*FONT_PIXEL_SCALE);
+        }
+        side.rows.forEach((row,i) => {
+          const y=(8+i*8)*FONT_PIXEL_SCALE;
+          context.fillStyle='#ffaa00'; drawLedText(row.route,x+FONT_PIXEL_SCALE,y);
+          context.fillStyle=i===0?'#ffaa00':'#ffffff'; drawLedText(row.dest,x+27*FONT_PIXEL_SCALE,y);
+          context.fillStyle=i===0?'#ffaa00':'#ffffff'; drawLedText(row.due,x+100*FONT_PIXEL_SCALE,y);
+        });
+      });
+    }
     function drawSplitSl7(screen) {
       const directions = screen.directions || {};
       const columns = [
@@ -2427,9 +2466,10 @@
         drawScoutsNextEvents(screen);
         suppressHeader = true;
       } else if (screen.kind === 'bus_departures_combined') {
-        drawSplitSl7(screen);
+        if (screen.bus_layout === 'new_malden_j_l') drawNewMaldenBus(screen, phase, clock);
+        else drawSplitSl7(screen);
         suppressHeader = true;
-        status.dataset.detail = 'SL7 to Heathrow and New Malden · two-column departures';
+        status.dataset.detail = screen.bus_layout === 'new_malden_j_l' ? 'TfL live · New Malden J / L' : 'Legacy SL7 departures';
       } else if (screen.kind === 'bus_departures') {
         drawBusDepartures(screen, clock);
         suppressHeader = true;
@@ -2783,19 +2823,19 @@
       const now = Date.now();
       const departure = (mins, options = {}) => {
         const date = new Date(now + mins * 60000);
-        return {planned: date.toISOString(), estimated: null,
+        return {planned: date.toISOString(), estimated: date.toISOString(), time_basis:'live_prediction',
           local_time: date.toLocaleTimeString('en-GB', {timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'}),
           cancelled: false, ...options};
       };
       screens = [{
-        id:'sl7-combined', kind:'bus_departures_combined', route:'SL7',
-        title:'SL7 to Heathrow / New Malden', duration_seconds: 8,
+        id:'sl7-combined', kind:'bus_departures_combined', bus_layout:'new_malden_j_l',
+        title:'New Malden buses', duration_seconds: 8, upcoming_bus_pause_seconds:2,
         directions:{
-          'new-malden':{status:'ok',stale:false,enabled:true,departures:[departure(15),departure(45),departure(50)]},
-          heathrow:{status:'ok',stale:false,enabled:true,departures:[departure(4),departure(34),departure(48)]}
+          j:{status:'ok',stale:false,enabled:true,observed_at:new Date(now).toISOString(),departures:[departure(2,{route:'SL7',destination:'Croydon'}),departure(5,{route:'213',destination:'Sutton'}),departure(8,{route:'265',destination:'Tolworth'}),departure(10,{route:'K1',destination:'Kingston'})]},
+          l:{status:'ok',stale:false,enabled:true,observed_at:new Date(now).toISOString(),departures:[departure(4,{route:'SL7',destination:'Heathrow'}),departure(7,{route:'131',destination:'Kingston'}),departure(12,{route:'131',destination:'Kingston'})]}
         }
       }];
-      screenOffset = 0; paused = false; pauseStarted = performance.now(); status.dataset.detail = 'SL7 fixture preview';
+      screenOffset = 0; paused = false; pauseStarted = performance.now(); status.dataset.detail = 'New Malden J/L fixture preview';
     });
     document.getElementById('previous').addEventListener('click', () => changeScreen(-1));
     document.getElementById('next').addEventListener('click', () => changeScreen(1));

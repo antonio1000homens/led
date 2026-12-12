@@ -61,7 +61,7 @@ DEFAULT_HP_PRINTER_DURATION_SECONDS = 10
 MIN_FLASH_SCREEN_DURATION_SECONDS = 2
 MAX_FLASH_SCREEN_DURATION_SECONDS = 60
 MIN_BUS_COUNT = 1
-MAX_BUS_COUNT = 3
+MAX_BUS_COUNT = 10
 MIN_STALE_AFTER_SECONDS = 60
 MAX_STALE_AFTER_SECONDS = 1800
 MIN_DESTINATION_SCROLL_SPEED = 8
@@ -322,17 +322,17 @@ FEED_REGISTRY = {
         "mutable_fields": ("enabled",),
     },
     "sl7_bus": {
-        "label": "SL7 bus departures",
-        "provider": "Transitous / TfL (selectable)",
+        "label": "New Malden bus departures",
+        "provider": "TfL live arrivals",
         "display_group": "transit",
         "mutable_fields": (
-            "enabled", "provider", "heathrow_enabled", "new_malden_enabled",
-            "bus_intro_enabled", "animation_speed", "words", "layout_mode",
+            "enabled", "j_enabled", "l_enabled", "j_routes", "l_routes",
+            "bus_intro_enabled", "animation_speed", "words",
             "screen_duration_seconds", "no_services_duration_seconds",
             "display_every_cycles", "upcoming_bus_count",
-            "stale_after_seconds", "destination_scroll_speed",
+            "stale_after_seconds", "upcoming_bus_pause_seconds",
         ),
-        "advanced_fields": ("stale_after_seconds", "destination_scroll_speed"),
+        "advanced_fields": ("stale_after_seconds", "upcoming_bus_pause_seconds", "j_routes", "l_routes"),
         "screen_duration": True,
     },
 }
@@ -538,19 +538,19 @@ def default_runtime_config(env: dict[str, str] | None = None) -> dict[str, Any]:
             "christmas": {"enabled": True},
             "sl7_bus": {
                 "enabled": False,
-                "provider": "transitous",
-                "heathrow_enabled": True,
-                "new_malden_enabled": True,
+                "j_enabled": True,
+                "l_enabled": True,
+                "j_routes": "",
+                "l_routes": "",
                 "bus_intro_enabled": True,
                 "animation_speed": DEFAULT_STEAM_TRAIN_SPEED,
                 "words": DEFAULT_BUS_INTRO_WORDS,
-                "layout_mode": "split_columns",
                 "screen_duration_seconds": 8,
                 "no_services_duration_seconds": DEFAULT_NO_SERVICES_DURATION_SECONDS,
                 "display_every_cycles": 1,
-                "upcoming_bus_count": 3,
+                "upcoming_bus_count": 6,
                 "stale_after_seconds": 180,
-                "destination_scroll_speed": 20,
+                "upcoming_bus_pause_seconds": 2,
             },
         },
         "updated_at": None,
@@ -643,22 +643,21 @@ def schema_metadata() -> dict[str, Any]:
         if feed_id == "recycling":
             fields["slide_speed"] = {"type": "integer", "minimum": MIN_RECYCLING_SCROLL_SPEED, "maximum": MAX_RECYCLING_SCROLL_SPEED}
         if feed_id == "sl7_bus":
-            fields["provider"] = {"type": "select", "values": ["transitous", "tfl"]}
-            fields["heathrow_enabled"] = {"type": "boolean"}
-            fields["new_malden_enabled"] = {"type": "boolean"}
+            for key in ("j", "l"):
+                fields[key + "_enabled"] = {"type": "boolean"}
+                fields[key + "_routes"] = {"type": "string", "maximumLength": 80}
             fields["bus_intro_enabled"] = {"type": "boolean"}
             fields["animation_speed"] = {
                 "type": "integer", "minimum": MIN_STEAM_TRAIN_SPEED, "maximum": MAX_STEAM_TRAIN_SPEED,
             }
             fields["words"] = {"type": "string", "maximumLength": MAX_STEAM_TRAIN_WORDS_LENGTH}
-            fields["layout_mode"] = {"type": "select", "values": ["split_columns", "separate_stops"]}
             fields["no_services_duration_seconds"] = {
                 "type": "integer", "minimum": MIN_SCREEN_DURATION_SECONDS, "maximum": MAX_SCREEN_DURATION_SECONDS,
             }
             fields["display_every_cycles"] = {"type": "integer", "minimum": 1, "maximum": 6}
             fields["upcoming_bus_count"] = {"type": "integer", "minimum": MIN_BUS_COUNT, "maximum": MAX_BUS_COUNT}
             fields["stale_after_seconds"] = {"type": "integer", "minimum": MIN_STALE_AFTER_SECONDS, "maximum": MAX_STALE_AFTER_SECONDS}
-            fields["destination_scroll_speed"] = {"type": "integer", "minimum": MIN_DESTINATION_SCROLL_SPEED, "maximum": MAX_DESTINATION_SCROLL_SPEED}
+            fields["upcoming_bus_pause_seconds"] = {"type": "integer", "minimum": 1, "maximum": 30}
         if feed_id in SCREEN_SCHEDULE_FEEDS:
             fields["schedule_windows"] = {"type": "array", "maximumItems": MAX_SCHEDULE_WINDOWS, "items": {"cron": "five-field numeric cron", "duration_minutes": {"minimum": 1, "maximum": MAX_SCHEDULE_WINDOW_MINUTES}}}
         mutable_fields = list(definition["mutable_fields"])
@@ -913,15 +912,16 @@ def validate_feed_patch(
             if field in patch:
                 result[field] = _validate_integer(feed_id, field, patch[field], minimum, maximum)
     if feed_id == "sl7_bus":
-        if "provider" in patch:
-            if patch["provider"] not in ("transitous", "tfl") or not isinstance(patch["provider"], str):
-                raise RuntimeConfigValidationError("sl7_bus.provider must be transitous or tfl")
-            result["provider"] = patch["provider"]
-        if "layout_mode" in patch:
-            if patch["layout_mode"] not in ("split_columns", "separate_stops") or not isinstance(patch["layout_mode"], str):
-                raise RuntimeConfigValidationError("sl7_bus.layout_mode must be split_columns or separate_stops")
-            result["layout_mode"] = patch["layout_mode"]
-        for field in ("heathrow_enabled", "new_malden_enabled", "bus_intro_enabled"):
+        for field in ("j_routes", "l_routes"):
+            if field in patch:
+                value = patch[field]
+                if not isinstance(value, str) or len(value) > 80:
+                    raise RuntimeConfigValidationError(f"{feed_id}.{field} must be a route list")
+                routes = [route.strip().upper() for route in value.split(",") if route.strip()]
+                if any(not route.isascii() or not route.isalnum() or len(route) > 8 for route in routes):
+                    raise RuntimeConfigValidationError(f"{feed_id}.{field} must contain comma-separated route numbers")
+                result[field] = ",".join(dict.fromkeys(routes))
+        for field in ("j_enabled", "l_enabled", "bus_intro_enabled"):
             if field in patch:
                 if not isinstance(patch[field], bool):
                     raise RuntimeConfigValidationError(f"{feed_id}.{field} must be boolean")
@@ -931,7 +931,7 @@ def validate_feed_patch(
             "display_every_cycles": (1, 6),
             "upcoming_bus_count": (MIN_BUS_COUNT, MAX_BUS_COUNT),
             "stale_after_seconds": (MIN_STALE_AFTER_SECONDS, MAX_STALE_AFTER_SECONDS),
-            "destination_scroll_speed": (MIN_DESTINATION_SCROLL_SPEED, MAX_DESTINATION_SCROLL_SPEED),
+            "upcoming_bus_pause_seconds": (1, 30),
         }
         for field, (minimum, maximum) in ranges.items():
             if field in patch:
@@ -1031,15 +1031,17 @@ def validate_runtime_config(value: Any) -> dict[str, Any]:
             raw.setdefault("bus_intro_enabled", True)
             raw.setdefault("animation_speed", DEFAULT_STEAM_TRAIN_SPEED)
             raw.setdefault("words", DEFAULT_BUS_INTRO_WORDS)
-            raw.setdefault("layout_mode", "split_columns")
-            # Existing saved configurations stay on Transitous until the TfL
-            # live-arrival feed has been accepted and explicitly selected.
-            raw.setdefault("provider", "transitous")
-            # Previous versions allowed up to five rows, but the actual
-            # 32-pixel matrix can show at most three legible rows.
-            raw["upcoming_bus_count"] = min(
-                MAX_BUS_COUNT, raw.get("upcoming_bus_count", 3)
-            ) if isinstance(raw.get("upcoming_bus_count"), int) and not isinstance(raw.get("upcoming_bus_count"), bool) else raw.get("upcoming_bus_count")
+            # J is the existing New Malden platform. L is newly monitored;
+            # never interpret the old Heathrow Central switch as Stop L.
+            raw.setdefault("j_enabled", raw.get("new_malden_enabled", True))
+            raw.setdefault("l_enabled", True)
+            for field in ("provider", "layout_mode", "heathrow_enabled", "new_malden_enabled", "destination_scroll_speed"):
+                raw.pop(field, None)
+            raw.setdefault("j_routes", "")
+            raw.setdefault("l_routes", "")
+            raw.setdefault("upcoming_bus_pause_seconds", 2)
+            if isinstance(raw.get("upcoming_bus_count"), int) and not isinstance(raw["upcoming_bus_count"], bool):
+                raw["upcoming_bus_count"] = min(MAX_BUS_COUNT, raw["upcoming_bus_count"])
         if feed_id == "football_fixtures":
             # Version 100 predates this required field. Backfill only the new
             # field; supplied values still pass normal strict validation.

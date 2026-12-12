@@ -151,24 +151,12 @@ class RuntimeConfigTests(unittest.TestCase):
         self.assertTrue(bus["bus_intro_enabled"])
         self.assertEqual(bus["words"], DEFAULT_BUS_INTRO_WORDS)
         self.assertEqual(bus["animation_speed"], DEFAULT_STEAM_TRAIN_SPEED)
-        self.assertEqual(bus["layout_mode"], "split_columns")
-        self.assertEqual(bus["provider"], "transitous")
-        self.assertEqual(
-            validate_feed_patch("sl7_bus", {"provider": "tfl"}),
-            {"provider": "tfl"},
-        )
-        for wrong_provider in ("unknown", 123, None):
-            with self.subTest(provider=wrong_provider), self.assertRaises(RuntimeConfigValidationError):
-                validate_feed_patch("sl7_bus", {"provider": wrong_provider})
-        self.assertEqual(
-            validate_feed_patch("sl7_bus", {"layout_mode":"separate_stops"}),
-            {"layout_mode":"separate_stops"},
-        )
-        for wrong in ("legacy", 123, None):
-            with self.subTest(mode=wrong), self.assertRaises(RuntimeConfigValidationError):
-                validate_feed_patch("sl7_bus", {"layout_mode":wrong})
+        self.assertTrue(bus["j_enabled"])
+        self.assertTrue(bus["l_enabled"])
+        self.assertNotIn("provider", bus)
+        self.assertNotIn("layout_mode", bus)
         schema = schema_metadata()["feeds"]["sl7_bus"]
-        for field in ("bus_intro_enabled", "animation_speed", "words", "layout_mode", "provider"):
+        for field in ("bus_intro_enabled", "animation_speed", "words", "j_enabled", "l_enabled", "j_routes", "l_routes"):
             self.assertIn(field, schema["mutable_fields"])
             self.assertIn(field, schema["fields"])
         self.assertEqual(schema["fields"]["words"]["maximumLength"], 80)
@@ -188,16 +176,17 @@ class RuntimeConfigTests(unittest.TestCase):
             validate_feed_patch("sl7_bus", {"bus_intro_enabled": "false"})
 
         # Older persisted SL7 records gain defaults without changing existing selections.
-        config["feeds"]["sl7_bus"].update({"heathrow_enabled": False, "display_every_cycles": 4})
-        for field in ("bus_intro_enabled", "animation_speed", "words", "layout_mode", "provider"):
+        config["feeds"]["sl7_bus"].update({"heathrow_enabled": False, "new_malden_enabled": False, "provider": "transitous", "layout_mode": "separate_stops", "display_every_cycles": 4})
+        for field in ("bus_intro_enabled", "animation_speed", "words", "j_enabled", "l_enabled"):
             del config["feeds"]["sl7_bus"][field]
         migrated = validate_runtime_config(config)["feeds"]["sl7_bus"]
         self.assertTrue(migrated["bus_intro_enabled"])
         self.assertEqual(migrated["animation_speed"], DEFAULT_STEAM_TRAIN_SPEED)
         self.assertEqual(migrated["words"], DEFAULT_BUS_INTRO_WORDS)
-        self.assertEqual(migrated["layout_mode"], "split_columns")
-        self.assertEqual(migrated["provider"], "transitous")
-        self.assertFalse(migrated["heathrow_enabled"])
+        self.assertNotIn("layout_mode", migrated)
+        self.assertNotIn("provider", migrated)
+        self.assertFalse(migrated["j_enabled"])
+        self.assertTrue(migrated["l_enabled"])
         self.assertEqual(migrated["display_every_cycles"], 4)
 
     def test_flash_duration_is_bounded_and_legacy_configs_are_backfilled(self):
