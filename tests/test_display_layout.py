@@ -39,10 +39,11 @@ class CapturingFixture(led_display.FixtureDisplay):
 
 
 class CapturingGroup(list):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.x = 0
-        self.y = 0
+    def __init__(self, *, scale=1, x=0, y=0):
+        super().__init__()
+        self.scale = scale
+        self.x = x
+        self.y = y
         self.hidden = False
 
 

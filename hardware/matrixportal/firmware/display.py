@@ -30,7 +30,11 @@ from brightness import BrightnessState, pixel_is_blocked
 from bus_departures import normalise_bus_screen
 from flash_events import assistant_message_page
 from mqtt_screens import _epoch
-from timer_visuals import OVEN_ROWS, OVEN_SYMBOLS, OVEN_COLORS, OVEN_COLORS_2BIT, OVEN_HEAT_ROWS, oven_heat_positions, KITCHEN_TIMER_ROWS
+from timer_visuals import (
+    OVEN_ROWS, OVEN_SYMBOLS, OVEN_COLORS, OVEN_COLORS_2BIT,
+    OVEN_HEAT_ROWS, oven_heat_positions, KITCHEN_TIMER_ROWS,
+    OVEN_LABEL_ROWS, OVEN_LABEL_SCALE, oven_label_position,
+)
 from timer_state import (caterpillar_position, timer_apples_eaten,
                          timer_apple_center, TIMER_APPLE_COUNT, format_countdown,
                          format_minute_countdown)
@@ -3782,8 +3786,13 @@ class MatrixDisplay:
             colors = OVEN_COLORS_2BIT if MATRIX_BIT_DEPTH == 2 else OVEN_COLORS
             group.append(self._timer_sprite(KITCHEN_TIMER_ROWS if kitchen else OVEN_ROWS,
                                            colors, OVEN_SYMBOLS, x=5, y=4, scale=2))
-            self._label(group, "Kitchen Timer" if kitchen else "Oven", colors[2],
-                        42 if kitchen else 86, 11)
+            if kitchen:
+                self._label(group, "Kitchen Timer", colors[2], 42, 11)
+            else:
+                label_x, label_y = oven_label_position(clock_x)
+                group.append(self._timer_sprite(
+                    OVEN_LABEL_ROWS, colors, OVEN_SYMBOLS,
+                    x=label_x, y=label_y, scale=OVEN_LABEL_SCALE))
             waves = []
             if not kitchen:
                 heat = self._timer_sprite(OVEN_HEAT_ROWS, colors, OVEN_SYMBOLS, scale=2)
@@ -5839,18 +5848,23 @@ class FixtureDisplay:
                 clock_x, clock_y, scale, _ = clock_layout(text)
                 colors = OVEN_COLORS_2BIT if MATRIX_BIT_DEPTH == 2 else OVEN_COLORS
                 kitchen = screen.get("theme") == "kitchen"
-                self._text("Kitchen Timer" if kitchen else "Oven", 42 if kitchen else 86, 11, _rgb_tuple(colors[2]))
-                sprites = [(KITCHEN_TIMER_ROWS if kitchen else OVEN_ROWS, 5, 4)]
-                if not kitchen:
-                    sprites.extend((OVEN_HEAT_ROWS, x, y) for x, y in oven_heat_positions(phase))
-                for rows, x0, y0 in sprites:
+                sprites = [(KITCHEN_TIMER_ROWS if kitchen else OVEN_ROWS, 5, 4, 2)]
+                if kitchen:
+                    self._text("Kitchen Timer", 42, 11, _rgb_tuple(colors[2]))
+                else:
+                    label_x, label_y = oven_label_position(clock_x)
+                    sprites.append((OVEN_LABEL_ROWS, label_x, label_y, OVEN_LABEL_SCALE))
+                    sprites.extend((OVEN_HEAT_ROWS, x, y, 2) for x, y in oven_heat_positions(phase))
+                for rows, x0, y0, sprite_scale in sprites:
                     for y, row in enumerate(rows):
                         for x, char in enumerate(row):
                             index = OVEN_SYMBOLS[char]
                             if index:
-                                for dy in range(2):
-                                    for dx in range(2):
-                                        self._pixel(x0 + x * 2 + dx, y0 + y * 2 + dy, _rgb_tuple(colors[index]))
+                                for dy in range(sprite_scale):
+                                    for dx in range(sprite_scale):
+                                        self._pixel(x0 + x * sprite_scale + dx,
+                                                    y0 + y * sprite_scale + dy,
+                                                    _rgb_tuple(colors[index]))
                 for i, char in enumerate(text):
                     for y, row in enumerate(CLOCK_FONT[char]):
                         for x, pixel in enumerate(row):

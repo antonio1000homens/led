@@ -293,28 +293,62 @@ def accent_positions(theme, seconds):
 
 
 # Oven icon and heat waves use compact indexed sprites, not full-frame buffers.
+# 26x14 source pixels (52x28 on the panel); the open window at source
+# columns 3..22, rows 6..11 is reserved for three moving heat sprites.
 OVEN_ROWS = (
-    "WWWWWWWWWWWWWWWW",
-    "W..R..Y..R.....W",
-    "WWWWWWWWWWWWWWWW",
-    "W..............W",
-    "W.YYYYYYYYYYYY.W",
-    "W.Y..........Y.W",
-    "W.Y.RRRRRRRR.Y.W",
-    "W.Y.RYYYYYYR.Y.W",
-    "W.Y.RRRRRRRR.Y.W",
-    "W.YYYYYYYYYYYY.W",
-    "W..............W",
-    "WWWWWWWWWWWWWWWW",
+    ".WWWWWWWWWWWWWWWWWWWWWWWW.",
+    "WGGGGWWGGGGWWGGGGWWGGGDRGG",
+    "WGGGGDDGGGGDDGGGGDDGGGDYGG",
+    "WDDDDDDDDDDDDDDDDDDDDDDDDG",
+    "W....WWWWWWWWWWWWWWWW....G",
+    "W.GGGGGGGGGGGGGGGGGGGGGG.G",
+    "W.G....................D.G",
+    "W.G....................D.G",
+    "W.G....................D.G",
+    "W.G....................D.G",
+    "W.G....................D.G",
+    "W.G....................D.G",
+    "W.GGGRYYRRYYRRYYRRYYRGGG.G",
+    ".GWWWGGGGGGGGGGGGGGGGWWWG.",
 )
-OVEN_HEAT_ROWS = (".Y.", "Y..", ".Y.", "..Y", ".Y.")
-OVEN_SYMBOLS = {".": 0, "W": 1, "Y": 2, "R": 3}
-OVEN_COLORS = (0, 0xFFFFFF, 0xFFFF00, 0xFF0000)
-OVEN_COLORS_2BIT = (0, 0xFFFFFF, 0xFFAA00, 0xFF5555)
+OVEN_HEAT_ROWS = (".Y.", "Y..", ".Y.", "..R")
+OVEN_SYMBOLS = {".": 0, "W": 1, "Y": 2, "R": 3, "G": 4, "D": 5}
+OVEN_COLORS = (0, 0xFFFFFF, 0xFFFF00, 0xFF0000, 0xAAAAAA, 0x555555)
+OVEN_COLORS_2BIT = (0, 0xFFFFFF, 0xFFAA00, 0xFF5555, 0xAAAAAA, 0x555555)
+
 
 def oven_heat_positions(phase):
-    step = int(max(0, phase) * 3) % 4
-    return ((56, 4 + step), (66, 7 - step), (76, 4 + step))
+    """Staggered one-pixel heat motion, entirely inside the oven glass."""
+    tick = int(max(0, phase) * 6) % 8
+    positions = []
+    for index in range(3):
+        step = (tick + index * 3) % 8
+        lift = min(step, 8 - step)
+        positions.append((17 + index * 10, 20 - lift))
+    return tuple(positions)
+
+# A bold 5x7 OVEN wordmark, shared by the hardware and software renderers.
+# Three LED pixels per source pixel matches the usual countdown height.
+OVEN_LABEL_SCALE = 3
+OVEN_LABEL_ROWS = (
+    ".YYY..Y...Y..YYYY.Y...Y",
+    "Y...Y.Y...Y.Y.....YY..Y",
+    "Y...Y.Y...Y.Y.....Y.Y.Y",
+    "Y...Y.Y...Y.YYYY..Y..YY",
+    "Y...Y.Y...Y.Y.....Y...Y",
+    "Y...Y..Y.Y..Y.....Y...Y",
+    ".YYY....Y....YYYY.Y...Y",
+)
+
+
+def oven_label_position(clock_left):
+    """Centre the wordmark between the 52px oven and the countdown."""
+    oven_right = 5 + len(OVEN_ROWS[0]) * 2
+    width = len(OVEN_LABEL_ROWS[0]) * OVEN_LABEL_SCALE
+    height = len(OVEN_LABEL_ROWS) * OVEN_LABEL_SCALE
+    return (oven_right + (int(clock_left) - oven_right - width) // 2,
+            (32 - height) // 2)
+
 
 # Distinct standalone minute-minder: clock face, no heating elements.
 KITCHEN_TIMER_ROWS = (
