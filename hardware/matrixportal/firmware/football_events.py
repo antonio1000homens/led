@@ -3,7 +3,7 @@ from football_screens import _normalize, _same_match_session, FOOTBALL_TEAM_COLO
 from football_ball import ROWS as BALL_ROWS
 
 LABELS = {
-    "goal": "GOAL!", "started": "GAME STARTED", "half_time": "HALF TIME",
+    "goal": "GOAL! GOAL! GOAL!", "started": "GAME STARTED", "half_time": "HALF TIME",
     "second_half": "SECOND HALF", "extra_time": "EXTRA TIME",
     "penalties": "PENALTIES", "finished": "FULL TIME",
     "correction": "SCORE CORRECTED", "goal_cancelled": "GOAL CANCELLED",
@@ -16,6 +16,7 @@ PHASES = ("half_time", "second_half", "extra_time", "penalties",
 MAX_AGE = 45
 MAX_PENDING = 8
 GAP_SECONDS = 2
+OPPONENT_FLASH_SECONDS = 3
 
 def _score(snapshot):
     if snapshot is None:
@@ -155,18 +156,22 @@ class FootballEventQueue:
         if len(session["seen"]) > 24:
             del session["seen"][0]
         self.sequence += 1
-        tracked_side = snapshot.get("team_homeaway") or snapshot.get("homeaway")
+        tracked_side = str(snapshot.get("team_homeaway") or snapshot.get("homeaway") or "").lower()
+        tracked_side = {"h": "home", "a": "away"}.get(tracked_side, tracked_side)
+        score_only = kind == "goal" and tracked_side != side
         color = FOOTBALL_TEAM_COLORS.get(team, (255, 255, 255))
-        if kind == "goal" and tracked_side != side:
-            color = (255, 85, 0)  # neutral opponent accent, not tracked team colour
+        if score_only:
+            color = (255, 85, 0)
         if kind == "correction":
             color = (255, 85, 0)
         scorer = (snapshot.get(side + "_team") if side else None)
         item = {"id": "football-overlay-{}".format(self.sequence), "kind": "football_event",
-                "team_key": team, "title": LABELS[kind], "event_kind": kind,
+                "team_key": team, "title": "SCORE FLASH" if score_only else LABELS[kind],
+                "event_kind": kind, "score_only": score_only, "goal_side": side,
                 "score": score, "scorer": scorer, "color": color,
                 "source_epoch": source / 1000,
-                "duration_seconds": self.goal_seconds if kind == "goal" else self.status_seconds}
+                "duration_seconds": (OPPONENT_FLASH_SECONDS if score_only else
+                                     self.goal_seconds if kind == "goal" else self.status_seconds)}
         if len(self.pending) >= MAX_PENDING:
             del self.pending[0]
         self.pending.append(item)
