@@ -1272,6 +1272,21 @@ while True:
                 _start_football_presentation(pending)
     event_screen, event_phase = football_events.current(now, _reminder_epoch(now),
                                                         hidden=flash.active(now))
+    if event_screen is not None and event_screen.get("score_only"):
+        # Present the normal live scoreboard, never an opponent GOAL banner.
+        # Resolve against the latest accepted score so a queued flash cannot
+        # temporarily roll back a more recent goal or a VAR correction.
+        live = football_screens.screen_for_team(event_screen["team_key"], _reminder_epoch(now))
+        if (live is not None and live.get("status") == "IN"
+                and (live.get("home_score"), live.get("away_score")) == event_screen["score"]):
+            live = dict(live)
+            live["id"] = event_screen["id"]
+            live["goal_flash_active"] = True
+            live["goal_side"] = event_screen["goal_side"]
+            live["opponent_goal_flash"] = True
+            event_screen = live
+        else:
+            event_screen = None
     presentation_source = select_presentation(
         flash.active(now), active_timer is not None,
         active_football_screen is not None,
@@ -1707,10 +1722,11 @@ while True:
         stage_durations["screen_select"] = elapsed_seconds(stage_started)
     if event_screen is not None and presentation_source != "reminder":
         screen, phase = event_screen, event_phase
-    # Full-width overlays replace the legacy score flash when enabled.
-    # Keep the fallback flash if GOAL overlays are explicitly disabled.
+    # The event queue owns both celebrations and opponent score flashes.
+    # Keep the legacy fallback if GOAL overlays are explicitly disabled.
     if (football_events.enabled and "goal" not in football_events.disabled
-            and screen.get("kind") == "football_score" and screen.get("goal_flash_active")):
+            and screen.get("kind") == "football_score" and screen.get("goal_flash_active")
+            and not screen.get("opponent_goal_flash")):
         screen = dict(screen)
         screen.pop("goal_flash_active", None)
     screen = hardware_safe_screen(screen)

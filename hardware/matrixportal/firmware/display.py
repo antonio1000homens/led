@@ -82,7 +82,7 @@ from football_ball import (
     draw_indexed as draw_football_ball_indexed,
     draw_rolling_indexed as draw_football_rolling_indexed,
 )
-from football_events import draw_overlay, overlay_color
+from football_events import draw_overlay, overlay_color, celebration_position
 from football_screens import (
     FOOTBALL_END_X as FOOTBALL_RENDER_END_X,
     FOOTBALL_START_X,
@@ -2574,14 +2574,22 @@ class MatrixDisplay:
                 self._football_event_palette[0] = 0
                 self._football_event_palette[2] = 0xFFFFFF
                 self._football_event_palette[3] = 0x555555
-                self._football_event_group.append(displayio.TileGrid(
-                    self._football_event_bitmap, pixel_shader=self._football_event_palette))
+                self._football_event_grid = displayio.TileGrid(
+                    self._football_event_bitmap, pixel_shader=self._football_event_palette)
+                self._football_event_group.append(self._football_event_grid)
             bitmap = self._football_event_bitmap
             bitmap.fill(0)
             def put(x, y, index):
                 bitmap[x, y] = index
             draw_overlay(put, screen)
             self._football_event_key = screen["id"]
+            changed = True
+        # Translate the one cached bitmap in its own root scene; no live
+        # scoreboard or per-word layers can show through during the celebration.
+        x, y = celebration_position(screen, phase)
+        grid = self._football_event_grid
+        if grid.x != x or grid.y != y:
+            grid.x, grid.y = x, y
             changed = True
         rgb = overlay_color(screen, phase)
         value = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2]
@@ -6196,7 +6204,12 @@ class FixtureDisplay:
             self._hp_printer(screen, phase, kind == "hp_printer_flash")
         elif kind == "football_event":
             colors = ((0,0,0), overlay_color(screen, phase), (255,255,255), (85,85,85))
-            draw_overlay(lambda x, y, index: self._pixel(x, y, colors[index]), screen)
+            dx, dy = celebration_position(screen, phase)
+            def event_pixel(x, y, index):
+                x, y = x + dx, y + dy
+                if 0 <= x < 256 and 0 <= y < 32:
+                    self._pixel(x, y, colors[index])
+            draw_overlay(event_pixel, screen)
         elif kind == "football_score":
             from football_ball import ROWS as BALL_ROWS
             ball_palette = (FOOTBALL_BALL_PALETTE_2BIT if MATRIX_BIT_DEPTH == 2

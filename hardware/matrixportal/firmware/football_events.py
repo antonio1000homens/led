@@ -1,9 +1,10 @@
 """Bounded, nonblocking football transition overlays (issue #358)."""
 from football_screens import _normalize, _same_match_session, FOOTBALL_TEAM_COLORS, FOOTBALL_TEAMS
 from football_ball import ROWS as BALL_ROWS
+from math import sin, pi
 
 LABELS = {
-    "goal": "GOAL!", "started": "GAME STARTED", "half_time": "HALF TIME",
+    "goal": "GOAL! GOAL! GOAL!", "started": "GAME STARTED", "half_time": "HALF TIME",
     "second_half": "SECOND HALF", "extra_time": "EXTRA TIME",
     "penalties": "PENALTIES", "finished": "FULL TIME",
     "correction": "SCORE CORRECTED", "goal_cancelled": "GOAL CANCELLED",
@@ -16,6 +17,7 @@ PHASES = ("half_time", "second_half", "extra_time", "penalties",
 MAX_AGE = 45
 MAX_PENDING = 8
 GAP_SECONDS = 2
+OPPONENT_FLASH_SECONDS = 3
 
 def _score(snapshot):
     if snapshot is None:
@@ -155,18 +157,22 @@ class FootballEventQueue:
         if len(session["seen"]) > 24:
             del session["seen"][0]
         self.sequence += 1
-        tracked_side = snapshot.get("team_homeaway") or snapshot.get("homeaway")
+        tracked_side = str(snapshot.get("team_homeaway") or snapshot.get("homeaway") or "").lower()
+        tracked_side = {"h": "home", "a": "away"}.get(tracked_side, tracked_side)
+        score_only = kind == "goal" and tracked_side != side
         color = FOOTBALL_TEAM_COLORS.get(team, (255, 255, 255))
-        if kind == "goal" and tracked_side != side:
-            color = (255, 85, 0)  # neutral opponent accent, not tracked team colour
+        if score_only:
+            color = (255, 85, 0)
         if kind == "correction":
             color = (255, 85, 0)
         scorer = (snapshot.get(side + "_team") if side else None)
         item = {"id": "football-overlay-{}".format(self.sequence), "kind": "football_event",
-                "team_key": team, "title": LABELS[kind], "event_kind": kind,
+                "team_key": team, "title": "SCORE FLASH" if score_only else LABELS[kind],
+                "event_kind": kind, "score_only": score_only, "goal_side": side,
                 "score": score, "scorer": scorer, "color": color,
                 "source_epoch": source / 1000,
-                "duration_seconds": self.goal_seconds if kind == "goal" else self.status_seconds}
+                "duration_seconds": (OPPONENT_FLASH_SECONDS if score_only else
+                                     self.goal_seconds if kind == "goal" else self.status_seconds)}
         if len(self.pending) >= MAX_PENDING:
             del self.pending[0]
         self.pending.append(item)
@@ -230,6 +236,22 @@ def overlay_color(screen, phase):
     alternate = (255, 170, 0) if base == (255, 255, 255) else (255, 255, 255)
     return alternate if int(max(0, phase) * 2) % 2 else base
 
+def celebration_position(screen, phase):
+    """Move the whole celebration card; other event cards remain stationary."""
+    if screen.get("event_kind") != "goal" or screen.get("score_only"):
+        return (0, 0)
+    duration = max(1, screen.get("duration_seconds", 4))
+    progress = min(1.0, max(0.0, phase / duration))
+    if progress < 0.2:
+        return (int(256 * (1 - progress / 0.2)), 0)
+    if progress >= 0.8:
+        return (-int(256 * (progress - 0.8) / 0.2 + 0.000001), 0)
+    # Two gentle bounces while the words are centred. Reserve one pixel
+    # above/below the artwork so the text and score never get cropped.
+    bounce = (progress - 0.2) / 0.6
+    return (0, int(round(sin(bounce * 4 * pi))))
+
+
 def draw_overlay(pixel, screen):
     """Emit indexed pixels into the same 256x32 bitmap used by the hardware."""
     def text(value, y, sx, sy, ink):
@@ -245,11 +267,12 @@ def draw_overlay(pixel, screen):
     title = screen["title"]
     score = screen.get("score")
     sx = min(6, max(1, 216 // (6 * len(title))))
-    text(title, 1 if score else 2, sx, 3 if score else 4, 1)
+    moving = screen.get("event_kind") == "goal" and not screen.get("score_only")
+    text(title, 2 if moving or not score else 1, sx, 3 if score else 4, 1)
     if score:
         scorer = str(screen.get("scorer") or "").upper()[:24]
         footer = (scorer + " " if scorer else "") + "{} - {}".format(*score)
-        text(footer, 25, 1, 1, 2)
+        text(footer, 24 if moving else 25, 1, 1, 2)
     if len(title) <= 8:
         for y, row in enumerate(BALL_ROWS):
             for x, ch in enumerate(row):
