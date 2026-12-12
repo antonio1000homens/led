@@ -252,6 +252,44 @@ def split_sl7_due_parts(due):
     return "Due in", "0m" if due == "Due" else str(due or "--")[:5]
 
 
+def new_malden_bus_rows(screen, now_epoch=None, phase=0):
+    """Live-only J/L columns: first bus pinned, remaining two rows cycle."""
+    columns = []
+    for key, x in (("j", 0), ("l", 128)):
+        side = (screen.get("directions") or {}).get(key) or {}
+        status = side.get("status", "unavailable")
+        stale = bool(side.get("stale"))
+        rows = []
+        if now_epoch is not None and status != "disabled":
+            try:
+                observed = _epoch(side.get("observed_at"))
+                if now_epoch * 1000 - observed > int(screen.get("stale_after_seconds", 180)) * 1000:
+                    status, stale = "unavailable", True
+            except (TypeError, ValueError, OverflowError):
+                status, stale = "unavailable", True
+        if status not in ("disabled", "unavailable"):
+            for item in side.get("departures") or []:
+                if item.get("time_basis") != "live_prediction" or not item.get("estimated"):
+                    continue
+                if now_epoch is not None:
+                    try:
+                        if _epoch(item["estimated"]) < now_epoch * 1000:
+                            continue
+                    except (TypeError, ValueError, OverflowError):
+                        continue
+                due = bus_due_label(item, now_epoch)
+                if due != "--":
+                    rows.append((str(item.get("route") or "?")[:4],
+                                 str(item.get("destination") or "")[:10], due))
+            if not rows:
+                status = "empty"
+        pause = max(1, int(screen.get("upcoming_bus_pause_seconds", 2)))
+        start = int(max(0, phase or 0) / pause) % max(1, len(rows) - 2)
+        visible = rows[:1] + rows[1 + start:3 + start]
+        columns.append((x, "New Malden " + key.upper(), status, stale, visible))
+    return columns
+
+
 def split_sl7_rows(screen, now_epoch=None):
     """Common compact layout contract for MatrixPortal and software tests."""
     data = screen.get("directions") or {}
@@ -3612,8 +3650,20 @@ class MatrixDisplay:
             if status:
                 self._label(group, status[:6], color, max(218, _right_aligned_x(status[:6], DISPLAY_WIDTH)), y)
 
-    def _bus_departures_split(self, group, screen, now_epoch=None):
+    def _bus_departures_split(self, group, screen, now_epoch=None, phase=0):
         """Two independent 128-pixel columns, each with a heading + 3 rows."""
+        if screen.get("bus_layout") == "new_malden_j_l":
+            for x, title, status, stale, rows in new_malden_bus_rows(screen, now_epoch, phase):
+                self._label(group, title, 0xFF3300 if stale else 0xFFAA00, x + 1, 3)
+                if not rows:
+                    self._label(group, "OFF" if status == "disabled" else "Unavailable" if status == "unavailable" else "No live buses",
+                                0xFF3300 if stale else 0xFFFFFF, x + 1, 11)
+                for index, (route, dest, due) in enumerate(rows):
+                    y = 11 + index * 8
+                    self._label(group, route, 0xFFAA00, x + 1, y)
+                    self._label(group, dest, 0xFFFFFF, x + 27, y)
+                    self._label(group, due, 0xFFAA00 if index == 0 else 0xFFFFFF, x + 100, y)
+            return
         for x, title, status, stale, rows in split_sl7_rows(screen, now_epoch):
             self._label(group, title, 0xFF3300 if stale else 0xFFAA00, x + 1, 3)
             if stale and rows:
@@ -5372,7 +5422,7 @@ class MatrixDisplay:
 
         if not empty_state and kind == "bus_departures_combined":
             group = displayio.Group()
-            self._bus_departures_split(group, screen, now_epoch)
+            self._bus_departures_split(group, screen, now_epoch, phase)
             self._present(group)
             return
 
@@ -6300,6 +6350,17 @@ class FixtureDisplay:
                     self._text(state, state_x, y, color)
             self._clear_rows(0, 8)
             self._text(_clip(screen.get("title") or "THORPE PARK", 30), 0, 0, (255, 100, 0))
+        elif kind == "bus_departures_combined" and screen.get("bus_layout") == "new_malden_j_l":
+            for x, title, status, stale, rows in new_malden_bus_rows(screen, now_epoch, phase):
+                self._text(title, x + 1, 0, (255, 51, 0) if stale else (255, 170, 0))
+                if not rows:
+                    self._text("OFF" if status == "disabled" else "Unavailable" if status == "unavailable" else "No live buses",
+                               x + 1, 8, (255, 51, 0) if stale else (255, 255, 255))
+                for index, (route, dest, due) in enumerate(rows):
+                    y = 8 + index * 8
+                    self._text(route, x + 1, y, (255, 170, 0))
+                    self._text(dest, x + 27, y, (255, 255, 255))
+                    self._text(due, x + 100, y, (255, 170, 0) if index == 0 else (255, 255, 255))
         elif kind == "bus_departures_combined":
             for x, title, status, stale, rows in split_sl7_rows(screen, now_epoch):
                 self._text(title, x + 1, 0, (255, 51, 0) if stale else (255, 170, 0))

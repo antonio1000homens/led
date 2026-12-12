@@ -68,9 +68,9 @@ class BusProviderTests(unittest.TestCase):
                 self.payload = payload
 
         class Bus:
-            def fetch(self, now=None):
+            def fetch_stop(self, key, now=None):
                 row = {"planned": "2026-10-11T20:10:00Z", "estimated": "2026-10-11T20:11:00Z", "trip_id": "trip-1", "destination": "West Croydon", "cancelled": False, "alerts": False}
-                return {key: {"stop_name": name, "stop_id": "stop", "route": "SL7", "observed_at": "2026-10-11T20:00:00Z", "departures": [row]} for key, name in (("heathrow", "Heathrow"), ("new-malden", "New Malden"))}
+                return {"stop_name": key, "stop_id": "stop", "route": "SL7", "source": "tfl", "observed_at": "2026-10-11T20:00:00Z", "departures": [{**row, "route": "SL7", "time_basis": "live_prediction"}]}
 
         runtime = default_runtime_config({})
         runtime["feeds"]["sl7_bus"]["enabled"] = True
@@ -78,17 +78,17 @@ class BusProviderTests(unittest.TestCase):
             runtime["feeds"][feed_id]["enabled"] = False
         publisher = Publisher(
             PublisherConfig("bucket", "token", thorpe_park_source="off", weather_source="off"), Store(),
-            bus_provider=Bus(), runtime_config_store=StaticRuntimeConfigStore(runtime),
+            tfl_bus_provider=Bus(), runtime_config_store=StaticRuntimeConfigStore(runtime),
             utcnow=lambda: datetime(2026, 10, 11, 20, 0, tzinfo=timezone.utc),
         )
         payload = publisher.run()
         screens = [screen for screen in payload["screens"] if screen["kind"] == "bus_departures_combined"]
         self.assertEqual([screen["id"] for screen in screens], ["sl7-combined"])
         combined = screens[0]
-        self.assertEqual(combined["source"], "transitous")
-        self.assertEqual(sorted(combined["directions"]), ["heathrow", "new-malden"])
-        self.assertEqual(combined["directions"]["heathrow"]["departures"][0]["local_time"], "21:11")
-        self.assertEqual(combined["directions"]["new-malden"]["departures"][0]["due_text"], "11m")
+        self.assertEqual(combined["source"], "tfl")
+        self.assertEqual(sorted(combined["directions"]), ["j", "l"])
+        self.assertEqual(combined["directions"]["l"]["departures"][0]["local_time"], "21:11")
+        self.assertEqual(combined["directions"]["j"]["departures"][0]["due_text"], "11m")
         self.assertEqual(
             [(screen["kind"], screen.get("words")) for screen in payload["screens"]],
             [("bus_intro", "Beep! Beep!..."), ("bus_departures_combined", None)],
@@ -122,7 +122,7 @@ class BusProviderTests(unittest.TestCase):
         runtime["feeds"]["sl7_bus"]["bus_intro_enabled"] = False
         without_intro = Publisher(
             PublisherConfig("bucket", "token", thorpe_park_source="off", weather_source="off"), Store(),
-            bus_provider=Bus(), runtime_config_store=StaticRuntimeConfigStore(runtime),
+            tfl_bus_provider=Bus(), runtime_config_store=StaticRuntimeConfigStore(runtime),
             utcnow=lambda: datetime(2026, 10, 11, 20, 0, tzinfo=timezone.utc),
         ).run()
         self.assertEqual(
@@ -131,30 +131,19 @@ class BusProviderTests(unittest.TestCase):
         )
         # With only one side enabled, the opposite column is disabled rather
         # than receiving fabricated departures. Both disabled suppresses SL7.
-        runtime["feeds"]["sl7_bus"]["new_malden_enabled"] = False
+        runtime["feeds"]["sl7_bus"]["j_enabled"] = False
         one_side = Publisher._bus_combined(
             {"heathrow":{"stop_name":"Heathrow","departures":[]}},
             runtime["feeds"]["sl7_bus"], now=datetime(2026,10,11,20,0,tzinfo=timezone.utc))
-        self.assertEqual(one_side["directions"]["new-malden"]["status"], "disabled")
-        runtime["feeds"]["sl7_bus"]["heathrow_enabled"] = False
+        self.assertEqual(one_side["directions"]["j"]["status"], "disabled")
+        runtime["feeds"]["sl7_bus"]["l_enabled"] = False
         neither = Publisher(
             PublisherConfig("bucket", "token", thorpe_park_source="off", weather_source="off"), Store(),
-            bus_provider=Bus(), runtime_config_store=StaticRuntimeConfigStore(runtime),
+            tfl_bus_provider=Bus(), runtime_config_store=StaticRuntimeConfigStore(runtime),
             utcnow=lambda: datetime(2026, 10, 11, 20, 0, tzinfo=timezone.utc),
         ).run()
         self.assertFalse(any(page["kind"] in ("bus_intro", "bus_departures_combined")
                              for page in neither["screens"]))
-        # Legacy admin layout can still render the separate stop pages.
-        runtime["feeds"]["sl7_bus"]["heathrow_enabled"] = True
-        runtime["feeds"]["sl7_bus"]["new_malden_enabled"] = True
-        runtime["feeds"]["sl7_bus"]["layout_mode"] = "separate_stops"
-        old_layout = Publisher(
-            PublisherConfig("bucket", "token", thorpe_park_source="off", weather_source="off"), Store(),
-            bus_provider=Bus(), runtime_config_store=StaticRuntimeConfigStore(runtime),
-            utcnow=lambda: datetime(2026, 10, 11, 20, 0, tzinfo=timezone.utc),
-        ).run()
-        self.assertEqual([page["kind"] for page in old_layout["screens"]],
-                         ["bus_departures", "bus_departures"])
 
     def test_publisher_excludes_departed_services_and_uses_london_dst(self):
         runtime = default_runtime_config({})

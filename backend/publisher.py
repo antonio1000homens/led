@@ -30,7 +30,6 @@ from dad_jokes import DadJokeProvider, DadJokeTooLongError
 from random_facts import RandomFactProvider
 from insults import InsultProvider
 from zenquotes import MAX_QUOTE_CHOICES, ZenQuotesProvider
-from transitous_bus import TransitousBusProvider
 from tfl_bus import TflBusProvider
 from football_calendar import (
     GoogleCalendarFixtureProvider, PublicICalFixtureProvider, TEAM_NAMES as FOOTBALL_TEAM_NAMES,
@@ -333,7 +332,6 @@ class Publisher:
         self.fact_provider = fact_provider or RandomFactProvider()
         self.insult_provider = insult_provider or InsultProvider()
         self.quotes_provider = quotes_provider or ZenQuotesProvider()
-        self.bus_provider = bus_provider or TransitousBusProvider()
         self.tfl_bus_provider = tfl_bus_provider or TflBusProvider()
         self.football_provider = football_provider
         if self.football_provider is None and config.football_fixture_source == "google_calendar":
@@ -531,31 +529,28 @@ class Publisher:
         result.update(self.weather_provider.fetch())
         return result
 
-    def _fetch_buses(self, now):
-        return self._fetch_buses_from("transitous", now)
-
-    def _fetch_buses_from(self, provider_name, now):
-        if provider_name == "tfl":
+    def _refresh_buses(self, previous, config, now):
+        """Keep per-platform last-good TfL observations and failure state."""
+        old_data = (previous or {}).get("data") or {}
+        data = {}
+        for key in ("j", "l"):
+            if not config.get(key + "_enabled"):
+                continue
+            old = old_data.get(key) or {}
+            if old.get("source") != "tfl":
+                old = {}
             try:
-                data = self.tfl_bus_provider.fetch(now=now)
+                data[key] = self.tfl_bus_provider.fetch_stop(key, now)
+                data[key]["stale"] = False
             except Exception as error:
-                print(json.dumps({
-                    "event": "sl7_provider_fallback", "from": "tfl", "to": "transitous",
-                    **_safe_failure_metadata(error, now),
-                }))
-                data = self.bus_provider.fetch(now=now)
-                for stop in data.values():
-                    stop["fallback_from"] = "tfl"
-            else:
-                for stop in data.values():
-                    stop["source"] = "tfl"
-        else:
-            data = self.bus_provider.fetch(now=now)
-            for stop in data.values():
-                stop.setdefault("source", "transitous")
-        for stop in data.values():
-            stop["requested_provider"] = provider_name
-        return data
+                print(json.dumps({"event": "sl7_stop_refresh_failed", "stop": key,
+                                  **_safe_failure_metadata(error, now)}))
+                data[key] = {**old, "source": "tfl", "stale": True}
+        attempted = _iso(now)
+        success = any(not stop.get("stale") for stop in data.values())
+        return {"data": data, "last_attempt_at": attempted,
+                "last_success_at": attempted if success else (previous or {}).get("last_success_at"),
+                "stale": any(stop.get("stale") for stop in data.values())}
 
     @staticmethod
     def _bus_screen(stop_key, data, config, feed_stale=False, now=None):
@@ -599,29 +594,39 @@ class Publisher:
 
     @staticmethod
     def _bus_combined(bus_data, config, feed_stale=False, now=None):
-        """One 256x32 screen with independent Heathrow-bound and Malden-bound columns."""
+        """One fixed split screen, with J left and L right."""
         directions = {}
-        for key, enabled in (("new-malden", config.get("new_malden_enabled")),
-                             ("heathrow", config.get("heathrow_enabled"))):
-            if not enabled:
+        for key in ("j", "l"):
+            if not config.get(key + "_enabled"):
                 directions[key] = {"enabled": False, "status": "disabled", "stale": False, "departures": []}
                 continue
-            source = (bus_data or {}).get(key)
-            normal = Publisher._bus_screen(key, source, config, feed_stale, now)
+            source = (bus_data or {}).get(key) or {}
+            observed = _parse_iso(source.get("observed_at"))
+            expired = not observed or (now is not None and (now - observed).total_seconds() > config["stale_after_seconds"])
+            allowed = set(config.get(key + "_routes", "").split(",")) - {""}
+            live_rows = [row for row in source.get("departures", [])
+                         if row.get("time_basis") == "live_prediction" and row.get("estimated")
+                         and (not allowed or row.get("route") in allowed)]
+            valid = source.get("source") == "tfl" and not expired
+            normal = Publisher._bus_screen(key, {**source, "departures": live_rows} if valid else {},
+                                           config, bool(source.get("stale")) or not valid, now)
             directions[key] = {
                 "enabled": True, "status": normal["status"], "stale": normal["stale"],
-                "source": normal["source"], "fallback_from": normal["fallback_from"],
+                "source": "tfl", "observed_at": source.get("observed_at"),
                 "departures": normal["departures"],
             }
         active = [value for value in directions.values() if value["enabled"]]
         has_departures = any(value["departures"] for value in active)
         return {
-            "id": "sl7-combined", "kind": "bus_departures_combined",
-            "title": "SL7 Heathrow / New Malden", "route": "SL7",
-            "source": (active[0].get("source", "transitous") if len({value.get("source", "transitous") for value in active}) <= 1 else "mixed"),
+            "id": "sl7-combined", "kind": "bus_departures_combined", "bus_layout": "new_malden_j_l",
+            "title": "New Malden bus departures", "source": "tfl",
             "stale": any(value["stale"] for value in active),
-            "duration_seconds": (config["screen_duration_seconds"] if has_departures
-                                 else config["no_services_duration_seconds"]),
+            "stale_after_seconds": config["stale_after_seconds"],
+            "upcoming_bus_pause_seconds": config.get("upcoming_bus_pause_seconds", 2),
+            "duration_seconds": max(config["screen_duration_seconds"],
+                max((max(0, len(value["departures"]) - 2) for value in active), default=0)
+                * config.get("upcoming_bus_pause_seconds", 2)) if has_departures
+                else config["no_services_duration_seconds"],
             "directions": directions,
             "display_every_cycles": config.get("display_every_cycles", 1),
         }
@@ -1010,21 +1015,11 @@ class Publisher:
                     item = {key: value for key, value in data.items() if key != "history"}
                     screen["items"].append(item)
         bus_config = config_feeds["sl7_bus"]
-        if bus_config["enabled"] and (bus_config.get("heathrow_enabled") or bus_config.get("new_malden_enabled")):
+        if bus_config["enabled"] and (bus_config.get("j_enabled") or bus_config.get("l_enabled")):
             bus_feed = feeds.get("sl7_bus") or {}
-            bus_data = bus_feed.get("data") or {}
-            if bus_config.get("layout_mode", "split_columns") == "split_columns":
-                if bus_config.get("bus_intro_enabled", True):
-                    screens.append(self._bus_intro("combined", bus_config))
-                screens.append(self._bus_combined(bus_data, bus_config, bus_feed.get("stale", False), now))
-            else:
-                for key, enabled in (("heathrow", bus_config.get("heathrow_enabled")),
-                                     ("new-malden", bus_config.get("new_malden_enabled"))):
-                    if enabled:
-                        if bus_config.get("bus_intro_enabled", True):
-                            screens.append(self._bus_intro(key, bus_config))
-                        screens.append(self._bus_screen(key, bus_data.get(key), bus_config,
-                                                        bus_feed.get("stale", False), now))
+            if bus_config.get("bus_intro_enabled", True):
+                screens.append(self._bus_intro("combined", bus_config))
+            screens.append(self._bus_combined(bus_feed.get("data"), bus_config, now=now))
         schedule_feed_for_kind = {
             "steam_train_intro": "steam_train",
             "rail_combined": "departures",
@@ -1231,16 +1226,7 @@ class Publisher:
                 force=needs_weather_contract_upgrade,
             )
         if settings["sl7_bus"]["enabled"]:
-            bus_previous = feeds.get("sl7_bus") or {}
-            previous_data = bus_previous.get("data") or {}
-            previous_request = next((item.get("requested_provider") for item in previous_data.values()
-                                     if isinstance(item, dict) and item.get("requested_provider")), None)
-            selected_provider = settings["sl7_bus"].get("provider", "transitous")
-            feeds["sl7_bus"] = self._refresh(
-                "sl7_bus", bus_previous, settings["sl7_bus"].get("poll_seconds", 60),
-                lambda: self._fetch_buses_from(selected_provider, now), now,
-                force=bool(previous_data) and previous_request != selected_provider,
-            )
+            feeds["sl7_bus"] = self._refresh_buses(feeds.get("sl7_bus"), settings["sl7_bus"], now)
 
         next_state = {
             "version": 2,
