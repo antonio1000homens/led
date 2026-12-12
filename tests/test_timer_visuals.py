@@ -369,7 +369,7 @@ class TimerVisualTests(unittest.TestCase):
             self.assertEqual(len(wordmarks), 1)
             wordmark = wordmarks[0]
             self.assertEqual((wordmark.x, wordmark.y),
-                             oven_label_position(clock_layout("03:00")[0]))
+                             oven_label_position(clock_layout("03")[0]))
             expected = {
                 (x * OVEN_LABEL_SCALE + dx, y * OVEN_LABEL_SCALE + dy):
                     OVEN_SYMBOLS[char]
@@ -382,7 +382,7 @@ class TimerVisualTests(unittest.TestCase):
             self.assertEqual(len(renderer._oven_waves), 3)
             renderer._show_alexa_timer({
                 "kind": "alexa_timer", "theme": "cooking",
-                "remaining_seconds": 179, "state": "running",
+                "remaining_seconds": 119, "state": "running",
             }, 1.5)
             self.assertIs(renderer.display.root_group, oven_group)
             self.assertIn(wordmark, oven_group)
