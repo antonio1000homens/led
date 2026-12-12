@@ -252,6 +252,27 @@ def split_sl7_due_parts(due):
     return "Due in", "0m" if due == "Due" else str(due or "--")[:5]
 
 
+# Each column is 128 physical pixels. Allow six pixels per character.
+NEW_MALDEN_FIRST_BUS_COLOR = 0x00AAFF
+NEW_MALDEN_ROW_FIELDS = ((1, 4), (26, 4), (51, 8), (102, 4))
+
+
+def _new_malden_destination(value):
+    text = str(value or "")
+    aliases = {"West Croydon": "Croydon", "New Malden": "New Mldn",
+               "Putney Bridge": "Putney", "Heathrow Central Bus Station": "Heathrow"}
+    return aliases.get(text, text)[:8]
+
+
+def _new_malden_row_fields(row):
+    route, dest, due, ordinal = row
+    first = ordinal == "1st"
+    return [(offset, value[:width], NEW_MALDEN_FIRST_BUS_COLOR if first else color)
+            for (offset, width), value, color in zip(
+                NEW_MALDEN_ROW_FIELDS, (ordinal, route, dest, due),
+                (0xFFAA00, 0xFFAA00, 0xFFFFFF, 0xFFFFFF))]
+
+
 def new_malden_bus_rows(screen, now_epoch=None, phase=0):
     """Live-only J/L columns: first bus pinned, remaining two rows cycle."""
     columns = []
@@ -280,7 +301,8 @@ def new_malden_bus_rows(screen, now_epoch=None, phase=0):
                 due = bus_due_label(item, now_epoch)
                 if due != "--":
                     rows.append((str(item.get("route") or "?")[:4],
-                                 str(item.get("destination") or "")[:10], due))
+                                 _new_malden_destination(item.get("destination")), due,
+                                 ordinal_label(len(rows) + 1)))
             if not rows:
                 status = "empty"
         pause = max(1, int(screen.get("upcoming_bus_pause_seconds", 2)))
@@ -3662,11 +3684,10 @@ class MatrixDisplay:
                 if not rows:
                     self._label(group, "OFF" if status == "disabled" else "Unavailable" if status == "unavailable" else "No live buses",
                                 0xFF3300 if stale else 0xFFFFFF, x + 1, 11)
-                for index, (route, dest, due) in enumerate(rows):
+                for index, row in enumerate(rows):
                     y = 11 + index * 8
-                    self._label(group, route, 0xFFAA00, x + 1, y)
-                    self._label(group, dest, 0xFFAA00 if index == 0 else 0xFFFFFF, x + 27, y)
-                    self._label(group, due, 0xFFAA00 if index == 0 else 0xFFFFFF, x + 100, y)
+                    for offset, value, color in _new_malden_row_fields(row):
+                        self._label(group, value, color, x + offset, y)
             return
         for x, title, status, stale, rows in split_sl7_rows(screen, now_epoch):
             self._label(group, title, 0xFF3300 if stale else 0xFFAA00, x + 1, 3)
@@ -6364,11 +6385,10 @@ class FixtureDisplay:
                 if not rows:
                     self._text("OFF" if status == "disabled" else "Unavailable" if status == "unavailable" else "No live buses",
                                x + 1, 8, (255, 51, 0) if stale else (255, 255, 255))
-                for index, (route, dest, due) in enumerate(rows):
+                for index, row in enumerate(rows):
                     y = 8 + index * 8
-                    self._text(route, x + 1, y, (255, 170, 0))
-                    self._text(dest, x + 27, y, (255, 170, 0) if index == 0 else (255, 255, 255))
-                    self._text(due, x + 100, y, (255, 170, 0) if index == 0 else (255, 255, 255))
+                    for offset, value, color in _new_malden_row_fields(row):
+                        self._text(value, x + offset, y, _rgb_tuple(color))
         elif kind == "bus_departures_combined":
             for x, title, status, stale, rows in split_sl7_rows(screen, now_epoch):
                 self._text(title, x + 1, 0, (255, 51, 0) if stale else (255, 170, 0))

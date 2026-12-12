@@ -86,17 +86,32 @@ class Sl7ColumnTests(unittest.TestCase):
         matrix._label = mock.Mock()
         group = []
         matrix._bus_departures_split(group, screen, now, 0, "16:00")
-        self.assertIn(mock.call(group, "SL7", 0xFFAA00, 1, 11), matrix._label.call_args_list)
-        self.assertIn(mock.call(group, "Croydon", 0xFFAA00, 27, 11), matrix._label.call_args_list)
-        self.assertIn(mock.call(group, "2m", 0xFFAA00, 100, 11), matrix._label.call_args_list)
+        self.assertIn(mock.call(group, "1st", 0x00AAFF, 1, 11), matrix._label.call_args_list)
+        self.assertIn(mock.call(group, "SL7", 0x00AAFF, 26, 11), matrix._label.call_args_list)
+        self.assertIn(mock.call(group, "Croydon", 0x00AAFF, 51, 11), matrix._label.call_args_list)
+        self.assertIn(mock.call(group, "2m", 0x00AAFF, 102, 11), matrix._label.call_args_list)
         self.assertIn(mock.call(group, "16:00", 0xFFAA00, 224, 3), matrix._label.call_args_list)
         self.assertIn(mock.call(group, "OFF", 0xFFFFFF, 129, 11), matrix._label.call_args_list)
         fixture = led_display.FixtureDisplay.__new__(led_display.FixtureDisplay)
         fixture._text = mock.Mock()
         fixture._draw_screen(screen, 0, clock_time="16:00", now_epoch=now)
-        self.assertIn(mock.call("2m", 100, 8, (255, 170, 0)), fixture._text.call_args_list)
+        self.assertIn(mock.call("1st", 1, 8, (0, 170, 255)), fixture._text.call_args_list)
+        self.assertIn(mock.call("2m", 102, 8, (0, 170, 255)), fixture._text.call_args_list)
         self.assertIn(mock.call("16:00", 224, 0, (255, 170, 0)), fixture._text.call_args_list)
         self.assertIn(mock.call("OFF", 129, 8, (255, 255, 255)), fixture._text.call_args_list)
+
+    def test_ordinal_fields_fit_and_upcoming_rows_keep_normal_colors(self):
+        fields = led_display.NEW_MALDEN_ROW_FIELDS
+        for (offset,width),(next_offset,_) in zip(fields,fields[1:]):
+            self.assertLessEqual(offset+width*6,next_offset)
+        self.assertLessEqual(fields[-1][0]+fields[-1][1]*6,128)
+        row = led_display._new_malden_row_fields(("SL7","Heathrow","999m","10th"))
+        self.assertEqual(row, [(1,"10th",0xFFAA00),(26,"SL7",0xFFAA00),
+                               (51,"Heathrow",0xFFFFFF),(102,"999m",0xFFFFFF)])
+        self.assertEqual(led_display._new_malden_destination("West Croydon"),"Croydon")
+        simulator = (Path(__file__).parents[1] / "simulator/index.html").read_text()
+        self.assertIn("ordinal:ordinalLabel(index+1)",simulator)
+        self.assertIn("first?'#00aaff':color",simulator)
 
     def test_browser_simulator_has_matching_time_first_columns(self):
         simulator = (Path(__file__).parents[1] / "simulator/index.html").read_text()

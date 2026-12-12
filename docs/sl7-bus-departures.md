@@ -15,3 +15,5 @@ For a live pre-deployment smoke test from the checkout (requires network access)
 ```sh
 PYTHONPATH=backend python -c 'from tfl_bus import TflBusProvider; p=TflBusProvider(); [print(key, data["stop_id"], [(row["route"],row["destination"],row["estimated"]) for row in data["departures"][:6]]) for key,data in p.fetch().items()]'
 ```
+
+The next arrival in each column is labelled **1st** and rendered blue (RGB `00AAFF`). The lower two rows retain their true arrival order (2nd, 3rd, then 3rd, 4th, etc.) while the first stays pinned. Ranks are recomputed after expired predictions are removed. Destinations use static eight-character abbreviations to fit alongside the ordinal, route and countdown. Configure at least four upcoming buses per stop (six recommended) to see cycling beyond the initial three rows.
