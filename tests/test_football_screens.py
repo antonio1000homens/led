@@ -1666,6 +1666,41 @@ class FootballEventOverlayTests(unittest.TestCase):
         self.assertIsNone(self.queue.current(15, self.now+15)[0])
         self.send(16, 2)
         self.assertIsNone(self.queue.current(70, self.now+70)[0])
+    def test_goal_animation_moves_one_card_and_preserves_geometry(self):
+        from football_events import celebration_position, draw_overlay
+        self.send(0, 0)
+        self.send(1, 1)
+        screen = self.queue.pending[0]
+        self.assertEqual(celebration_position(screen, 0), (256, 0))
+        self.assertEqual(celebration_position(screen, 0.4), (128, 0))
+        self.assertEqual(celebration_position(screen, 0.8), (0, 0))
+        self.assertEqual(celebration_position(screen, 1.1), (0, 1))
+        self.assertEqual(celebration_position(screen, 1.7), (0, -1))
+        self.assertEqual(celebration_position(screen, 3.2), (0, 0))
+        self.assertEqual(celebration_position(screen, 3.6), (-128, 0))
+        self.assertEqual(celebration_position(screen, 4), (-256, 0))
+        points = []
+        draw_overlay(lambda x, y, index: points.append((x, y, index)), screen)
+        self.assertTrue(points)
+        for dy in (-1, 0, 1):
+            self.assertTrue(all(0 <= x < 256 and 0 <= y + dy < 32
+                                for x, y, _ in points))
+        # No visible celebration pixels at the entry/exit boundaries.
+        for phase in (0, 4):
+            dx, dy = celebration_position(screen, phase)
+            self.assertFalse(any(0 <= x + dx < 256 and 0 <= y + dy < 32
+                                 for x, y, _ in points))
+
+    def test_goal_animation_respects_configured_duration_and_other_events(self):
+        from football_events import celebration_position
+        goal = {"event_kind": "goal", "duration_seconds": 8}
+        self.assertEqual(celebration_position(goal, 0.8), (128, 0))
+        self.assertEqual(celebration_position(goal, 8), (-256, 0))
+        for phase in (0, 1, 2, 3):
+            self.assertEqual(celebration_position({"event_kind": "goal",
+                                                   "score_only": True}, phase), (0, 0))
+            self.assertEqual(celebration_position({"event_kind": "half_time"}, phase), (0, 0))
+
     def test_render_geometry(self):
         from football_events import draw_overlay, LABELS
         for title in LABELS.values():
