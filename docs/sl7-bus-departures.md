@@ -7,3 +7,11 @@ The existing `sl7_bus` configuration key and `sl7-combined` screen ID are retain
 The admin card is New Malden bus departures. Existing enable, schedule, duration, intro, frequency and freshness settings migrate; the former New Malden switch maps to J. L defaults enabled as a newly monitored platform, independently of the old Heathrow Central switch. Provider, separate layout and scrolling settings are retired.
 
 Deploy firmware supporting the new layout first, then backend and admin. New firmware still supports legacy payloads; old firmware cannot display the new J/L rows (it will show unavailable legacy headings). Roll back backend and runtime configuration together if needed; retain a configuration backup before migration. Validate on the physical board and run the repository test suite.
+
+New installations retain six upcoming predictions per stop by default, cycling two upcoming rows below the pinned next bus. Existing saved upcoming counts are preserved; raise the count above three to see additional cycling. HTTP 429 Retry-After is honoured independently per stop.
+
+For a live pre-deployment smoke test from the checkout (requires network access):
+
+```sh
+PYTHONPATH=backend python -c 'from tfl_bus import TflBusProvider; p=TflBusProvider(); [print(key, data["stop_id"], [(row["route"],row["destination"],row["estimated"]) for row in data["departures"][:6]]) for key,data in p.fetch().items()]'
+```

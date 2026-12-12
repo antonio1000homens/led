@@ -84,3 +84,24 @@ class TflBusProviderTests(unittest.TestCase):
         expired = publisher._bus_combined(state["data"], config, now=NOW + timedelta(seconds=181))
         self.assertTrue(all(side["status"] == "unavailable" and not side["departures"]
                             for side in expired["directions"].values()))
+
+    def test_retry_after_is_honoured_independently(self):
+        from datetime import timedelta
+        from urllib.error import HTTPError
+        config = default_runtime_config({})["feeds"]["sl7_bus"]
+        publisher = object.__new__(Publisher)
+        calls = []
+        def opener(request, timeout):
+            calls.append(request.full_url)
+            if "206J" in request.full_url:
+                raise HTTPError(request.full_url, 429, "Rate limited", {"Retry-After":"180"}, None)
+            return Response([])
+        publisher.tfl_bus_provider = TflBusProvider(opener=opener)
+        state = publisher._refresh_buses({}, config, NOW)
+        self.assertEqual(len(calls), 2)
+        state = publisher._refresh_buses(state, config, NOW + timedelta(seconds=60))
+        self.assertEqual(len(calls), 3)
+        self.assertIn("206L", calls[-1])
+        self.assertTrue(state["data"]["j"]["stale"])
+        publisher._refresh_buses(state, config, NOW + timedelta(seconds=180))
+        self.assertEqual(len(calls), 5)

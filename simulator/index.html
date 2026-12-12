@@ -1728,7 +1728,7 @@
         context.fillStyle = side.stale ? '#ff3300' : '#ffaa00';
         drawLedText(side.title,x+FONT_PIXEL_SCALE,0);
         if (side.stale) { context.fillStyle='#ff3300'; drawLedText('!',x+78*FONT_PIXEL_SCALE,0); }
-        if (side.x === 128) { context.fillStyle='#ffaa00'; drawLedText(String(clock || '--:--').slice(0,5),x+96*FONT_PIXEL_SCALE,0); }
+        if (side.x === 128) { context.fillStyle='#ffaa00'; drawLedText(String(clock?.text || '--:--').slice(0,5),x+96*FONT_PIXEL_SCALE,0); }
         if (!side.rows.length) {
           context.fillStyle = side.stale ? '#ff3300' : '#ffffff';
           drawLedText(side.status==='disabled'?'OFF':side.status==='unavailable'?'Unavailable':'No live buses',x+FONT_PIXEL_SCALE,8*FONT_PIXEL_SCALE);

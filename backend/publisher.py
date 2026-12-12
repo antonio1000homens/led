@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import copy
 import gc
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from urllib.error import HTTPError
 import json
 import os
 from zoneinfo import ZoneInfo
@@ -539,6 +541,10 @@ class Publisher:
             old = old_data.get(key) or {}
             if old.get("source") != "tfl":
                 old = {}
+            retry_at = _parse_iso(old.get("retry_at"))
+            if retry_at is not None and retry_at > now:
+                data[key] = {**old, "stale": True}
+                continue
             try:
                 data[key] = self.tfl_bus_provider.fetch_stop(key, now)
                 data[key]["stale"] = False
@@ -546,6 +552,19 @@ class Publisher:
                 print(json.dumps({"event": "sl7_stop_refresh_failed", "stop": key,
                                   **_safe_failure_metadata(error, now)}))
                 data[key] = {**old, "source": "tfl", "stale": True}
+                if isinstance(error, HTTPError) and error.code == 429:
+                    retry_after = error.headers.get("Retry-After") if error.headers else None
+                    retry_at = now + timedelta(seconds=60)
+                    try:
+                        seconds = int(retry_after)
+                        retry_at = now + timedelta(seconds=max(60, seconds))
+                    except (TypeError, ValueError, OverflowError):
+                        if retry_after:
+                            try:
+                                retry_at = max(retry_at, parsedate_to_datetime(retry_after).astimezone(timezone.utc))
+                            except (TypeError, ValueError, OverflowError):
+                                pass
+                    data[key]["retry_at"] = _iso(retry_at)
         attempted = _iso(now)
         success = any(not stop.get("stale") for stop in data.values())
         return {"data": data, "last_attempt_at": attempted,

@@ -548,7 +548,7 @@ def default_runtime_config(env: dict[str, str] | None = None) -> dict[str, Any]:
                 "screen_duration_seconds": 8,
                 "no_services_duration_seconds": DEFAULT_NO_SERVICES_DURATION_SECONDS,
                 "display_every_cycles": 1,
-                "upcoming_bus_count": 3,
+                "upcoming_bus_count": 6,
                 "stale_after_seconds": 180,
                 "upcoming_bus_pause_seconds": 2,
             },
