@@ -1702,6 +1702,11 @@
       }
       return String(item.due_text || '--');
     }
+    function newMaldenDestination(value) {
+      const text=String(value || '');
+      const aliases={'West Croydon':'Croydon','New Malden':'New Mldn','Putney Bridge':'Putney','Heathrow Central Bus Station':'Heathrow'};
+      return (Object.prototype.hasOwnProperty.call(aliases,text)?aliases[text]:text).slice(0,8);
+    }
     function newMaldenBusRows(screen, phase, now = Date.now()) {
       return ['j','l'].map((key,i) => {
         const side = screen.directions?.[key] || {};
@@ -1712,9 +1717,9 @@
         }
         const rows = ['disabled','unavailable'].includes(status) ? [] : (side.departures || []).filter(item =>
           item.time_basis === 'live_prediction' && Date.parse(item.estimated || '') >= now
-        ).map(item => {
+        ).map((item,index) => {
           const remaining = Date.parse(item.estimated)-now;
-          return {route:String(item.route || '?').slice(0,4), dest:String(item.destination || '').slice(0,10),
+          return {ordinal:ordinalLabel(index+1),route:String(item.route || '?').slice(0,4), dest:newMaldenDestination(item.destination),
             due:remaining <= 60000 ? 'Due' : Math.min(999,Math.ceil(remaining/60000))+'m'};
         });
         if (!rows.length && status === 'ok') status = 'empty';
@@ -1735,9 +1740,11 @@
         }
         side.rows.forEach((row,i) => {
           const y=(8+i*8)*FONT_PIXEL_SCALE;
-          context.fillStyle='#ffaa00'; drawLedText(row.route,x+FONT_PIXEL_SCALE,y);
-          context.fillStyle=i===0?'#ffaa00':'#ffffff'; drawLedText(row.dest,x+27*FONT_PIXEL_SCALE,y);
-          context.fillStyle=i===0?'#ffaa00':'#ffffff'; drawLedText(row.due,x+100*FONT_PIXEL_SCALE,y);
+          const first=row.ordinal==='1st';
+          [[row.ordinal,1,'#ffaa00'],[row.route,26,'#ffaa00'],[row.dest,51,'#ffffff'],[row.due,102,'#ffffff']].forEach(([value,offset,color]) => {
+            context.fillStyle=first?'#00aaff':color;
+            drawLedText(value,x+offset*FONT_PIXEL_SCALE,y);
+          });
         });
       });
     }
