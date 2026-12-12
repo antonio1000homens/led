@@ -45,6 +45,8 @@ class TflBusProvider:
             rows = json.loads(response.read().decode("utf-8"))
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise ValueError("TfL arrivals must be a list of objects")
+        if rows and not any(row.get("naptanId") == stop_id for row in rows):
+            raise ValueError("TfL arrivals response did not contain the requested stop")
         departures = []
         for item in rows:
             if item.get("naptanId") != stop_id:

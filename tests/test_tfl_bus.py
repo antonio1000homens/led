@@ -26,6 +26,16 @@ def prediction(stop, line, vehicle, time="2026-11-12T20:05:00Z"):
 
 
 class TflBusProviderTests(unittest.TestCase):
+    def test_nonempty_response_without_requested_stop_is_invalid(self):
+        provider = TflBusProvider(opener=lambda request, timeout: Response([{"unexpected": True}]))
+        with self.assertRaisesRegex(ValueError, "requested stop"):
+            provider.fetch_stop("j", NOW)
+
+    def test_empty_response_is_valid_empty_result(self):
+        provider = TflBusProvider(opener=lambda request, timeout: Response([]))
+        result = provider.fetch_stop("j", NOW)
+        self.assertEqual(result["departures"], [])
+
     def test_live_only_multiple_routes_and_exact_stops(self):
         self.assertEqual({k:v["stop_id"] for k,v in DEFAULT_STOPS.items()},
                          {"j":"490015206J", "l":"490015206L"})
