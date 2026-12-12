@@ -121,6 +121,24 @@ class OvenTests(unittest.TestCase):
         self.assertLess(86+30,clock_layout("168:00:00")[0])
         self.assertNotEqual(oven_heat_positions(0),oven_heat_positions(1))
 
+    def test_oven_wordmark_centres_between_icon_and_clock(self):
+        from timer_visuals import OVEN_LABEL_ROWS, OVEN_LABEL_SCALE, oven_label_position
+        self.assertEqual({len(row) for row in OVEN_LABEL_ROWS}, {23})
+        self.assertTrue(all(c in OVEN_SYMBOLS for row in OVEN_LABEL_ROWS for c in row))
+        width = len(OVEN_LABEL_ROWS[0]) * OVEN_LABEL_SCALE
+        height = len(OVEN_LABEL_ROWS) * OVEN_LABEL_SCALE
+        self.assertEqual((width, height), (69, 21))
+        oven_right = 5 + len(OVEN_ROWS[0]) * 2
+        for text in ("00:01", "99:59", "100:00", "10080:00", "168:00:00"):
+            clock_left = clock_layout(text)[0]
+            x, y = oven_label_position(clock_left)
+            left_gap = x - oven_right
+            right_gap = clock_left - x - width
+            self.assertGreaterEqual(left_gap, 8)
+            self.assertGreaterEqual(right_gap, 8)
+            self.assertLessEqual(abs(left_gap - right_gap), 1)
+            self.assertLessEqual(abs(y - (32 - y - height)), 1)
+
     def test_oven_heat_stays_inside_glass_and_moves_smoothly(self):
         from timer_visuals import OVEN_HEAT_ROWS, OVEN_COLORS, OVEN_COLORS_2BIT
         self.assertEqual({len(row) for row in OVEN_ROWS}, {26})
