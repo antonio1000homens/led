@@ -309,7 +309,7 @@ class S3StateStore:
 class Publisher:
     def __init__(self, config, store, rail_provider=None, queue_provider=None, weather_provider=None, utcnow=None,
                  calendar_provider=None, chessington_provider=None, runtime_config_store=None, joke_provider=None,
-                 fact_provider=None, insult_provider=None, bus_provider=None, quotes_provider=None,
+                 fact_provider=None, insult_provider=None, quotes_provider=None,
                  football_provider=None, cubs_provider=None, beavers_provider=None, tfl_bus_provider=None):
         self.config = config
         self.store = store
@@ -588,7 +588,6 @@ class Publisher:
             "fallback_from": data.get("fallback_from"), "stale": stale, "status": status,
             "duration_seconds": config["screen_duration_seconds"] if departures else config["no_services_duration_seconds"],
             "observed_at": observed_at, "departures": departures,
-            "destination_scroll_speed": config["destination_scroll_speed"],
             "display_every_cycles": config.get("display_every_cycles", 1),
         }
 

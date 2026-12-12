@@ -62,3 +62,25 @@ class TflBusProviderTests(unittest.TestCase):
         self.assertEqual(screen["directions"]["l"]["status"],"empty")
         config["j_enabled"] = False
         self.assertNotIn("j", publisher._refresh_buses(state,config,NOW)["data"])
+
+    def test_last_good_cache_expiry_and_route_filter(self):
+        config = default_runtime_config({})["feeds"]["sl7_bus"]
+        config["j_routes"] = "213"
+        publisher = object.__new__(Publisher)
+        def opener(request, timeout):
+            stop = request.full_url.rsplit("/", 2)[-2]
+            return Response([prediction(stop,"SL7","a"),prediction(stop,"213","b")])
+        publisher.tfl_bus_provider = TflBusProvider(opener=opener)
+        state = publisher._refresh_buses({}, config, NOW)
+        def offline(request, timeout):
+            raise TimeoutError("offline")
+        publisher.tfl_bus_provider = TflBusProvider(opener=offline)
+        from datetime import timedelta
+        later = NOW + timedelta(seconds=60)
+        state = publisher._refresh_buses(state, config, later)
+        screen = publisher._bus_combined(state["data"], config, now=later)
+        self.assertEqual([r["route"] for r in screen["directions"]["j"]["departures"]], ["213"])
+        self.assertTrue(screen["directions"]["j"]["stale"])
+        expired = publisher._bus_combined(state["data"], config, now=NOW + timedelta(seconds=181))
+        self.assertTrue(all(side["status"] == "unavailable" and not side["departures"]
+                            for side in expired["directions"].values()))

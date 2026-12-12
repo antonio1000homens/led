@@ -125,6 +125,7 @@ class BusIntroAnimationTests(unittest.TestCase):
         self.assertEqual(
             scope["_display_phase"]({"kind": "bus_intro"}, 7.5), 7.5
         )
+        self.assertEqual(scope["_display_phase"]({"bus_layout": "new_malden_j_l"}, 7.5), 7.5)
         self.assertEqual(
             scope["_display_phase"]({"kind": "football_score"}, 7.5), 7.5
         )

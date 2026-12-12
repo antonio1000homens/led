@@ -2,7 +2,6 @@ import json
 import unittest
 from datetime import datetime, timezone
 
-from transitous_bus import DEFAULT_STOPS, TransitousBusProvider
 from publisher import (
     BUS_INTRO_DISPLAY_WIDTH, BUS_INTRO_EDGE_HOLD_SECONDS,
     Publisher, PublisherConfig, StaticRuntimeConfigStore,
@@ -22,40 +21,6 @@ class Response:
 
 
 class BusProviderTests(unittest.TestCase):
-    def test_default_stop_ids_match_transitous_sl7_platforms(self):
-        self.assertEqual(
-            {key: value["stop_id"] for key, value in DEFAULT_STOPS.items()},
-            {
-                "heathrow": "gb-great-britain_4900801619",
-                "new-malden": "gb-great-britain_490015206J",
-            },
-        )
-
-    def test_fetch_filters_route_deduplicates_and_normalises(self):
-        calls = []
-        payload = [{
-            "routeShortName": "SL7", "tripId": "trip-1", "headsign": "West Croydon",
-            "place": {"scheduledDeparture": "2026-10-11T20:10:00Z", "departure": "2026-10-11T20:11:00Z"},
-        }, {
-            "routeShortName": "X26", "tripId": "other", "headsign": "Kingston",
-            "place": {"scheduledDeparture": "2026-10-11T20:05:00Z"},
-        }, {
-            "routeShortName": "SL7", "tripId": "trip-1", "headsign": "duplicate",
-            "place": {"scheduledDeparture": "2026-10-11T20:12:00Z"},
-        }]
-        def opener(request, timeout):
-            calls.append((request.full_url, request.headers["User-agent"], timeout))
-            return Response(payload)
-
-        provider = TransitousBusProvider(
-            stops={"test": {"name": "Test", "stop_id": "stop-1"}}, opener=opener)
-        result = provider.fetch(datetime(2026, 10, 11, 20, 0, tzinfo=timezone.utc))
-        self.assertEqual(len(calls), 1)
-        self.assertIn("stopId=stop-1", calls[0][0])
-        self.assertEqual(result["test"]["departures"][0]["trip_id"], "trip-1")
-        self.assertEqual(result["test"]["departures"][0]["estimated"], "2026-10-11T20:11:00Z")
-        self.assertEqual(len(result["test"]["departures"]), 1)
-
     def test_publisher_emits_backend_bus_screens_when_enabled(self):
         class Store:
             def __init__(self):
@@ -118,7 +83,7 @@ class BusProviderTests(unittest.TestCase):
         )
         self.assertAlmostEqual(intro["duration_seconds"], no_caption["duration_seconds"])
 
-        # Turning off the animation keeps both departure pages and their order.
+        # Turning off the animation keeps the combined departures page.
         runtime["feeds"]["sl7_bus"]["bus_intro_enabled"] = False
         without_intro = Publisher(
             PublisherConfig("bucket", "token", thorpe_park_source="off", weather_source="off"), Store(),
