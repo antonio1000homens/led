@@ -121,6 +121,36 @@ class OvenTests(unittest.TestCase):
         self.assertLess(86+30,clock_layout("168:00:00")[0])
         self.assertNotEqual(oven_heat_positions(0),oven_heat_positions(1))
 
+    def test_oven_heat_stays_inside_glass_and_moves_smoothly(self):
+        from timer_visuals import OVEN_HEAT_ROWS, OVEN_COLORS, OVEN_COLORS_2BIT
+        self.assertEqual({len(row) for row in OVEN_ROWS}, {26})
+        self.assertEqual(len(OVEN_ROWS), 14)
+        self.assertEqual(len(OVEN_COLORS), len(OVEN_SYMBOLS))
+        self.assertEqual(len(OVEN_COLORS_2BIT), len(OVEN_SYMBOLS))
+        width = max(map(len, OVEN_HEAT_ROWS)) * 2
+        height = len(OVEN_HEAT_ROWS) * 2
+        previous = None
+        observed = [set(), set(), set()]
+        for tick in range(17):
+            # Sample just inside each animation interval to avoid float ties.
+            positions = oven_heat_positions((tick + 0.1) / 6)
+            self.assertEqual(len(positions), 3)
+            self.assertEqual(len(set(positions)), 3)
+            for index, (x, y) in enumerate(positions):
+                observed[index].add(y)
+                if previous is not None:
+                    self.assertEqual(x, previous[index][0])
+                    self.assertLessEqual(abs(y - previous[index][1]), 1)
+                # Every pixel of the moving tile lies on the transparent
+                # window, so it cannot overwrite controls or heating coils.
+                for py in range(y, y + height):
+                    for px in range(x, x + width):
+                        self.assertEqual(OVEN_ROWS[(py - 4) // 2][(px - 5) // 2], ".")
+                self.assertLess(x + width, clock_layout("168:00:00")[0])
+            previous = positions
+        self.assertTrue(all(len(values) == 5 for values in observed))
+        self.assertEqual(oven_heat_positions(0), oven_heat_positions(8 / 6))
+
     def test_concurrent_flash_is_queued_with_timer_gap(self):
         flash = FlashState(enabled=True, duration_seconds=5, queue_concurrent=True)
         event = {"id":"a","type":"reminder","event":"due","label":"A",
