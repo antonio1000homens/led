@@ -461,6 +461,11 @@ def _same_match_session(previous, incoming):
             and abs(old_source - new_source) <= 4 * 60 * 60 * 1000)
 
 
+def _session_identity(screen):
+    """Stable-enough local identity for suppressing replayed full-time cards."""
+    return _session_details(screen)
+
+
 def _strong_same_match_session(previous, incoming):
     old_date, old_kickoff, old_opponent, old_ids = _session_details(previous)
     new_date, new_kickoff, new_opponent, new_ids = _session_details(incoming)
@@ -1184,7 +1189,20 @@ class FootballPresentationQueue:
 
     def __init__(self):
         self._pending = []
+        self._presented_posts = []
         self.last_update = "none"
+
+    def mark_presented(self, screen):
+        """Remember a final already shown so periodic producer refreshes do not replay it."""
+        if not isinstance(screen, dict) or screen.get("status") != "POST":
+            return False
+        key = (screen.get("team_key"), _session_identity(screen))
+        if key in self._presented_posts:
+            return False
+        self._presented_posts.append(key)
+        if len(self._presented_posts) > 8:
+            self._presented_posts.pop(0)
+        return True
 
     def accept_snapshot(self, state, topic, payload, now_epoch=None,
                         presenting_screen=None):
@@ -1226,6 +1244,8 @@ class FootballPresentationQueue:
         elif screen.get("status") == "POST":
             if screen.get("presentation_update") == "data_refresh":
                 self.last_update = "post_refresh"
+            elif (screen.get("team_key"), _session_identity(screen)) in self._presented_posts:
+                self.last_update = "post_already_presented"
             else:
                 self.last_update = "post_event"
                 self.schedule_screen(screen)
@@ -1289,6 +1309,8 @@ class FootballPresentationQueue:
         """Keep the latest pending result once per team/match until eligible."""
         team_key = screen.get("team_key")
         if not _valid_team_key(team_key):
+            return False
+        if ((team_key, _session_identity(screen)) in self._presented_posts):
             return False
         for index, pending in enumerate(self._pending):
             if (isinstance(pending, dict)

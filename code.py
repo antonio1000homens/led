@@ -493,6 +493,8 @@ def _start_football_presentation(pending):
         team_key = next_screen.get("team_key")
         if football_post_expired(next_screen, epoch_now):
             return False
+        if next_screen.get("status") == "POST":
+            football_presentations.mark_presented(next_screen)
     else:
         team_key = pending
         next_screen = football_screens.screen_for_team(team_key, epoch_now)

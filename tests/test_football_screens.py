@@ -916,7 +916,7 @@ process.stdout.write(JSON.stringify(results));
         self.assertEqual(queue.pop(self.now)["status"], "POST")
         self.assertIsNone(state.screen_for_team("millwall", self.now))
 
-    def test_republished_post_is_a_new_one_shot_and_is_not_cached(self):
+    def test_republished_post_does_not_repeat_after_it_was_presented(self):
         state = FootballScreenState()
         queue = FootballPresentationQueue()
         first = snapshot(
@@ -926,14 +926,16 @@ process.stdout.write(JSON.stringify(results));
         self.assertTrue(queue.accept_snapshot(
             state, "led/football/millwall", first, self.now
         ))
-        self.assertEqual(queue.pop(self.now)["status"], "POST")
+        shown = queue.pop(self.now)
+        self.assertEqual(shown["status"], "POST")
+        queue.mark_presented(shown)
         refresh = dict(first, published_at="2026-10-26T20:05:00Z")
         self.assertTrue(queue.accept_snapshot(
             state, "led/football/millwall", refresh,
             epoch(refresh["published_at"]),
         ))
-        self.assertEqual(queue.last_update, "post_event")
-        self.assertEqual(queue.pop(self.now)["status"], "POST")
+        self.assertEqual(queue.last_update, "post_already_presented")
+        self.assertIsNone(queue.pop(self.now))
         self.assertIsNone(state.screen_for_team("millwall", self.now))
         self.assertEqual(state.rotation_screens(self.now), [])
 
