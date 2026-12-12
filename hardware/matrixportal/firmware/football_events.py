@@ -1,6 +1,7 @@
 """Bounded, nonblocking football transition overlays (issue #358)."""
 from football_screens import _normalize, _same_match_session, FOOTBALL_TEAM_COLORS, FOOTBALL_TEAMS
 from football_ball import ROWS as BALL_ROWS
+from math import sin, pi
 
 LABELS = {
     "goal": "GOAL! GOAL! GOAL!", "started": "GAME STARTED", "half_time": "HALF TIME",
@@ -235,6 +236,22 @@ def overlay_color(screen, phase):
     alternate = (255, 170, 0) if base == (255, 255, 255) else (255, 255, 255)
     return alternate if int(max(0, phase) * 2) % 2 else base
 
+def celebration_position(screen, phase):
+    """Move the whole celebration card; other event cards remain stationary."""
+    if screen.get("event_kind") != "goal" or screen.get("score_only"):
+        return (0, 0)
+    duration = max(1, screen.get("duration_seconds", 4))
+    progress = min(1.0, max(0.0, phase / duration))
+    if progress < 0.2:
+        return (int(256 * (1 - progress / 0.2)), 0)
+    if progress >= 0.8:
+        return (-int(256 * (progress - 0.8) / 0.2 + 0.000001), 0)
+    # Two gentle bounces while the words are centred. Reserve one pixel
+    # above/below the artwork so the text and score never get cropped.
+    bounce = (progress - 0.2) / 0.6
+    return (0, int(round(sin(bounce * 4 * pi))))
+
+
 def draw_overlay(pixel, screen):
     """Emit indexed pixels into the same 256x32 bitmap used by the hardware."""
     def text(value, y, sx, sy, ink):
@@ -250,11 +267,12 @@ def draw_overlay(pixel, screen):
     title = screen["title"]
     score = screen.get("score")
     sx = min(6, max(1, 216 // (6 * len(title))))
-    text(title, 1 if score else 2, sx, 3 if score else 4, 1)
+    moving = screen.get("event_kind") == "goal" and not screen.get("score_only")
+    text(title, 2 if moving or not score else 1, sx, 3 if score else 4, 1)
     if score:
         scorer = str(screen.get("scorer") or "").upper()[:24]
         footer = (scorer + " " if scorer else "") + "{} - {}".format(*score)
-        text(footer, 25, 1, 1, 2)
+        text(footer, 24 if moving else 25, 1, 1, 2)
     if len(title) <= 8:
         for y, row in enumerate(BALL_ROWS):
             for x, ch in enumerate(row):
