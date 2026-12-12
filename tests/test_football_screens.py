@@ -1611,8 +1611,39 @@ class FootballEventOverlayTests(unittest.TestCase):
                   previous_home_score=0, previous_away_score=0)
         self.assertEqual(len(self.queue.pending), 1)
         event, phase = self.queue.current(2, self.now+2)
-        self.assertEqual((event["title"], phase), ("GOAL!", 0))
+        self.assertEqual((event["title"], phase), ("GOAL! GOAL! GOAL!", 0))
+        self.assertFalse(event["score_only"])
         self.assertIsNone(self.queue.current(6, self.now+6)[0])
+    def test_opponent_goal_is_score_only_and_confirmation_does_not_replay(self):
+        self.send(0, 0)
+        self.send(1, 0, 1)
+        self.send(2, 0, 1, provider="goalapi", event_id="opponent",
+                  event_type="goal.scored", previous_home_score=0, previous_away_score=0)
+        self.assertEqual(len(self.queue.pending), 1)
+        event, phase = self.queue.current(2, self.now+2)
+        self.assertTrue(event["score_only"])
+        self.assertEqual(event["score"], (0, 1))
+        self.assertEqual(event["goal_side"], "away")
+        self.assertEqual(event["duration_seconds"], 3)
+        self.assertEqual(phase, 0)
+        self.assertIsNone(self.queue.current(5, self.now+5)[0])
+
+    def test_tracked_away_goal_celebrates_and_home_goal_does_not(self):
+        self.send(0, 0, team_homeaway="away", homeaway="away")
+        self.send(1, 0, 1, team_homeaway="away", homeaway="away")
+        self.send(2, 1, 1, team_homeaway="away", homeaway="away")
+        self.assertEqual([e["score_only"] for e in self.queue.pending], [False, True])
+        self.assertEqual(self.queue.pending[0]["title"], "GOAL! GOAL! GOAL!")
+
+    def test_opponent_goal_correction_cancels_flash(self):
+        self.send(0, 0)
+        self.send(1, 0, 1, provider="goalapi", event_id="opponent",
+                  event_type="goal.scored", previous_home_score=0, previous_away_score=0)
+        self.assertTrue(self.queue.current(1, self.now+1)[0]["score_only"])
+        self.send(2, 0, provider="goalapi", event_id="var", event_type="score.changed")
+        self.assertIsNone(self.queue.active)
+        self.assertEqual([e["title"] for e in self.queue.pending], ["SCORE CORRECTED"])
+
     def test_goalapi_first_and_lagging_tracker(self):
         self.send(0, 0)
         self.send(1, 1, provider="goalapi", event_id="a", event_type="goal.scored",
