@@ -74,6 +74,30 @@ class Sl7ColumnTests(unittest.TestCase):
         self.assertIn(mock.call("Due in", 170, 8, (255, 170, 0)), calls)
         self.assertIn(mock.call("4m", 205, 8, (255, 255, 255)), calls)
 
+    def test_new_malden_matrix_and_fixture_use_same_columns(self):
+        from datetime import datetime, timezone
+        now = int(datetime(2026, 10, 13, 15, 0, tzinfo=timezone.utc).timestamp())
+        screen = {"kind": "bus_departures_combined", "bus_layout": "new_malden_j_l",
+                  "directions": {"j": {"status": "ok", "observed_at": "2026-10-13T15:00:00Z",
+                    "departures": [{"route": "SL7", "destination": "Croydon",
+                      "time_basis": "live_prediction", "estimated": "2026-10-13T15:02:00Z"}]},
+                    "l": {"status": "disabled"}}}
+        matrix = led_display.MatrixDisplay.__new__(led_display.MatrixDisplay)
+        matrix._label = mock.Mock()
+        group = []
+        matrix._bus_departures_split(group, screen, now, 0, "16:00")
+        self.assertIn(mock.call(group, "SL7", 0xFFAA00, 1, 11), matrix._label.call_args_list)
+        self.assertIn(mock.call(group, "Croydon", 0xFFAA00, 27, 11), matrix._label.call_args_list)
+        self.assertIn(mock.call(group, "2m", 0xFFAA00, 100, 11), matrix._label.call_args_list)
+        self.assertIn(mock.call(group, "16:00", 0xFFAA00, 224, 3), matrix._label.call_args_list)
+        self.assertIn(mock.call(group, "OFF", 0xFFFFFF, 129, 11), matrix._label.call_args_list)
+        fixture = led_display.FixtureDisplay.__new__(led_display.FixtureDisplay)
+        fixture._text = mock.Mock()
+        fixture._draw_screen(screen, 0, clock_time="16:00", now_epoch=now)
+        self.assertIn(mock.call("2m", 100, 8, (255, 170, 0)), fixture._text.call_args_list)
+        self.assertIn(mock.call("16:00", 224, 0, (255, 170, 0)), fixture._text.call_args_list)
+        self.assertIn(mock.call("OFF", 129, 8, (255, 255, 255)), fixture._text.call_args_list)
+
     def test_browser_simulator_has_matching_time_first_columns(self):
         simulator = (Path(__file__).parents[1] / "simulator/index.html").read_text()
         split = simulator.split("function drawSplitSl7(screen)", 1)[1].split(

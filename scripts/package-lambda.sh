@@ -25,7 +25,6 @@ cp \
   "${ROOT_DIR}/backend/random_facts.py" \
   "${ROOT_DIR}/backend/insults.py" \
   "${ROOT_DIR}/backend/zenquotes.py" \
-  "${ROOT_DIR}/backend/transitous_bus.py" \
   "${ROOT_DIR}/backend/tfl_bus.py" \
   "${ROOT_DIR}/backend/departure_filter.py" \
   "${ROOT_DIR}/backend/todoist.py" \

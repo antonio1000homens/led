@@ -62,7 +62,7 @@ class DeploymentStaticTests(unittest.TestCase):
     def test_sl7_bus_uses_https_and_rejects_mqtt_override(self):
         mqtt = (ROOT / "hardware" / "matrixportal" / "firmware" / "mqtt_screens.py").read_text()
         bus = (ROOT / "hardware" / "matrixportal" / "firmware" / "bus_departures.py").read_text()
-        provider = (ROOT / "backend" / "transitous_bus.py").read_text()
+        provider = (ROOT / "backend" / "tfl_bus.py").read_text()
         rotation = (ROOT / "hardware" / "matrixportal" / "firmware" / "screen_client.py").read_text()
         code = (ROOT / "code.py").read_text()
         admin = (ROOT / "simulator" / "admin.html").read_text()
@@ -71,11 +71,15 @@ class DeploymentStaticTests(unittest.TestCase):
         self.assertNotIn("mqtt_screens.configure_bus", code)
         self.assertIn('item.get("kind") != "bus_departures"', rotation)
         self.assertIn("TfL live arrivals · HTTPS API", admin)
-        self.assertIn("Transitous · HTTPS API (current rollout source)", admin)
-        self.assertIn("provider:['SL7 arrivals provider'", admin)
+        self.assertNotIn("provider:['SL7 arrivals provider'", admin)
+        self.assertIn("Stop J", admin)
+        self.assertIn("Stop L", admin)
         self.assertIn('STOP_KEYS = ("heathrow", "new-malden")', bus)
-        self.assertIn("TransitousBusProvider", provider)
-        self.assertIn("api.transitous.org/api", provider)
+        self.assertIn("TflBusProvider", provider)
+        self.assertIn("490015206J", provider)
+        self.assertIn("490015206L", provider)
+        self.assertNotIn("4900801619", provider)
+        self.assertFalse((ROOT / "backend" / "transitous_bus.py").exists())
 
     def test_sl7_split_columns_use_nonoverlapping_four_row_layout(self):
         display = (ROOT / "hardware/matrixportal/firmware/display.py").read_text()
@@ -93,8 +97,8 @@ class DeploymentStaticTests(unittest.TestCase):
         self.assertIn("function drawSplitSl7(screen)", simulator)
         self.assertIn("const y = (8 + i * 8)", simulator)
         self.assertIn("drawSplitSl7(screen)", simulator)
-        self.assertIn("layout_mode", runtime)
-        self.assertIn("Side-by-side (default)", admin)
+        self.assertIn("j_enabled", runtime)
+        self.assertIn("LEFT New Malden Stop J, RIGHT Stop L", admin)
         self.assertIn('screens.append(self._bus_combined(', publisher)
 
     def test_simulator_renders_and_previews_bin_collection_screens(self):

@@ -771,6 +771,8 @@ heap_trace_samples = 0
 
 
 def _display_phase(screen, phase):
+    if screen.get("bus_layout") == "new_malden_j_l":
+        return phase
     if screen.get("display_group") == "static_feeds" or screen.get("kind") in ("dad_joke", "random_fact", "insult_of_hour", "quotes", "today"):
         return phase
     if screen.get("kind") == "flash":
