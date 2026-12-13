@@ -273,8 +273,8 @@ def _new_malden_row_fields(row):
                 (0xFFAA00, 0xFFAA00, 0xFFFFFF, 0xFFFFFF))]
 
 
-def new_malden_bus_rows(screen, now_epoch=None, phase=0):
-    """Live-only J/L columns: first bus pinned, remaining two rows cycle."""
+def new_malden_bus_columns(screen, now_epoch=None):
+    """Live-only J/L columns, ranked after expired predictions are removed."""
     columns = []
     for key, x in (("j", 0), ("l", 128)):
         side = (screen.get("directions") or {}).get(key) or {}
@@ -305,11 +305,47 @@ def new_malden_bus_rows(screen, now_epoch=None, phase=0):
                                  ordinal_label(len(rows) + 1)))
             if not rows:
                 status = "empty"
-        pause = max(1, int(screen.get("upcoming_bus_pause_seconds", 2)))
-        start = int(max(0, phase or 0) / pause) % max(1, len(rows) - 2)
-        visible = rows[:1] + rows[1 + start:3 + start]
-        columns.append((x, "New Malden " + key.upper(), status, stale, visible))
+        columns.append((x, "New Malden " + key.upper(), status, stale, rows))
     return columns
+
+
+def new_malden_upcoming_positions(count, phase, pause=2):
+    """Use the train's exact scroll state; return (absolute rank index, top y)."""
+    upcoming = max(0, count - 1)
+    start, progress, reset = departure_scroll_state(phase, upcoming, pause, visible_rows=2)
+    if reset is None:
+        return []
+    if reset > 0:
+        positions = [(index + 1, 32 - int(reset * 16) + index * 8)
+                     for index in range(min(2, upcoming))]
+    else:
+        positions = [(index + 1, 16 + (index - start) * 8 - int(progress * 8))
+                     for index in range(start, min(upcoming, start + 3))]
+    return [(index, y) for index, y in positions if y < 32 and y + 7 > 16]
+
+
+def new_malden_bus_rows(screen, now_epoch=None, phase=0):
+    """Visible rows, including partially entering/leaving rows during a slide."""
+    pause = screen.get("upcoming_bus_pause_seconds", 2)
+    return [(x, title, status, stale, rows[:1] + [
+        rows[index] for index, _ in new_malden_upcoming_positions(len(rows), phase, pause)
+    ]) for x, title, status, stale, rows in new_malden_bus_columns(screen, now_epoch)]
+
+
+def _new_malden_motion_counts(screen):
+    return [max(0, len(side.get("departures") or ()) - 3)
+            for side in (screen.get("directions") or {}).values()
+            if side.get("status") not in ("disabled", "unavailable")]
+
+
+def _new_malden_rows_moving(screen, phase):
+    pause = screen.get("upcoming_bus_pause_seconds", 2)
+    for max_start in _new_malden_motion_counts(screen):
+        if max_start:
+            _, progress, reset = departure_scroll_state(phase, max_start + 2, pause, visible_rows=2)
+            if progress > 0 or reset is None or reset > 0:
+                return True
+    return False
 
 
 def split_sl7_rows(screen, now_epoch=None):
@@ -1945,6 +1981,8 @@ class MatrixDisplay:
                 return "football_goal"
             if screen.get("status") in ("IN", "POST"):
                 return "football_team_color"
+        if kind == "bus_departures_combined" and screen.get("bus_layout") == "new_malden_j_l":
+            return "departures_calling" if _new_malden_rows_moving(screen, phase) else None
         if kind == "flash":
             return "queue_rows"
         if kind == "hp_printer_flash":
@@ -2024,6 +2062,8 @@ class MatrixDisplay:
         ):
             return 0
         animation_class = self._animation_class(screen, phase)
+        if screen.get("bus_layout") == "new_malden_j_l" and animation_class is None:
+            return 0
         if animation_class == "football_team_color":
             return min(TODAY_DATE_ANIMATION_FPS, MATRIX_REFRESH_FPS)
         if MATRIX_ANIMATION_PROFILE == "baseline":
@@ -2044,6 +2084,14 @@ class MatrixDisplay:
         if kind == "alexa_timer":
             return (1.0 / max(1, MATRIX_REFRESH_FPS)
                     if screen.get("state") in ("running", "complete") else 1.0)
+        if screen.get("bus_layout") == "new_malden_j_l":
+            pause = screen.get("upcoming_bus_pause_seconds", 2)
+            nearest = 1.0  # Keep the clock and countdown current between slides.
+            for max_start in _new_malden_motion_counts(screen):
+                if max_start:
+                    nearest = min(nearest, _next_departure_rows_boundary(phase, max_start, pause))
+            # Wake just after an exact hold boundary, not a second into the slide.
+            return min(0.05, nearest) if _new_malden_rows_moving(screen, phase + 0.01) else max(0.05, nearest)
         if kind == "today":
             return 1.0  # Update the clock without animating or rebuilding unchanged text.
         if kind == "football_score" and screen.get("status") == "PRE":
@@ -3680,22 +3728,84 @@ class MatrixDisplay:
             if status:
                 self._label(group, status[:6], color, max(218, _right_aligned_x(status[:6], DISPLAY_WIDTH)), y)
 
+    def _new_malden_fixed(self, group, columns, clock_time):
+        for x, title, status, stale, rows in columns:
+            self._label(group, title, 0xFF3300 if stale else 0xFFAA00, x + 1, 3)
+            if stale:
+                self._label(group, "!", 0xFF3300, x + 78, 3)
+            if x == 128:
+                self._label(group, clock_time[:5], 0xFFAA00, x + 96, 3)
+            if not rows:
+                self._label(group, "OFF" if status == "disabled" else "Unavailable" if status == "unavailable" else "No live buses",
+                            0xFF3300 if stale else 0xFFFFFF, x + 1, 11)
+            else:
+                for offset, value, color in _new_malden_row_fields(rows[0]):
+                    self._label(group, value, color, x + offset, 11)
+
+    def _show_new_malden_bus(self, screen, now_epoch, phase, clock_time):
+        """Cache row groups like rail departures; move only lower rows each frame."""
+        import displayio
+
+        columns = new_malden_bus_columns(screen, now_epoch)
+        key = (columns, clock_time)
+        scene = getattr(self, "_new_malden_bus_scene", None)
+        built = scene is None or scene[0] != key
+        if built:
+            root = displayio.Group()
+            groups = []
+            for x, title, status, stale, rows in columns:
+                upcoming = []
+                # Three reusable row slots per stop, independent of feed size.
+                for _ in range(min(3, max(0, len(rows) - 1))):
+                    row_group = displayio.Group(y=40)
+                    labels = [self._label(row_group, "", color, x + offset, 3)
+                              for (offset, _width), color in zip(
+                                  NEW_MALDEN_ROW_FIELDS, (0xFFAA00, 0xFFAA00, 0xFFFFFF, 0xFFFFFF))]
+                    root.append(row_group)
+                    upcoming.append([row_group, labels, None])
+                groups.append(upcoming)
+            self._mask(root, 0, 0, DISPLAY_WIDTH, 16)
+            self._new_malden_fixed(root, columns, clock_time)
+            scene = (key, root, groups)
+            self._new_malden_bus_scene = scene
+        _, root, groups = scene
+        changed = built
+        pause = screen.get("upcoming_bus_pause_seconds", 2)
+        for column, slots in zip(columns, groups):
+            rows = column[4]
+            positions = new_malden_upcoming_positions(len(rows), phase, pause)
+            for slot_index, slot in enumerate(slots):
+                row_group, labels, last_row = slot
+                y = 40
+                if slot_index < len(positions):
+                    index, y = positions[slot_index]
+                    row = rows[index]
+                    if last_row != row:
+                        for label, (_offset, value, _color) in zip(labels, _new_malden_row_fields(row)):
+                            label.text = value
+                        slot[2] = row
+                        changed = True
+                if row_group.y != y:
+                    row_group.y = y
+                    changed = True
+        if self.display.root_group is not root:
+            self._present(root)
+        elif changed:
+            self._refresh("bus_departures_combined")
+
     def _bus_departures_split(self, group, screen, now_epoch=None, phase=0, clock_time="--:--"):
-        """Two independent 128-pixel columns, each with a heading + 3 rows."""
+        """Legacy split timetable and single-frame bus rendering for tests."""
         if screen.get("bus_layout") == "new_malden_j_l":
-            for x, title, status, stale, rows in new_malden_bus_rows(screen, now_epoch, phase):
-                self._label(group, title, 0xFF3300 if stale else 0xFFAA00, x + 1, 3)
-                if stale:
-                    self._label(group, "!", 0xFF3300, x + 78, 3)
-                if x == 128:
-                    self._label(group, clock_time[:5], 0xFFAA00, x + 96, 3)
-                if not rows:
-                    self._label(group, "OFF" if status == "disabled" else "Unavailable" if status == "unavailable" else "No live buses",
-                                0xFF3300 if stale else 0xFFFFFF, x + 1, 11)
-                for index, row in enumerate(rows):
-                    y = 11 + index * 8
-                    for offset, value, color in _new_malden_row_fields(row):
-                        self._label(group, value, color, x + offset, y)
+            columns = new_malden_bus_columns(screen, now_epoch)
+            clipped = False
+            for x, title, status, stale, rows in columns:
+                for index, y in new_malden_upcoming_positions(len(rows), phase, screen.get("upcoming_bus_pause_seconds", 2)):
+                    clipped = clipped or y < 16
+                    for offset, value, color in _new_malden_row_fields(rows[index]):
+                        self._label(group, value, color, x + offset, y + 3)
+            if clipped:
+                self._mask(group, 0, 0, DISPLAY_WIDTH, 16)
+            self._new_malden_fixed(group, columns, clock_time)
             return
         for x, title, status, stale, rows in split_sl7_rows(screen, now_epoch):
             self._label(group, title, 0xFF3300 if stale else 0xFFAA00, x + 1, 3)
@@ -5316,6 +5426,8 @@ class MatrixDisplay:
 
         empty_state = screen.get("empty_state")
         kind = screen.get("kind")
+        if kind != "bus_departures_combined" or screen.get("bus_layout") != "new_malden_j_l":
+            self._new_malden_bus_scene = None
         if not empty_state and kind == "alexa_timer":
             self._show_alexa_timer(screen, phase)
             return
@@ -5454,6 +5566,9 @@ class MatrixDisplay:
             return
 
         if not empty_state and kind == "bus_departures_combined":
+            if screen.get("bus_layout") == "new_malden_j_l":
+                self._show_new_malden_bus(screen, now_epoch, phase, clock_time)
+                return
             group = displayio.Group()
             self._bus_departures_split(group, screen, now_epoch, phase, clock_time)
             self._present(group)
@@ -6389,7 +6504,15 @@ class FixtureDisplay:
             self._clear_rows(0, 8)
             self._text(_clip(screen.get("title") or "THORPE PARK", 30), 0, 0, (255, 100, 0))
         elif kind == "bus_departures_combined" and screen.get("bus_layout") == "new_malden_j_l":
-            for x, title, status, stale, rows in new_malden_bus_rows(screen, now_epoch, phase):
+            columns = new_malden_bus_columns(screen, now_epoch)
+            for x, title, status, stale, rows in columns:
+                for index, y in new_malden_upcoming_positions(len(rows), phase, screen.get("upcoming_bus_pause_seconds", 2)):
+                    for offset, value, color in _new_malden_row_fields(rows[index]):
+                        self._text(value, x + offset, y, _rgb_tuple(color))
+            if any(y < 16 for column in columns for _, y in new_malden_upcoming_positions(
+                    len(column[4]), phase, screen.get("upcoming_bus_pause_seconds", 2))):
+                self._clear_rows(0, 16)
+            for x, title, status, stale, rows in columns:
                 self._text(title, x + 1, 0, (255, 51, 0) if stale else (255, 170, 0))
                 if stale:
                     self._text("!", x + 78, 0, (255, 51, 0))
@@ -6398,10 +6521,9 @@ class FixtureDisplay:
                 if not rows:
                     self._text("OFF" if status == "disabled" else "Unavailable" if status == "unavailable" else "No live buses",
                                x + 1, 8, (255, 51, 0) if stale else (255, 255, 255))
-                for index, row in enumerate(rows):
-                    y = 8 + index * 8
-                    for offset, value, color in _new_malden_row_fields(row):
-                        self._text(value, x + offset, y, _rgb_tuple(color))
+                else:
+                    for offset, value, color in _new_malden_row_fields(rows[0]):
+                        self._text(value, x + offset, 8, _rgb_tuple(color))
         elif kind == "bus_departures_combined":
             for x, title, status, stale, rows in split_sl7_rows(screen, now_epoch):
                 self._text(title, x + 1, 0, (255, 51, 0) if stale else (255, 170, 0))

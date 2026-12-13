@@ -36,7 +36,7 @@ from tfl_bus import TflBusProvider
 from football_calendar import (
     GoogleCalendarFixtureProvider, PublicICalFixtureProvider, TEAM_NAMES as FOOTBALL_TEAM_NAMES,
 )
-from formatting import prepare_rail_presentation, todoist_effective_duration
+from formatting import prepare_rail_presentation, todoist_effective_duration, departure_scroll_duration
 from departure_filter import filter_train_services
 from object_storage import create_json_object_store
 
@@ -642,8 +642,9 @@ class Publisher:
             "stale_after_seconds": config["stale_after_seconds"],
             "upcoming_bus_pause_seconds": config.get("upcoming_bus_pause_seconds", 2),
             "duration_seconds": max(config["screen_duration_seconds"],
-                max((max(0, len(value["departures"]) - 2) for value in active), default=0)
-                * config.get("upcoming_bus_pause_seconds", 2)) if has_departures
+                max((departure_scroll_duration(max(0, len(value["departures"]) - 1),
+                    config.get("upcoming_bus_pause_seconds", 2), visible_rows=2)
+                     for value in active), default=0)) if has_departures
                 else config["no_services_duration_seconds"],
             "directions": directions,
             "display_every_cycles": config.get("display_every_cycles", 1),

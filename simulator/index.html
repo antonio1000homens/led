@@ -1723,9 +1723,20 @@
             due:remaining <= 60000 ? 'Due' : Math.min(999,Math.ceil(remaining/60000))+'m'};
         });
         if (!rows.length && status === 'ok') status = 'empty';
-        const start = Math.floor(Math.max(0,phase || 0)/Math.max(1,screen.upcoming_bus_pause_seconds || 2)) % Math.max(1,rows.length-2);
-        return {x:i*128,title:'New Malden '+key.toUpperCase(),status,stale,rows:rows.slice(0,1).concat(rows.slice(1+start,3+start))};
+        return {x:i*128,title:'New Malden '+key.toUpperCase(),status,stale,rows};
       });
+    }
+    function newMaldenUpcomingPositions(count,phase,pause=2) {
+      const upcoming=Math.max(0,count-1);
+      const scroll=departureScrollState(phase,upcoming,pause,2);
+      const positions=[];
+      if (scroll.resetProgress===null) return positions;
+      if (scroll.resetProgress>0) {
+        for (let i=0;i<Math.min(2,upcoming);i++) positions.push([i+1,32-Math.floor(scroll.resetProgress*16)+i*8]);
+      } else {
+        for (let i=scroll.start;i<Math.min(upcoming,scroll.start+3);i++) positions.push([i+1,16+(i-scroll.start)*8-Math.floor(scroll.progress*8)]);
+      }
+      return positions.filter(([,y])=>y<32 && y+7>16);
     }
     function drawNewMaldenBus(screen, phase, clock) {
       newMaldenBusRows(screen, phase).forEach(side => {
@@ -1738,14 +1749,20 @@
           context.fillStyle = side.stale ? '#ff3300' : '#ffffff';
           drawLedText(side.status==='disabled'?'OFF':side.status==='unavailable'?'Unavailable':'No live buses',x+FONT_PIXEL_SCALE,8*FONT_PIXEL_SCALE);
         }
-        side.rows.forEach((row,i) => {
-          const y=(8+i*8)*FONT_PIXEL_SCALE;
+        const drawRow=(row,top) => {
           const first=row.ordinal==='1st';
           [[row.ordinal,1,'#ffaa00'],[row.route,26,'#ffaa00'],[row.dest,51,'#ffffff'],[row.due,102,'#ffffff']].forEach(([value,offset,color]) => {
             context.fillStyle=first?'#00aaff':color;
-            drawLedText(value,x+offset*FONT_PIXEL_SCALE,y);
+            drawLedText(value,x+offset*FONT_PIXEL_SCALE,top*FONT_PIXEL_SCALE);
           });
-        });
+        };
+        if (side.rows.length) drawRow(side.rows[0],8);
+        context.save();
+        context.beginPath();
+        context.rect(x,16*FONT_PIXEL_SCALE,128*FONT_PIXEL_SCALE,16*FONT_PIXEL_SCALE);
+        context.clip();
+        newMaldenUpcomingPositions(side.rows.length,phase,screen.upcoming_bus_pause_seconds).forEach(([index,y])=>drawRow(side.rows[index],y));
+        context.restore();
       });
     }
     function drawSplitSl7(screen) {
