@@ -96,7 +96,7 @@ class AdminNavigationTests(unittest.TestCase):
             "departures", "steam_train", "sl7_bus", "weather", "today",
             "queue_times", "thorpe_park", "chessington", "calendar",
             "flash", "recycling", "dad_joke", "insult_of_hour",
-            "random_fact", "quotes", "future_static_feed",
+            "random_fact", "quotes", "energy_budgets", "future_static_feed",
         )
         return {
             "feeds": {name: {"enabled": True} for name in ids},
@@ -140,6 +140,24 @@ class AdminNavigationTests(unittest.TestCase):
         self.assertEqual(lookup["screen/today"]["view"], "today")
         self.assertEqual(lookup["screen/weather-next-24-hours"]["view"], "weather")
         self.assertEqual(lookup["screen/future_static_feed"]["view"], "future_static_feed")
+        self.assertEqual(lookup["screen/energy_budgets"]["view"], "energy_budgets")
+        mqtt_group = next(group for group in result if group["label"] == "MQTT & notifications")
+        self.assertEqual(
+            next(item["label"] for item in mqtt_group["items"] if item["view"] == "energy_budgets"),
+            "Energy cost budgets",
+        )
+
+    def test_energy_budget_controls_use_optional_gbp_inputs(self):
+        for fragment in (
+            "type==='money'",
+            "step=\"0.01\"",
+            "Budgets compare with Bright usage costs and exclude standing charges",
+            "result[field]=null",
+            "daily_electricity_budget_gbp",
+            "weekly_gas_budget_gbp",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, ADMIN)
 
     def test_queue_health_is_unavailable_when_status_cannot_be_loaded(self):
         start = ADMIN.index("function queueMemberIds(){")

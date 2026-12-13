@@ -269,6 +269,17 @@ def _status_payload(config: dict[str, Any], status_store: StatusStore) -> dict[s
     feeds = {}
     for feed_id, definition in FEED_REGISTRY.items():
         effective = config["feeds"][feed_id]
+        if definition.get("settings_only"):
+            feeds[feed_id] = {
+                "enabled": True,
+                "provider": definition["provider"],
+                "health": "settings",
+                "last_successful_refresh": None,
+                "last_attempted_refresh": None,
+                "stale": False,
+                "poll_seconds": None,
+            }
+            continue
         state = feed_state.get("weather" if feed_id == "today" else feed_id) or {}
         health = (
             "disabled" if not effective["enabled"] else "unavailable"

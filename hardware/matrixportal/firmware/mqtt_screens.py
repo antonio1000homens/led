@@ -14,6 +14,16 @@ def recycling_policy(payload):
     return legacy if isinstance(legacy, dict) else None
 
 
+def energy_budgets_policy(payload):
+    """Read board-local energy budgets from the runtime configuration."""
+    if not isinstance(payload, dict):
+        return None
+    mqtt = payload.get("mqtt")
+    if isinstance(mqtt, dict) and isinstance(mqtt.get("energy_budgets"), dict):
+        return mqtt["energy_budgets"]
+    return None
+
+
 
 def _leap(year):
     return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
@@ -150,15 +160,59 @@ def _valid_electricity(screen):
               not isinstance(value, (int, float)) or
               not (value == 0 or _positive_finite(value))):
             return False
+    cost_fields = (
+        ("today_electricity_cost_gbp", "today_electricity_cost_at"),
+        ("week_electricity_cost_gbp", "week_electricity_cost_at"),
+        ("today_gas_cost_gbp", "today_gas_cost_at"),
+        ("week_gas_cost_gbp", "week_gas_cost_at"),
+    )
+    present = [field in screen or timestamp in screen or _electricity_status_field(field) in screen
+               for field, timestamp in cost_fields]
+    if any(present) and not all(present):
+        return False
+    for field, timestamp in cost_fields:
+        if not any(present):
+            break  # Keep replay of legacy #385 retained snapshots compatible.
+        status = screen.get(_electricity_status_field(field))
+        value = screen.get(field)
+        at = screen.get(timestamp)
+        if timestamp not in screen or (at is not None and not _valid_timestamp(at)):
+            return False
+        if status not in ("ok", "partial", "stale", "unavailable"):
+            return False
+        if status == "unavailable":
+            if value is not None:
+                return False
+        elif (at is None or isinstance(value, bool) or
+              not isinstance(value, (int, float)) or
+              not (value == 0 or _positive_finite(value))):
+            return False
     return True
+
+
+def _electricity_status_field(field):
+    return (field[:-4] if field.endswith("_cost_gbp") else field) + "_status"
+
+
+def _valid_timestamp(value):
+    try:
+        _epoch(value)
+        return True
+    except ValueError:
+        return False
 
 
 def electricity_metric_status(screen, field, now_epoch=None):
     """Source age is independent of the retained publication timestamp."""
-    status = screen.get(field + "_status", "unavailable")
+    status = screen.get(_electricity_status_field(field), "unavailable")
     if status == "unavailable" or screen.get(field) is None:
         return "unavailable"
-    timestamp = "power_at" if field == "power_w" else "history_at"
+    if field == "power_w":
+        timestamp = "power_at"
+    elif field.endswith("_cost_gbp"):
+        timestamp = field[:-4] + "_at"
+    else:
+        timestamp = "history_at"
     if now_epoch is not None:
         try:
             age = now_epoch - _epoch(screen.get(timestamp)) / 1000
@@ -242,6 +296,12 @@ class MqttScreenState:
             "enabled": True, "screen_duration_seconds": 20,
             "slide_speed": 15, "schedule_windows": [],
         }
+        self._energy_budgets = {
+            "daily_electricity_budget_gbp": None,
+            "daily_gas_budget_gbp": None,
+            "weekly_electricity_budget_gbp": None,
+            "weekly_gas_budget_gbp": None,
+        }
 
     def configure_recycling(self, config):
         """Set safe board-local policy; never overwrite retained MQTT messages."""
@@ -263,6 +323,22 @@ class MqttScreenState:
             if isinstance(config.get("schedule_windows"), list):
                 policy["schedule_windows"] = config["schedule_windows"]
         self._recycling = policy
+
+    def configure_energy_budgets(self, config):
+        """Apply validated GBP thresholds without changing retained readings."""
+        fields = (
+            "daily_electricity_budget_gbp", "daily_gas_budget_gbp",
+            "weekly_electricity_budget_gbp", "weekly_gas_budget_gbp",
+        )
+        budgets = {field: None for field in fields}
+        if isinstance(config, dict):
+            for field in fields:
+                value = config.get(field)
+                if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                        and 0 <= value <= 10000
+                        and abs(value * 100 - int(value * 100 + 0.5)) < 0.000001):
+                    budgets[field] = value
+        self._energy_budgets = budgets
 
     def accept(self, topic, payload, now_epoch):
         """Accept a slot update; invalid or expired messages leave state intact."""
@@ -332,6 +408,10 @@ class MqttScreenState:
             if screen.get("kind") == "hp_printer":
                 continue
             if screen.get("kind") != "bin_collection":
+                if screen.get("kind") == "electricity":
+                    screen = dict(screen)
+                    if any(value is not None for value in self._energy_budgets.values()):
+                        screen["_energy_budgets"] = dict(self._energy_budgets)
                 result.append(screen)
                 continue
             if not policy["enabled"]:

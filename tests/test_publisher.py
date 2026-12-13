@@ -659,6 +659,22 @@ class PublisherTests(unittest.TestCase):
         self.assertTrue(payload["display"]["mqtt_adaptive_enabled"])
         self.assertNotIn("MQTT_BROKER", payload["display"])
 
+    def test_energy_budget_settings_reach_board_mqtt_configuration(self):
+        runtime = default_runtime_config({"LED_WEATHER_SOURCE": "off"})
+        runtime["feeds"]["energy_budgets"].update({
+            "daily_electricity_budget_gbp": 6.25,
+            "daily_gas_budget_gbp": 2.50,
+            "weekly_electricity_budget_gbp": 35.00,
+            "weekly_gas_budget_gbp": None,
+        })
+        payload = Publisher(
+            self.config, self.store,
+            rail_provider=FakeProvider([[{"time": "08:01"}]]),
+            utcnow=self.utcnow,
+            runtime_config_store=StaticRuntimeConfigStore(runtime),
+        ).run()
+        self.assertEqual(payload["mqtt"]["energy_budgets"], runtime["feeds"]["energy_budgets"])
+
     def test_disappeared_ride_is_flagged_without_breaking_park(self):
         config=PublisherConfig(bucket="test-bucket",national_rail_token="test-token",weather_source="off")
         runtime=default_runtime_config({"LED_WEATHER_SOURCE":"off"})

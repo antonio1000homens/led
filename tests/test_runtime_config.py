@@ -235,6 +235,34 @@ class RuntimeConfigTests(unittest.TestCase):
         self.assertEqual(upgraded["feeds"]["today"], defaults["feeds"]["today"])
         self.assertEqual(upgraded["feeds"]["weather"], defaults["feeds"]["weather"])
 
+    def test_energy_budgets_are_optional_gbp_values_and_backfill_legacy_configs(self):
+        defaults = default_runtime_config({})
+        budgets = defaults["feeds"]["energy_budgets"]
+        self.assertEqual(set(budgets), {
+            "daily_electricity_budget_gbp", "daily_gas_budget_gbp",
+            "weekly_electricity_budget_gbp", "weekly_gas_budget_gbp",
+        })
+        self.assertTrue(all(value is None for value in budgets.values()))
+        schema = schema_metadata()["feeds"]["energy_budgets"]
+        self.assertTrue(schema["virtual"])
+        self.assertEqual(schema["fields"]["daily_electricity_budget_gbp"]["type"], "money")
+        self.assertEqual(schema["fields"]["daily_gas_budget_gbp"]["unit"], "GBP")
+        self.assertEqual(
+            validate_feed_patch("energy_budgets", {
+                "daily_electricity_budget_gbp": 5.25,
+                "daily_gas_budget_gbp": None,
+            }),
+            {"daily_electricity_budget_gbp": 5.25, "daily_gas_budget_gbp": None},
+        )
+        for value in (-0.01, 10000.01, 1.234, True, "2.50", float("inf")):
+            with self.subTest(value=value), self.assertRaises(RuntimeConfigValidationError):
+                validate_feed_patch("energy_budgets", {"weekly_gas_budget_gbp": value})
+        legacy = default_runtime_config({})
+        del legacy["feeds"]["energy_budgets"]
+        self.assertEqual(
+            validate_runtime_config(legacy)["feeds"]["energy_budgets"], budgets
+        )
+
     def test_cron_feed_settings_migrate_to_one_minute_windows(self):
         old = default_runtime_config({})
         old["feeds"]["weather"].pop("schedule_windows")

@@ -315,6 +315,16 @@ FEED_REGISTRY = {
         "mutable_fields": ("enabled", "screen_duration_seconds", "slide_speed"),
         "screen_duration": True,
     },
+    "energy_budgets": {
+        "label": "Energy cost budgets",
+        "provider": "Home Assistant · local MQTT",
+        "virtual": True,
+        "settings_only": True,
+        "mutable_fields": (
+            "daily_electricity_budget_gbp", "daily_gas_budget_gbp",
+            "weekly_electricity_budget_gbp", "weekly_gas_budget_gbp",
+        ),
+    },
     "christmas": {
         "label": "Christmas tracker",
         "provider": "MatrixPortal firmware",
@@ -535,6 +545,12 @@ def default_runtime_config(env: dict[str, str] | None = None) -> dict[str, Any]:
                 "screen_duration_seconds": DEFAULT_RECYCLING_DURATION_SECONDS,
                 "slide_speed": DEFAULT_RECYCLING_SCROLL_SPEED,
             },
+            "energy_budgets": {
+                "daily_electricity_budget_gbp": None,
+                "daily_gas_budget_gbp": None,
+                "weekly_electricity_budget_gbp": None,
+                "weekly_gas_budget_gbp": None,
+            },
             "christmas": {"enabled": True},
             "sl7_bus": {
                 "enabled": False,
@@ -642,6 +658,12 @@ def schema_metadata() -> dict[str, Any]:
             }
         if feed_id == "recycling":
             fields["slide_speed"] = {"type": "integer", "minimum": MIN_RECYCLING_SCROLL_SPEED, "maximum": MAX_RECYCLING_SCROLL_SPEED}
+        if feed_id == "energy_budgets":
+            for field in FEED_REGISTRY[feed_id]["mutable_fields"]:
+                fields[field] = {
+                    "type": "money", "unit": "GBP", "minimum": 0,
+                    "maximum": 10000, "decimalPlaces": 2,
+                }
         if feed_id == "sl7_bus":
             for key in ("j", "l"):
                 fields[key + "_enabled"] = {"type": "boolean"}
@@ -850,6 +872,24 @@ def validate_feed_patch(
                 f"{feed_id}.words must be at most {MAX_STEAM_TRAIN_WORDS_LENGTH} characters"
             )
         result["words"] = words
+    if feed_id == "energy_budgets":
+        for field in FEED_REGISTRY[feed_id]["mutable_fields"]:
+            if field not in patch:
+                continue
+            value = patch[field]
+            if value is None:
+                result[field] = None
+                continue
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise RuntimeConfigValidationError(f"{feed_id}.{field} must be a non-negative GBP amount or null")
+            try:
+                amount = Decimal(str(value))
+                rounded = amount.quantize(Decimal("0.01"))
+            except Exception as error:
+                raise RuntimeConfigValidationError(f"{feed_id}.{field} must be a non-negative GBP amount or null") from error
+            if not amount.is_finite() or amount != rounded or amount < 0 or amount > 10000:
+                raise RuntimeConfigValidationError(f"{feed_id}.{field} must be between £0.00 and £10,000.00 with at most 2 decimal places")
+            result[field] = float(rounded)
     for field in ("overview_enabled", "today_enabled", "sun_enabled"):
         if field in patch:
             if not isinstance(patch[field], bool):
