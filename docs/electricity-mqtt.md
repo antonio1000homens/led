@@ -21,26 +21,38 @@ independently marks power older than 5 minutes and history older than 3 hours
 OLD, and future observations beyond one minute N/A. OLD takes precedence over
 PART for delayed partial data.
 
+The envelope may include an optional `extensions` field for future metadata;
+the current Home Assistant publisher sends it as null, which the LED ignores.
+
 Publisher must expire snapshots by the earlier of publication + 3 minutes or
 next local Europe/London midnight, so yesterday's retained total cannot replay
 on a new day even if HA is offline. Publish the latest reading every minute and
 on startup/reconnect/history refresh, coalescing coincident triggers. Retained
 version-1 clear with published_at removes this slot. Existing ordering applies.
 
-## Home Assistant commissioning (not yet verified)
+## Home Assistant commissioning
 
-Confirm actual smart-meter power entity, external Glowmarkt DCC Sourced
-electricity import statistic ID (not necessarily an entity), and actual
-recorder.get_statistics hourly change rows/interval semantics. Query from
-local Monday midnight to now and aggregate today and week separately, using
-timezone-aware boundaries and UTC interval continuity through DST. Missing/null
-intervals are not zero. Use partial or unavailable for incomplete coverage.
-Re-query on startup, every 30 minutes and local midnight; cache period-tagged
-results, invalidate on day/week rollover, fail closed on query failure. These
-are local Recorder queries, not requests to Bright.
+On 2026-12-13, the live Home Assistant instance (`windsor-app2`, Core 2026.12.1)
+was checked read-only. It reports `Europe/London`, with power from
+`sensor.smart_meter_electricity_power`. The Glowmarkt DCC Sourced electricity
+import statistic was verified in Recorder. A live
+`recorder.get_statistics` request using hourly `change` returned rows with
+`start`, `end`, and numeric `change`; the REST response wraps the service result
+under `service_response.statistics`, while HA scripts receive the service
+result directly. The query contained gaps and ended before the current hour,
+which supports treating incomplete totals as partial rather than zero.
 
-Deploy LED consumer first; verify source IDs and rows before committing/enabling
-HA publisher and run its native Codespaces validation. Test minute pacing,
-retained replay/expiry, midnight/Monday/DST, gaps, corrections and physical
-readability. Rollback: disable HA publisher, publish a retained clear for this
-topic, then revert firmware if needed. Other slots are unaffected.
+The HA publisher is not yet deployed or commissioned. Query from local Monday
+midnight to now and aggregate today and week separately, using timezone-aware
+boundaries and UTC interval continuity through DST. Missing/null intervals are
+not zero. Use partial or unavailable for incomplete coverage. Re-query on
+startup, every 30 minutes and local midnight; cache period-tagged results,
+invalidate on day/week rollover, and fail closed on query failure. These are
+local Recorder queries, not requests to Bright.
+
+The LED consumer is merged, and its firmware has been updated by the user.
+Configure the verified source IDs in Home Assistant, run its native Codespaces
+validation, then deploy the publisher. Test minute pacing, retained replay and
+expiry, midnight/Monday/DST, gaps, corrections and physical readability.
+Rollback: disable HA publisher, publish a retained clear for this topic, then
+revert firmware if needed. Other slots are unaffected.
