@@ -1,0 +1,46 @@
+# Electricity MQTT screen (#385)
+
+Three fixed columns on the 256×32 board: NOW in kW, TODAY and WEEK in kWh.
+Zero is real; ? / N/A is unavailable, PART means incomplete coverage and OLD
+means stale. No solar, cost or export. The simulator preview is sample data.
+
+Topic: led/screens/electricity, retained QoS 1. Example (illustrative only):
+
+```json
+{"schema_version":1,"event":"upsert","source":"homeassistant","published_at":"2026-12-13T13:00:00Z","expires_at":"2026-12-13T13:03:00Z","screen":{"id":"electricity","kind":"electricity","title":"ELECTRICITY IMPORT","duration_seconds":10,"source":"homeassistant","power_w":3173,"today_kwh":12.18,"week_kwh":76.52,"power_at":"2026-12-13T12:59:55Z","history_at":"2026-12-13T12:00:00Z","power_w_status":"ok","today_kwh_status":"ok","week_kwh_status":"partial"}}
+```
+
+All three fields are required nonnegative finite JSON numbers or null.
+Each has a required status: ok, stale, unavailable, plus partial for history
+only. Unavailable requires null; any numeric reading requires its source
+timestamp. Both timestamp keys are required; null is permitted when no source
+observation exists. Use offset-aware ISO 8601. Power represents import
+(clamp valid negative net/export power to zero). History uses the latest
+included interval end, not the publication/calculation time. The board
+independently marks power older than 5 minutes and history older than 3 hours
+OLD, and future observations beyond one minute N/A. OLD takes precedence over
+PART for delayed partial data.
+
+Publisher must expire snapshots by the earlier of publication + 3 minutes or
+next local Europe/London midnight, so yesterday's retained total cannot replay
+on a new day even if HA is offline. Publish the latest reading every minute and
+on startup/reconnect/history refresh, coalescing coincident triggers. Retained
+version-1 clear with published_at removes this slot. Existing ordering applies.
+
+## Home Assistant commissioning (not yet verified)
+
+Confirm actual smart-meter power entity, external Glowmarkt DCC Sourced
+electricity import statistic ID (not necessarily an entity), and actual
+recorder.get_statistics hourly change rows/interval semantics. Query from
+local Monday midnight to now and aggregate today and week separately, using
+timezone-aware boundaries and UTC interval continuity through DST. Missing/null
+intervals are not zero. Use partial or unavailable for incomplete coverage.
+Re-query on startup, every 30 minutes and local midnight; cache period-tagged
+results, invalidate on day/week rollover, fail closed on query failure. These
+are local Recorder queries, not requests to Bright.
+
+Deploy LED consumer first; verify source IDs and rows before committing/enabling
+HA publisher and run its native Codespaces validation. Test minute pacing,
+retained replay/expiry, midnight/Monday/DST, gaps, corrections and physical
+readability. Rollback: disable HA publisher, publish a retained clear for this
+topic, then revert firmware if needed. Other slots are unaffected.

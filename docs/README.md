@@ -84,3 +84,9 @@ object above):
 ```json
 {"schema_version":1,"type":"hp_printer","event":"due","id":"hp-print-20261129T104800Z","published_at":"2026-11-29T10:48:00Z","expires_at":"2026-11-29T10:53:00Z","source":"homeassistant","reason":"printed","delta_pages":2,"screen":{"id":"hp-printer","kind":"hp_printer","title":"HP INSTANT INK","duration_seconds":10,"source":"homeassistant","status_at":"2026-11-29T10:48:00Z","counter_read_at":"2026-11-29T10:45:00Z","period_start":"2026-10-30","renewal_date":"2026-11-30","monthly_allowance":50,"monthly_remaining":48,"rollover_remaining":263,"total_remaining":311,"low_threshold":40,"overprint_pages":0,"days_to_cycle":1,"status":"ok","stale":false}}
 ```
+
+## Electricity usage (LED #385)
+
+The retained QoS 1 `led/screens/electricity` topic uses schema version 1,
+ID and kind `electricity`. It is a normal rotation screen, not an overlay.
+See [electricity MQTT contract](electricity-mqtt.md) for producer and commissioning requirements.

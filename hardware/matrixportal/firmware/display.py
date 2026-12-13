@@ -29,7 +29,7 @@ from matrix_config import (
 from brightness import BrightnessState, pixel_is_blocked
 from bus_departures import normalise_bus_screen
 from flash_events import assistant_message_page
-from mqtt_screens import _epoch
+from mqtt_screens import _epoch, electricity_metric_status
 from timer_visuals import (
     OVEN_ROWS, OVEN_SYMBOLS, OVEN_COLORS, OVEN_COLORS_2BIT,
     OVEN_HEAT_ROWS, oven_heat_positions, KITCHEN_TIMER_ROWS,
@@ -1193,6 +1193,31 @@ def _today_date_pixel_color(color, x, y):
 
 
 HP_PRINTER_COLORS = (0x000000, 0x00AAFF, 0xFFFFFF, 0x777777, 0x66CCFF, 0x00FF00)
+
+
+def _electricity_layout(screen, now_epoch=None):
+    """Three fixed columns on the 256x32 matrix."""
+    layout = [("ELECTRICITY IMPORT", 0xFFFF00, 2, 0, 1)]
+    for field, label, unit, color, x in (
+        ("power_w", "NOW", "KW", 0x00FFFF, 2),
+        ("today_kwh", "TODAY", "KWH", 0x00FF00, 87),
+        ("week_kwh", "WEEK", "KWH", 0xFFFFFF, 172),
+    ):
+        status = electricity_metric_status(screen, field, now_epoch)
+        value = screen.get(field)
+        if status == "unavailable":
+            number = "?"
+        else:
+            number = "{:.2f}".format(value / 1000 if field == "power_w" else value)
+            if len(number) > 12:
+                number = "?"
+                status = "unavailable"
+        suffix = {"partial": " PART", "stale": " OLD", "unavailable": " N/A"}.get(status, "")
+        ink = color if status == "ok" else 0xFFAA00
+        layout.append((label + " " + unit + suffix, ink, x, 9, 1))
+        layout.append((number, ink, x, 17 if len(number) <= 6 else 21,
+                       2 if len(number) <= 6 else 1))
+    return layout
 
 
 def _hp_printer_layout(screen):
@@ -5557,6 +5582,20 @@ class MatrixDisplay:
             self._show_bin_collection(screen, clock_time, clock_date, phase)
             return
 
+        if not empty_state and kind == "electricity":
+            layout = tuple(_electricity_layout(screen, now_epoch))
+            key = ("electricity", layout)
+            if getattr(self, "_static_key", None) != key:
+                group = displayio.Group(y=1)
+                for text, color, x, y, scale in layout:
+                    group.append(self.label_type(self.font, text=text, color=color,
+                                                 x=x, y=y + 3 * scale, scale=scale))
+                self._static_group = group
+                self._static_key = key
+            if self.display.root_group is not self._static_group:
+                self._present(self._static_group)
+            return
+
         if not empty_state and kind in ("hp_printer", "hp_printer_flash"):
             self._show_hp_printer(screen, phase)
             return
@@ -6313,6 +6352,9 @@ class FixtureDisplay:
             self._today_weather(screen)
         elif kind == "weather_sun":
             self._sun_weather(screen, phase)
+        elif kind == "electricity":
+            for text, color, x, y, scale in _electricity_layout(screen, now_epoch):
+                self._text(text, x, y + 1, _rgb_tuple(color), scale=scale)
         elif kind == "bin_collection":
             self._bin_collection(screen, phase, clock_date)
         elif kind in ("hp_printer", "hp_printer_flash"):
@@ -6657,6 +6699,8 @@ class FixtureDisplay:
                       str((screen.get(group) or {}).get("title") or screen.get(group + "_status")))
         elif kind == "bus_intro":
             print("BUS {}".format(screen.get("words") or ""))
+        elif kind == "electricity":
+            print(" ".join(text for text, _, _, _, _ in _electricity_layout(screen, now_epoch)))
         elif kind in ("hp_printer", "hp_printer_flash"):
             print("TOTAL {} MONTH {} / {} ROLLOVER {} RENEW {}".format(
                 screen.get("total_remaining", "unknown"), screen.get("monthly_remaining", "unknown"),

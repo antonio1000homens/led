@@ -44,6 +44,7 @@
       <button id="previous" type="button">Previous screen</button>
       <button id="next" type="button">Next screen</button>
       <button id="bin-preview" type="button">Preview recycling screen</button>
+      <button id="electricity-preview" type="button">Preview electricity usage</button>
       <button id="hp-printer-preview" type="button">Preview HP Instant Ink</button>
       <button id="hp-printer-flash-preview" type="button">Preview HP allowance notification</button>
       <button id="timer-preview" type="button">Preview themed Alexa timers</button>
@@ -2430,6 +2431,30 @@
         status.dataset.detail = 'Today sunrise and sunset';
       } else if (screen.kind === 'bin_collection') {
         drawBinCollection(screen, phase);
+      } else if (screen.kind === 'electricity') {
+        suppressHeader = true;
+        const label = (text, x, y, ink, scale = 1) => {
+          context.fillStyle = ink;
+          if (scale === 2) drawLedTextScaled(text, x * FONT_PIXEL_SCALE, y * FONT_PIXEL_SCALE, 2, true);
+          else drawLedText(text, x * FONT_PIXEL_SCALE, y * FONT_PIXEL_SCALE);
+        };
+        label('ELECTRICITY IMPORT', 2, 1, '#ffff00');
+        for (const [field, name, unit, color, x] of [
+          ['power_w', 'NOW', 'KW', '#00ffff', 2],
+          ['today_kwh', 'TODAY', 'KWH', '#00ff00', 87],
+          ['week_kwh', 'WEEK', 'KWH', '#ffffff', 172]
+        ]) {
+          let state = screen[field + '_status'] || 'unavailable';
+          const age = (wallClock.getTime() - Date.parse(screen[field === 'power_w' ? 'power_at' : 'history_at'])) / 1000;
+          if (screen[field] == null || !Number.isFinite(age) || age < -60) state = 'unavailable';
+          else if (state !== 'unavailable' && age > (field === 'power_w' ? 300 : 10800)) state = 'stale';
+          let number = state === 'unavailable' ? '?' : (screen[field] / (field === 'power_w' ? 1000 : 1)).toFixed(2);
+          if (number.length > 12) { number = '?'; state = 'unavailable'; }
+          const suffix = {partial:' PART',stale:' OLD',unavailable:' N/A'}[state] || '';
+          const ink = state === 'ok' ? color : '#ffaa00';
+          label(name + ' ' + unit + suffix, x, 10, ink);
+          label(number, x, number.length <= 6 ? 18 : 22, ink, number.length <= 6 ? 2 : 1);
+        }
       } else if (screen.kind === 'hp_printer' || screen.kind === 'hp_printer_flash') {
         suppressHeader = true;
         const flash = screen.kind === 'hp_printer_flash';
@@ -2764,6 +2789,15 @@
       paused = false;
       pauseStarted = performance.now();
       status.dataset.detail = 'Reminder flash preview';
+    });
+    document.getElementById('electricity-preview').addEventListener('click', () => {
+      const timestamp = new Date().toISOString();
+      screens = [{id:'electricity', kind:'electricity', title:'ELECTRICITY IMPORT', source:'homeassistant',
+        duration_seconds:10, power_w:3173, today_kwh:12.18, week_kwh:76.52,
+        power_at:timestamp, history_at:timestamp, power_w_status:'ok',
+        today_kwh_status:'ok', week_kwh_status:'partial'}];
+      screenOffset = 0; paused = false; pauseStarted = performance.now();
+      status.dataset.detail = 'Electricity usage sample (not live)';
     });
     document.getElementById('hp-printer-preview').addEventListener('click', () => {
       const hpStatus = { id: 'hp-printer', kind: 'hp_printer', title: 'HP INSTANT INK', duration_seconds: 10,

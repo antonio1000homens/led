@@ -114,6 +114,21 @@ def today_blocks():
 
 
 class DisplayLayoutTests(unittest.TestCase):
+    def test_electricity_layout_distinguishes_zero_partial_and_stale(self):
+        now = 1791392400
+        screen = dict(power_w=0, today_kwh=12.18, week_kwh=None,
+                      power_at="2026-10-07T17:00:00Z", history_at="2026-10-07T16:00:00Z",
+                      power_w_status="ok", today_kwh_status="partial", week_kwh_status="unavailable")
+        layout = led_display._electricity_layout(screen, now)
+        self.assertEqual([row[0] for row in layout],
+                         ["ELECTRICITY IMPORT", "NOW KW", "0.00", "TODAY KWH PART", "12.18", "WEEK KWH N/A", "?"])
+        later = led_display._electricity_layout(screen, now + 10801)
+        self.assertEqual(later[1][0], "NOW KW OLD")
+        self.assertEqual(later[3][0], "TODAY KWH OLD")
+        for text, _, x, y, scale in layout + later:
+            self.assertLessEqual(x + len(text) * 6 * scale, 256)
+            self.assertLessEqual(y + 7 * scale + 1, 32)
+
     def test_hp_printer_renderer_reuses_bitmap_during_slide_and_paper_animation(self):
         displayio = types.SimpleNamespace(
             Group=CapturingGroup, Bitmap=CapturingBitmap,

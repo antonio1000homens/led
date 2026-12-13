@@ -135,6 +135,32 @@ class MqttScreenStateTests(unittest.TestCase):
     def test_json_string_payload_is_accepted(self):
         self.assertTrue(self.state.accept("led/screens/recycling", json.dumps(snapshot()), self.now))
 
+    def test_electricity_retained_rotation_expiry_and_zero(self):
+        value = snapshot("electricity", kind="electricity", power_w=0,
+                         today_kwh=None, week_kwh=12.18, power_w_status="ok",
+                         today_kwh_status="unavailable", week_kwh_status="partial",
+                         power_at="2026-10-07T17:00:00Z", history_at="2026-10-07T16:00:00Z",
+                         expires="2026-10-07T17:03:00Z")
+        topic = "led/screens/electricity"
+        self.assertTrue(self.state.accept(topic, value, self.now))
+        self.assertEqual(self.state.effective_screens(self.now, "2026-10-07"), [value["screen"]])
+        self.assertEqual(self.state.screens(self.now + 180), [])
+        self.assertFalse(self.state.accept(topic, value, self.now + 180))
+
+    def test_electricity_rejects_invalid_values_and_source_metadata(self):
+        value = snapshot("electricity", kind="electricity", power_w=0,
+                         today_kwh=0, week_kwh=12.18, power_w_status="ok",
+                         today_kwh_status="ok", week_kwh_status="partial",
+                         power_at="2026-10-07T17:00:00Z", history_at="2026-10-07T16:00:00Z")
+        for change in ({"power_w": True}, {"power_w": -1}, {"today_kwh": float("nan")},
+                       {"week_kwh": float("inf")}, {"today_kwh": "0"},
+                       {"history_at": None}, {"power_at": "invalid"},
+                       {"week_kwh_status": "unavailable"}, {"power_w_status": "partial"},
+                       {"source": "other"}, {"today_kwh_status": "unknown"}):
+            candidate = dict(value, screen=dict(value["screen"], **change))
+            self.assertFalse(self.state.accept("led/screens/electricity", candidate, self.now), change)
+        self.assertTrue(self.state.accept("led/screens/electricity", value, self.now))
+
     def test_hp_printer_accepts_coherent_status_and_distinguishes_unknown_from_zero(self):
         screen = {
             "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",

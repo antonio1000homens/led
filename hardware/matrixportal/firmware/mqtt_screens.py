@@ -90,6 +90,8 @@ def _valid_screen(screen, slot):
         return False
     if not isinstance(screen.get("id"), str) or not screen["id"].strip() or screen["id"] != slot:
         return False
+    if screen.get("kind") == "electricity":
+        return slot == "electricity" and _valid_electricity(screen)
     if screen.get("kind") == "hp_printer":
         return slot == "hp-printer" and _valid_hp_printer(screen)
     if screen.get("kind") != "bin_collection" or not _positive_finite(screen.get("duration_seconds")):
@@ -116,6 +118,57 @@ def _valid_screen(screen, slot):
             return False
         collection_ids.append(item["id"])
     return isinstance(screen.get("title"), str) and bool(screen["title"].strip())
+
+
+def _valid_electricity(screen):
+    """Validate independent readings; unknown is never a numeric zero."""
+    if (screen.get("source") != "homeassistant" or
+            not _positive_finite(screen.get("duration_seconds")) or
+            not isinstance(screen.get("title"), str) or not screen["title"].strip()):
+        return False
+    for field in ("power_at", "history_at"):
+        if field not in screen:
+            return False
+        if screen[field] is not None:
+            try:
+                _epoch(screen[field])
+            except ValueError:
+                return False
+    for field, timestamp, statuses in (
+        ("power_w", "power_at", ("ok", "stale", "unavailable")),
+        ("today_kwh", "history_at", ("ok", "partial", "stale", "unavailable")),
+        ("week_kwh", "history_at", ("ok", "partial", "stale", "unavailable")),
+    ):
+        status = screen.get(field + "_status")
+        if field not in screen or status not in statuses:
+            return False
+        value = screen[field]
+        if status == "unavailable":
+            if value is not None:
+                return False
+        elif (screen[timestamp] is None or isinstance(value, bool) or
+              not isinstance(value, (int, float)) or
+              not (value == 0 or _positive_finite(value))):
+            return False
+    return True
+
+
+def electricity_metric_status(screen, field, now_epoch=None):
+    """Source age is independent of the retained publication timestamp."""
+    status = screen.get(field + "_status", "unavailable")
+    if status == "unavailable" or screen.get(field) is None:
+        return "unavailable"
+    timestamp = "power_at" if field == "power_w" else "history_at"
+    if now_epoch is not None:
+        try:
+            age = now_epoch - _epoch(screen.get(timestamp)) / 1000
+        except (ValueError, TypeError):
+            return "unavailable"
+        if age < -60:
+            return "unavailable"
+        if age > (300 if field == "power_w" else 10800):
+            return "stale"
+    return status
 
 
 def _valid_hp_printer(screen):
