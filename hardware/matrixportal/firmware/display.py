@@ -1207,7 +1207,7 @@ def _electricity_layout(screen, now_epoch=None, view=None):
         power_status = electricity_metric_status(screen, "power_w", now_epoch)
         power = screen.get("power_w")
         power_text = "NOW ?" if power_status == "unavailable" else "NOW {:.2f}KW".format(power / 1000)
-        power_text += {"stale": " OLD", "unavailable": " N/A"}.get(power_status, "")
+        power_text += {"unavailable": " N/A"}.get(power_status, "")
         layout.append((power_text, 0x00FFFF if power_status == "ok" else 0xFFAA00,
                        256 - len(power_text) * 6 - 2, 0, 1))
     budgets = screen.get("_energy_budgets")
@@ -1234,7 +1234,7 @@ def _electricity_layout(screen, now_epoch=None, view=None):
             ink = 0xFFAA00
         else:
             ink = 0x00FF00 if cents < budget_cents else 0xFF2020
-        suffix = {"partial": " PART", "stale": " OLD", "unavailable": " N/A"}.get(status, "")
+        suffix = {"partial": " PART", "unavailable": " N/A"}.get(status, "")
         layout.append((name + suffix, ink, x, 10, 1))
         scale = 2 if len(number) <= 10 else 1
         layout.append((number, ink, x, 17 if scale == 2 else 21, scale))

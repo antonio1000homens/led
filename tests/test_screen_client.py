@@ -296,11 +296,14 @@ class RotationTests(unittest.TestCase):
         rotation.next(3)
         self.assertEqual(rotation.current(3)[0]["id"], "random-fact")
 
-    def test_joke_only_cached_screen_repeats_without_waiting_or_spinning(self):
+    def test_joke_only_cached_screen_is_reserved_for_maintenance(self):
         rotation = ScreenRotation()
         rotation.update([{"id": "dad-joke", "kind": "dad_joke",
                           "joke": "Only joke", "duration_seconds": 2}], 0)
-        self.assertEqual(rotation.current(3)[0]["id"], "dad-joke")
+        self.assertEqual(rotation.current(3)[0]["id"], "unavailable")
+        rotation.maintenance_slot(3)
+        self.assertEqual(rotation.current(3)[0]["id"], "static-maintenance")
+        self.assertEqual(rotation.current(3)[0]["kind"], "dad_joke")
 
     def test_retired_frequency_is_ignored(self):
         rotation = ScreenRotation()

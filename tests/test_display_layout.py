@@ -134,8 +134,8 @@ class DisplayLayoutTests(unittest.TestCase):
                          ["TODAY USAGE COST", "NOW 0.00KW", "ELEC PART", "GBP 4.25", "GAS N/A", "?"])
         self.assertEqual(layout[2][1], 0xFFAA00)
         later = led_display._electricity_layout(screen, now + 10801, view="today")
-        self.assertEqual(later[1][0], "NOW 0.00KW OLD")
-        self.assertEqual(later[2][0], "ELEC OLD")
+        self.assertEqual(later[1][0], "NOW 0.00KW")
+        self.assertEqual(later[2][0], "ELEC")
         week = led_display._electricity_layout(screen, now, view="week")
         self.assertEqual(week[0][0], "THIS WEEK USAGE COST")
         for text, _, x, y, scale in layout + later + week:

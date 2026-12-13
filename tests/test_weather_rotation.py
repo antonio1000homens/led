@@ -39,10 +39,11 @@ class WeatherRotationTests(unittest.TestCase):
                     list(WEATHER_KINDS),
                 )
                 self.assertEqual(ids.index("departures"), ids.index("train") + 1)
-                self.assertEqual(len(ids), len(screens))
+                self.assertEqual(len(ids), len(screens) - 1)
                 # Consume the whole cycle, then repeat with a reshuffled pool.
                 rotation.current(sum(
                     int(item["duration_seconds"]) for item in screens
+                    if item["kind"] != "dad_joke"
                 ) * (cycle + 1) + 1)
 
     def test_disabled_weather_pages_still_form_one_ordered_block(self):

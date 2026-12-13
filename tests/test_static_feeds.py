@@ -162,7 +162,8 @@ class StaticFeedTests(unittest.TestCase):
             rotation.update(screens,0)
             ids = [screen["id"] for screen in rotation.screens]
             arrangements.add(tuple(ids))
-            self.assertEqual(sorted(ids),sorted(screen["id"] for screen in screens))
+            self.assertEqual(sorted(ids),sorted(screen["id"] for screen in screens
+                                                if screen["kind"] != "dad_joke"))
             self.assertEqual([id for id in ids if id in ("train","rail","queue")],["train","rail","queue"])
             self.assertEqual(ids.index("rail"),ids.index("train")+1)
         self.assertGreater(len(arrangements),1)
