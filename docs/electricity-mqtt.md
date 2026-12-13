@@ -50,9 +50,12 @@ history were `partial` because the Recorder rows had gaps. Expiry was 180
 seconds after publication. Two consecutive live publishes were 60 seconds
 apart.
 
-The user reports updating the LED firmware. The physical display has not been
-visually confirmed, and live midnight/Monday rollover checks remain open. Keep
-issue #385 open until those checks pass. Recorder calculations run locally,
+After the user's firmware update, the user confirmed the physical board showed
+the electricity screen with its `OLD` history label. A fresh Recorder query at
+2026-12-13 17:19 UTC still ended at 13:00 UTC, about 4.3 hours old; the live
+power reading was independently fresh. Physical rendering is confirmed, while
+live midnight/Monday rollover checks remain open. Keep issue #385 open until
+those checks pass. Recorder calculations run locally,
 not against Bright: query from local Monday midnight and aggregate today/week
 using timezone-aware boundaries and UTC interval continuity through DST.
 Missing/null intervals are not zero. Re-query on startup, every 30 minutes and
