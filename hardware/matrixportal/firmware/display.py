@@ -1198,15 +1198,18 @@ HP_PRINTER_COLORS = (0x000000, 0x00AAFF, 0xFFFFFF, 0x777777, 0x66CCFF, 0x00FF00)
 def _electricity_layout(screen, now_epoch=None, view=None):
     """Two cycling usage-cost views on the 256x32 matrix."""
     if view not in ("today", "week"):
-        cycle_seconds = max(4, int(screen.get("duration_seconds", 10)) // 2)
+        cycle_seconds = max(4, int(screen.get("duration_seconds", 60)) // 2)
         view = "today" if now_epoch is None or int(now_epoch // cycle_seconds) % 2 == 0 else "week"
     period = "today" if view == "today" else "week"
-    heading = "TODAY USAGE COST" if period == "today" else "THIS WEEK USAGE COST"
+    heading = "TODAY USAGE EST" if period == "today" else "THIS WEEK USAGE EST"
     layout = [(heading, 0xFFFF00, 2, 0, 1)]
     if period == "today":
         power_status = electricity_metric_status(screen, "power_w", now_epoch)
         power = screen.get("power_w")
         power_text = "NOW ?" if power_status == "unavailable" else "NOW {:.2f}KW".format(power / 1000)
+        power_at = screen.get("power_at")
+        if power_status != "unavailable" and isinstance(power_at, str) and len(power_at) >= 16:
+            power_text += " " + power_at[11:16]
         power_text += {"unavailable": " N/A"}.get(power_status, "")
         layout.append((power_text, 0x00FFFF if power_status == "ok" else 0xFFAA00,
                        256 - len(power_text) * 6 - 2, 0, 1))
@@ -1234,8 +1237,12 @@ def _electricity_layout(screen, now_epoch=None, view=None):
             ink = 0xFFAA00
         else:
             ink = 0x00FF00 if cents < budget_cents else 0xFF2020
+        timestamp = period + "_" + ("electricity" if name == "ELEC" else "gas") + "_cost_at"
+        source_at = screen.get(timestamp)
+        source_time = source_at[11:16] if isinstance(source_at, str) and len(source_at) >= 16 else ""
         suffix = {"partial": " PART", "unavailable": " N/A"}.get(status, "")
-        layout.append((name + suffix, ink, x, 10, 1))
+        metric_label = name + (" " + source_time if source_time and status != "unavailable" else "") + suffix
+        layout.append((metric_label, ink, x, 10, 1))
         scale = 2 if len(number) <= 10 else 1
         layout.append((number, ink, x, 17 if scale == 2 else 21, scale))
     return layout

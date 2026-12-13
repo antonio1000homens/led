@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from mqtt_screens import MqttScreenState, _epoch
+from mqtt_screens import MqttScreenState, _epoch, electricity_metric_status
 from screen_client import ScreenRotation
 
 
@@ -161,6 +161,17 @@ class MqttScreenStateTests(unittest.TestCase):
             candidate = dict(value, screen=dict(value["screen"], **change))
             self.assertFalse(self.state.accept("led/screens/electricity", candidate, self.now), change)
         self.assertTrue(self.state.accept("led/screens/electricity", value, self.now))
+
+    def test_gas_30_minute_update_remains_current_until_one_hour(self):
+        now = 1791392400
+        screen = {
+            "today_gas_cost_gbp": 1.5,
+            "today_gas_cost_at": "2026-10-07T16:30:00Z",
+            "today_gas_cost_status": "ok",
+        }
+        self.assertEqual(electricity_metric_status(screen, "today_gas_cost_gbp", now), "ok")
+        self.assertEqual(electricity_metric_status(screen, "today_gas_cost_gbp", now + 1800), "ok")
+        self.assertEqual(electricity_metric_status(screen, "today_gas_cost_gbp", now + 3601), "stale")
 
     def test_electricity_costs_accept_independent_timestamps_and_keep_budget_policy_local(self):
         now = 1791392400
