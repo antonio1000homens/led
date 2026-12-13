@@ -732,7 +732,10 @@ class ScreenRotation:
                 or (index + 1 < len(normal)
                     and normal[index + 1].get("kind") == "scouts_next_events"))
         ]
-        static = [self._choose(item) for item in screens if self.is_static(item)]
+        # Dad jokes are reserved for temporary maintenance while HTTP feeds
+        # refresh. Keep other static feeds in their usual randomized slots.
+        static = [self._choose(item) for item in screens
+                  if self.is_static(item) and item.get("kind") != "dad_joke"]
         # Build atomic train/bus/Christmas/weather pairs first.
         blocks = []
         for item in normal:

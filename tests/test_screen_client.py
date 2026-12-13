@@ -59,6 +59,18 @@ class ClockTests(unittest.TestCase):
 
 
 class RotationTests(unittest.TestCase):
+    def test_dad_joke_is_temporary_maintenance_only(self):
+        rotation = ScreenRotation()
+        joke = {"id": "joke", "kind": "dad_joke", "joke": "Why?",
+                "duration_seconds": 5}
+        rail = {"id": "rail", "kind": "rail_combined", "duration_seconds": 8}
+        rotation.update_sources([joke, rail], [], 0)
+
+        self.assertEqual([screen["id"] for screen in rotation.screens], ["rail"])
+        rotation.maintenance_slot(1000)
+        self.assertEqual(rotation.screens[rotation.index]["id"], "static-maintenance")
+        self.assertEqual(rotation.screens[rotation.index]["kind"], "dad_joke")
+
     def test_rebuild_replans_when_the_only_retained_mqtt_screen_expires_by_schedule(self):
         rotation = ScreenRotation(ticks_per_second=1000)
         thursday_evening = int(datetime.fromisoformat(
