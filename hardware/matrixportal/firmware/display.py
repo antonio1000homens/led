@@ -1195,28 +1195,49 @@ def _today_date_pixel_color(color, x, y):
 HP_PRINTER_COLORS = (0x000000, 0x00AAFF, 0xFFFFFF, 0x777777, 0x66CCFF, 0x00FF00)
 
 
-def _electricity_layout(screen, now_epoch=None):
-    """Three fixed columns on the 256x32 matrix."""
-    layout = [("ELECTRICITY IMPORT", 0xFFFF00, 2, 0, 1)]
-    for field, label, unit, color, x in (
-        ("power_w", "NOW", "KW", 0x00FFFF, 2),
-        ("today_kwh", "TODAY", "KWH", 0x00FF00, 87),
-        ("week_kwh", "WEEK", "KWH", 0xFFFFFF, 172),
+def _electricity_layout(screen, now_epoch=None, view=None):
+    """Two cycling usage-cost views on the 256x32 matrix."""
+    if view not in ("today", "week"):
+        cycle_seconds = max(4, int(screen.get("duration_seconds", 10)) // 2)
+        view = "today" if now_epoch is None or int(now_epoch // cycle_seconds) % 2 == 0 else "week"
+    period = "today" if view == "today" else "week"
+    heading = "TODAY USAGE COST" if period == "today" else "THIS WEEK USAGE COST"
+    layout = [(heading, 0xFFFF00, 2, 0, 1)]
+    if period == "today":
+        power_status = electricity_metric_status(screen, "power_w", now_epoch)
+        power = screen.get("power_w")
+        power_text = "NOW ?" if power_status == "unavailable" else "NOW {:.2f}KW".format(power / 1000)
+        power_text += {"stale": " OLD", "unavailable": " N/A"}.get(power_status, "")
+        layout.append((power_text, 0x00FFFF if power_status == "ok" else 0xFFAA00,
+                       256 - len(power_text) * 6 - 2, 0, 1))
+    budgets = screen.get("_energy_budgets")
+    if not isinstance(budgets, dict):
+        budgets = {}
+    budget_period = "daily" if period == "today" else "weekly"
+    for field, name, budget_field, x in (
+        (period + "_electricity_cost_gbp", "ELEC", budget_period + "_electricity_budget_gbp", 4),
+        (period + "_gas_cost_gbp", "GAS", budget_period + "_gas_budget_gbp", 132),
     ):
         status = electricity_metric_status(screen, field, now_epoch)
         value = screen.get(field)
+        budget = budgets.get(budget_field)
         if status == "unavailable":
             number = "?"
         else:
-            number = "{:.2f}".format(value / 1000 if field == "power_w" else value)
-            if len(number) > 12:
+            number = "GBP {:.2f}".format(value)
+            if len(number) > 13:
                 number = "?"
                 status = "unavailable"
+        cents = int(value * 100 + 0.5) if status != "unavailable" else None
+        budget_cents = int(budget * 100 + 0.5) if isinstance(budget, (int, float)) else None
+        if status != "ok" or budget_cents is None or cents == budget_cents:
+            ink = 0xFFAA00
+        else:
+            ink = 0x00FF00 if cents < budget_cents else 0xFF2020
         suffix = {"partial": " PART", "stale": " OLD", "unavailable": " N/A"}.get(status, "")
-        ink = color if status == "ok" else 0xFFAA00
-        layout.append((label + " " + unit + suffix, ink, x, 9, 1))
-        layout.append((number, ink, x, 17 if len(number) <= 6 else 21,
-                       2 if len(number) <= 6 else 1))
+        layout.append((name + suffix, ink, x, 10, 1))
+        scale = 2 if len(number) <= 10 else 1
+        layout.append((number, ink, x, 17 if scale == 2 else 21, scale))
     return layout
 
 

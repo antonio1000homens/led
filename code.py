@@ -54,7 +54,7 @@ from wifi_isolation_window import WifiIsolationWindow
 from screen_client import ClockState, ScreenClient, ScreenRotation, attach_shared_weather
 from christmas_tracker import with_christmas_tracker
 from cron_schedule import cron_matches_local
-from mqtt_screens import MqttScreenState, recycling_policy, _epoch
+from mqtt_screens import MqttScreenState, recycling_policy, energy_budgets_policy, _epoch
 from football_screens import (
     FootballPresentationQueue, FootballScreenState, football_post_expired,
     football_presentation_expired,
@@ -1536,6 +1536,7 @@ while True:
             rotation.set_schedule_time(clock.date_text(fetch_completed), clock.text(fetch_completed))
             rotation.set_schedule_epoch(clock.epoch(fetch_completed))
             mqtt_screens.configure_recycling(recycling_policy(payload))
+            mqtt_screens.configure_energy_budgets(energy_budgets_policy(payload))
             epoch_now = _reminder_epoch(fetch_completed)
             last_recycling_date = clock.date_text(fetch_completed)
             rotation.update_sources(

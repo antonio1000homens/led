@@ -1072,7 +1072,10 @@ class Publisher:
             "flash": copy.deepcopy(config_feeds["flash"]),
             # Board-local policy for MQTT-delivered screens.
             # No broker credentials, MQTT status or private collection dates are exposed.
-            "mqtt": {"recycling": copy.deepcopy(config_feeds["recycling"])},
+            "mqtt": {
+                "recycling": copy.deepcopy(config_feeds["recycling"]),
+                "energy_budgets": copy.deepcopy(config_feeds["energy_budgets"]),
+            },
             "christmas": copy.deepcopy(config_feeds["christmas"]),
             "screens": screens,
         }

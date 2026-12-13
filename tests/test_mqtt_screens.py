@@ -162,6 +162,40 @@ class MqttScreenStateTests(unittest.TestCase):
             self.assertFalse(self.state.accept("led/screens/electricity", candidate, self.now), change)
         self.assertTrue(self.state.accept("led/screens/electricity", value, self.now))
 
+    def test_electricity_costs_accept_independent_timestamps_and_keep_budget_policy_local(self):
+        now = 1791392400
+        screen = {
+            "id": "electricity", "kind": "electricity", "title": "ENERGY COSTS",
+            "duration_seconds": 10, "source": "homeassistant",
+            "power_w": 2200, "today_kwh": 12.3, "week_kwh": 81.2,
+            "power_at": "2026-10-07T17:00:00Z", "history_at": "2026-10-07T16:00:00Z",
+            "power_w_status": "ok", "today_kwh_status": "partial", "week_kwh_status": "ok",
+        }
+        for period, electricity_cost, gas_cost in (("today", 4.25, 1.5), ("week", 24.0, 9.2)):
+            for fuel, cost in (("electricity", electricity_cost), ("gas", gas_cost)):
+                screen[period + "_" + fuel + "_cost_gbp"] = cost
+                screen[period + "_" + fuel + "_cost_status"] = "partial" if fuel == "electricity" else "ok"
+                screen[period + "_" + fuel + "_cost_at"] = "2026-10-07T15:00:00Z"
+        message = {
+            "schema_version": 1, "event": "upsert",
+            "published_at": "2026-10-07T18:00:00Z",
+            "expires_at": "2026-10-07T18:03:00Z", "screen": screen,
+        }
+        self.state.configure_energy_budgets({
+            "daily_electricity_budget_gbp": 5.0,
+            "daily_gas_budget_gbp": None,
+            "weekly_electricity_budget_gbp": 25.0,
+            "weekly_gas_budget_gbp": 10.0,
+        })
+        self.assertTrue(self.state.accept("led/screens/electricity", message, now))
+        effective = self.state.effective_screens(now, "2026-10-07")[0]
+        self.assertEqual(effective["today_electricity_cost_at"], "2026-10-07T15:00:00Z")
+        self.assertEqual(effective["_energy_budgets"]["daily_electricity_budget_gbp"], 5.0)
+        self.assertNotIn("_energy_budgets", self.state.screens(now)[0])
+        invalid = dict(message, published_at="2026-10-07T18:01:00Z", screen=dict(screen))
+        invalid["screen"]["week_gas_cost_at"] = "not-a-time"
+        self.assertFalse(self.state.accept("led/screens/electricity", invalid, now))
+
     def test_hp_printer_accepts_coherent_status_and_distinguishes_unknown_from_zero(self):
         screen = {
             "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",

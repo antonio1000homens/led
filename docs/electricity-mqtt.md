@@ -1,66 +1,85 @@
-# Electricity MQTT screen (#385)
+# Energy cost MQTT screen (#385, #390)
 
-Three fixed columns on the 256×32 board: NOW in kW, TODAY and WEEK in kWh.
-Zero is real; ? / N/A is unavailable, PART means incomplete coverage and OLD
-means stale. No solar, cost or export. The simulator preview is sample data.
+The electricity slot cycles between Today and This Week views on the 256×32
+board. Each view shows electricity and gas usage costs side by side. The Today
+view also shows current electricity import power. Existing daily and weekly
+electricity kWh totals and their source timestamps remain in the MQTT payload
+for compatibility and diagnostics.
 
-Topic: led/screens/electricity, retained QoS 1. Example (illustrative only):
+Values are Bright/Glowmarkt Recorder costs for energy consumption only; they
+exclude electricity and gas standing charges. Admin budgets compare against
+these same usage-only costs. A future change to include standing charges must
+add a verified standing-charge source and update the label, budget semantics
+and this contract together.
+
+Below budget is green; above budget is red. Equal to budget, unset budget,
+partial, stale, and unavailable readings are amber. PART means incomplete
+Recorder coverage, OLD means the latest source interval is over three hours
+old, and N/A with `?` means unavailable. Missing data is never zero. The
+simulator uses sample values, including examples of status and budget colors.
+
+Topic: `led/screens/electricity`, retained QoS 1. Example (illustrative only):
 
 ```json
-{"schema_version":1,"event":"upsert","source":"homeassistant","published_at":"2026-12-13T13:00:00Z","expires_at":"2026-12-13T13:03:00Z","screen":{"id":"electricity","kind":"electricity","title":"ELECTRICITY IMPORT","duration_seconds":10,"source":"homeassistant","power_w":3173,"today_kwh":12.18,"week_kwh":76.52,"power_at":"2026-12-13T12:59:55Z","history_at":"2026-12-13T12:00:00Z","power_w_status":"ok","today_kwh_status":"ok","week_kwh_status":"partial"}}
+{"schema_version":1,"event":"upsert","source":"homeassistant","published_at":"2026-12-13T13:00:00Z","expires_at":"2026-12-13T13:03:00Z","screen":{"id":"electricity","kind":"electricity","title":"ENERGY COSTS","duration_seconds":10,"source":"homeassistant","power_w":3173,"today_kwh":12.18,"week_kwh":76.52,"power_at":"2026-12-13T12:59:55Z","history_at":"2026-12-13T12:00:00Z","power_w_status":"ok","today_kwh_status":"ok","week_kwh_status":"partial","today_electricity_cost_gbp":3.53,"today_electricity_cost_status":"partial","today_electricity_cost_at":"2026-12-13T12:00:00Z","week_electricity_cost_gbp":24.64,"week_electricity_cost_status":"partial","week_electricity_cost_at":"2026-12-13T12:00:00Z","today_gas_cost_gbp":1.73,"today_gas_cost_status":"stale","today_gas_cost_at":"2026-12-13T09:00:00Z","week_gas_cost_gbp":9.16,"week_gas_cost_status":"partial","week_gas_cost_at":"2026-12-13T09:00:00Z"}}
 ```
 
-All three fields are required nonnegative finite JSON numbers or null.
-Each has a required status: ok, stale, unavailable, plus partial for history
-only. Unavailable requires null; any numeric reading requires its source
-timestamp. Both timestamp keys are required; null is permitted when no source
-observation exists. Use offset-aware ISO 8601. Power represents import
-(clamp valid negative net/export power to zero). History uses the latest
-included interval end, not the publication/calculation time. The board
-independently marks power older than 5 minutes and history older than 3 hours
-OLD, and future observations beyond one minute N/A. OLD takes precedence over
-PART for delayed partial data.
+The original #385 power and electricity energy fields remain required, with
+nonnegative finite JSON numbers or null, source timestamps, and status. The
+four cost values and their status/timestamp triples are optional as a group so
+older retained #385 messages remain valid during rollout. When present, each
+cost follows the same numeric/null/status/timestamp rules. Costs use GBP.
+Statuses are `ok`, `partial`, `stale` or `unavailable`; unavailable requires
+null. Source timestamps and age are checked independently of `published_at`.
+Use offset-aware ISO 8601. History timestamps identify the latest included
+interval end, not calculation or publication time. The board marks power
+older than 5 minutes and history/costs older than 3 hours OLD; future source
+observations beyond one minute become N/A. OLD takes precedence over PART.
 
 The envelope may include an optional `extensions` field for future metadata;
-the current Home Assistant publisher sends it as null, which the LED ignores.
+Home Assistant currently sends it as null. Publisher snapshots expire after
+three minutes or at the next local Europe/London midnight, whichever comes
+first. Publish every minute and on startup/reconnect/history refresh, while
+coalescing coincident triggers. Retained version-1 clear with `published_at`
+removes this slot. Existing ordering applies.
 
-Publisher must expire snapshots by the earlier of publication + 3 minutes or
-next local Europe/London midnight, so yesterday's retained total cannot replay
-on a new day even if HA is offline. Publish the latest reading every minute and
-on startup/reconnect/history refresh, coalescing coincident triggers. Retained
-version-1 clear with published_at removes this slot. Existing ordering applies.
+## Verified Home Assistant sources
 
-## Home Assistant commissioning
+On 2026-12-13, Recorder statistic IDs were listed from the live Home Assistant
+instance. Electricity and gas cost IDs are:
 
-On 2026-12-13, the live Home Assistant instance (`windsor-app2`, Core 2026.12.1)
-was checked read-only. It reports `Europe/London`, with power from
-`sensor.smart_meter_electricity_power`. The Glowmarkt DCC Sourced electricity
-import statistic was verified in Recorder. A live
-`recorder.get_statistics` request using hourly `change` returned rows with
-`start`, `end`, and numeric `change`; the REST response wraps the service result
-under `service_response.statistics`, while HA scripts receive the service
-result directly. The query contained gaps and ended before the current hour,
-which supports treating incomplete totals as partial rather than zero.
+- `glowmarkt:dcc_sourced_725ab3ff_0b4d_426f_b6d3_c26bddcbc99d_electricity_cost`
+- `glowmarkt:dcc_sourced_725ab3ff_0b4d_426f_b6d3_c26bddcbc99d_gas_cost`
 
-The HA publisher was deployed and enabled on 2026-12-13 from Home Assistant
-master commit `b85fc736`, after `ha core check` passed. Its retained MQTT
-snapshot was read back and accepted by the LED consumer validator. The live
-message had a current power timestamp and `ok` power status; daily and weekly
-history were `partial` because the Recorder rows had gaps. Expiry was 180
-seconds after publication. Two consecutive live publishes were 60 seconds
-apart.
+Both are sum statistics in GBP with hourly `change` rows. Complete day samples
+matched the corresponding imported energy times the configured unit rate:
+25.135 kWh × £0.2898 = £7.284123 electricity on 10 December, and 21.758285
+kWh × £0.0975 = £2.121433 gas on 10 December. These are usage costs and do not
+include the configured daily standing charges. Recorder rows ended at
+different times for electricity and gas on 13 December, so the publisher
+keeps separate source timestamps and marks incomplete or old data.
 
-After the user's firmware update, the user confirmed the physical board showed
-the electricity screen with its `OLD` history label. A fresh Recorder query at
-2026-12-13 17:19 UTC still ended at 13:00 UTC, about 4.3 hours old; the live
-power reading was independently fresh. Physical rendering is confirmed, while
-live midnight/Monday rollover checks remain open. Keep issue #385 open until
-those checks pass. Recorder calculations run locally,
-not against Bright: query from local Monday midnight and aggregate today/week
-using timezone-aware boundaries and UTC interval continuity through DST.
-Missing/null intervals are not zero. Re-query on startup, every 30 minutes and
-local midnight; cache period-tagged results, invalidate on day/week rollover,
-and fail closed on query failure.
+The LED admin page stores four optional GBP limits: daily electricity, daily
+gas, weekly electricity and weekly gas. Blank means unconfigured; accepted
+values are nonnegative GBP with at most two decimal places. Settings persist
+in runtime configuration and reach the board through `mqtt.energy_budgets`.
+The board compares strictly below/above; equality and unconfigured, partial,
+stale or unavailable data use amber.
 
-Rollback: disable the HA publisher, publish a retained clear for this topic,
-then revert firmware if needed. Other slots are unaffected.
+## Home Assistant commissioning and rollout
+
+The #385 Home Assistant publisher runs power publication every minute and
+Recorder refresh at startup, every 30 minutes and local midnight. It queries
+from local Monday midnight and aggregates daily/week values using timezone-
+aware boundaries and UTC interval continuity through DST. Missing intervals
+are not zero. Each refresh re-queries the current week so late/corrected Bright
+rows replace cached results. Cache entries are tagged with local day and week;
+rollover invalidates the old period, and a failed query fails closed. Keep
+issue #385 open until live local midnight and Monday reset checks pass.
+
+Rollout order: deploy the backward-compatible LED consumer and admin config,
+verify the control API payload reaches the board, deploy the Home Assistant
+publisher update, then inspect retained replay and physical rendering. The
+LED continues to accept old #385 payloads during rollout. Roll back by
+disabling the publisher and publishing a retained clear, then restore the
+prior LED firmware/config if needed.

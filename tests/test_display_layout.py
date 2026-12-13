@@ -114,20 +114,60 @@ def today_blocks():
 
 
 class DisplayLayoutTests(unittest.TestCase):
+    def test_electricity_layout_cycles_today_and_week_views(self):
+        screen = {"duration_seconds": 10}
+        self.assertEqual(led_display._electricity_layout(screen, 0)[0][0], "TODAY USAGE COST")
+        self.assertEqual(led_display._electricity_layout(screen, 5)[0][0], "THIS WEEK USAGE COST")
+        self.assertEqual(led_display._electricity_layout(screen, 10)[0][0], "TODAY USAGE COST")
+
     def test_electricity_layout_distinguishes_zero_partial_and_stale(self):
         now = 1791392400
         screen = dict(power_w=0, today_kwh=12.18, week_kwh=None,
                       power_at="2026-10-07T17:00:00Z", history_at="2026-10-07T16:00:00Z",
-                      power_w_status="ok", today_kwh_status="partial", week_kwh_status="unavailable")
-        layout = led_display._electricity_layout(screen, now)
+                      power_w_status="ok", today_kwh_status="partial", week_kwh_status="unavailable",
+                      today_electricity_cost_gbp=4.25, today_electricity_cost_status="partial",
+                      today_electricity_cost_at="2026-10-07T16:00:00Z",
+                      today_gas_cost_gbp=None, today_gas_cost_status="unavailable",
+                      today_gas_cost_at=None)
+        layout = led_display._electricity_layout(screen, now, view="today")
         self.assertEqual([row[0] for row in layout],
-                         ["ELECTRICITY IMPORT", "NOW KW", "0.00", "TODAY KWH PART", "12.18", "WEEK KWH N/A", "?"])
-        later = led_display._electricity_layout(screen, now + 10801)
-        self.assertEqual(later[1][0], "NOW KW OLD")
-        self.assertEqual(later[3][0], "TODAY KWH OLD")
-        for text, _, x, y, scale in layout + later:
+                         ["TODAY USAGE COST", "NOW 0.00KW", "ELEC PART", "GBP 4.25", "GAS N/A", "?"])
+        self.assertEqual(layout[2][1], 0xFFAA00)
+        later = led_display._electricity_layout(screen, now + 10801, view="today")
+        self.assertEqual(later[1][0], "NOW 0.00KW OLD")
+        self.assertEqual(later[2][0], "ELEC OLD")
+        week = led_display._electricity_layout(screen, now, view="week")
+        self.assertEqual(week[0][0], "THIS WEEK USAGE COST")
+        for text, _, x, y, scale in layout + later + week:
             self.assertLessEqual(x + len(text) * 6 * scale, 256)
             self.assertLessEqual(y + 7 * scale + 1, 32)
+
+    def test_energy_budget_thresholds_use_displayed_pence_and_neutral_amber(self):
+        now = 1791392400
+        stamp = "2026-10-07T17:00:00Z"
+        screen = {
+            "duration_seconds": 10, "power_w": 1500, "power_at": stamp,
+            "power_w_status": "ok", "_energy_budgets": {
+                "daily_electricity_budget_gbp": 5.0, "daily_gas_budget_gbp": 5.0,
+                "weekly_electricity_budget_gbp": 5.0, "weekly_gas_budget_gbp": 1.0,
+            },
+        }
+        for period, electricity, gas in (("today", 4.999, 5.01), ("week", 5.01, 0.99)):
+            for fuel, value in (("electricity", electricity), ("gas", gas)):
+                screen[period + "_" + fuel + "_cost_gbp"] = value
+                screen[period + "_" + fuel + "_cost_at"] = stamp
+                screen[period + "_" + fuel + "_cost_status"] = "ok"
+        today = led_display._electricity_layout(screen, now, view="today")
+        self.assertEqual(today[3][1], 0xFFAA00)  # 4.999 displays as GBP 5.00, equal to budget.
+        self.assertEqual(today[5][1], 0xFF2020)  # Gas above budget.
+        week = led_display._electricity_layout(screen, now, view="week")
+        self.assertEqual(week[2][1], 0xFF2020)  # Above budget.
+        self.assertEqual(week[4][1], 0x00FF00)  # Gas below budget.
+        screen["_energy_budgets"]["weekly_gas_budget_gbp"] = None
+        self.assertEqual(led_display._electricity_layout(screen, now, view="week")[4][1], 0xFFAA00)
+        screen["today_electricity_cost_status"] = "partial"
+        self.assertEqual(led_display._electricity_layout(screen, now, view="today")[3][1], 0xFFAA00)
+        self.assertEqual(led_display._electricity_layout(screen, now + 10801, view="today")[3][1], 0xFFAA00)
 
     def test_hp_printer_renderer_reuses_bitmap_during_slide_and_paper_animation(self):
         displayio = types.SimpleNamespace(
