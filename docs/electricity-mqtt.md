@@ -42,17 +42,22 @@ under `service_response.statistics`, while HA scripts receive the service
 result directly. The query contained gaps and ended before the current hour,
 which supports treating incomplete totals as partial rather than zero.
 
-The HA publisher is not yet deployed or commissioned. Query from local Monday
-midnight to now and aggregate today and week separately, using timezone-aware
-boundaries and UTC interval continuity through DST. Missing/null intervals are
-not zero. Use partial or unavailable for incomplete coverage. Re-query on
-startup, every 30 minutes and local midnight; cache period-tagged results,
-invalidate on day/week rollover, and fail closed on query failure. These are
-local Recorder queries, not requests to Bright.
+The HA publisher was deployed and enabled on 2026-12-13 from Home Assistant
+master commit `b85fc736`, after `ha core check` passed. Its retained MQTT
+snapshot was read back and accepted by the LED consumer validator. The live
+message had a current power timestamp and `ok` power status; daily and weekly
+history were `partial` because the Recorder rows had gaps. Expiry was 180
+seconds after publication. Two consecutive live publishes were 60 seconds
+apart.
 
-The LED consumer is merged, and its firmware has been updated by the user.
-Configure the verified source IDs in Home Assistant, run its native Codespaces
-validation, then deploy the publisher. Test minute pacing, retained replay and
-expiry, midnight/Monday/DST, gaps, corrections and physical readability.
-Rollback: disable HA publisher, publish a retained clear for this topic, then
-revert firmware if needed. Other slots are unaffected.
+The user reports updating the LED firmware. The physical display has not been
+visually confirmed, and live midnight/Monday rollover checks remain open. Keep
+issue #385 open until those checks pass. Recorder calculations run locally,
+not against Bright: query from local Monday midnight and aggregate today/week
+using timezone-aware boundaries and UTC interval continuity through DST.
+Missing/null intervals are not zero. Re-query on startup, every 30 minutes and
+local midnight; cache period-tagged results, invalidate on day/week rollover,
+and fail closed on query failure.
+
+Rollback: disable the HA publisher, publish a retained clear for this topic,
+then revert firmware if needed. Other slots are unaffected.
