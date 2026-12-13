@@ -141,6 +141,7 @@ class MqttScreenStateTests(unittest.TestCase):
                          today_kwh_status="unavailable", week_kwh_status="partial",
                          power_at="2026-10-07T17:00:00Z", history_at="2026-10-07T16:00:00Z",
                          expires="2026-10-07T17:03:00Z")
+        value["extensions"] = None
         topic = "led/screens/electricity"
         self.assertTrue(self.state.accept(topic, value, self.now))
         self.assertEqual(self.state.effective_screens(self.now, "2026-10-07"), [value["screen"]])
