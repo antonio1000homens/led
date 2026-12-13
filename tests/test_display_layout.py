@@ -238,7 +238,7 @@ class DisplayLayoutTests(unittest.TestCase):
                       "l": {"status": "ok", "observed_at": "2026-10-13T15:00:00Z",
                             "departures": [row("131", 4)]}}}
         first = led_display.new_malden_bus_rows(screen, now, 0)
-        later = led_display.new_malden_bus_rows(screen, now, 2)
+        later = led_display.new_malden_bus_rows(screen, now, 2.81)
         self.assertEqual([r[0] for r in first[0][4]], ["SL7", "213", "265"])
         self.assertEqual([r[0] for r in later[0][4]], ["SL7", "265", "K1"])
         self.assertEqual([r[3] for r in first[0][4]], ["1st", "2nd", "3rd"])
@@ -246,7 +246,13 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertEqual(first[0][4][0], later[0][4][0])
         self.assertEqual(first[1], later[1])
         self.assertEqual(first[1][4][0][3], "1st")
-        self.assertEqual(led_display.new_malden_bus_rows(screen, now, 4), first)
+        self.assertEqual(led_display.new_malden_bus_rows(screen, now, 6.81), first)
+        self.assertEqual(led_display.new_malden_upcoming_positions(4, 0), [(1, 16), (2, 24)])
+        self.assertEqual(led_display.new_malden_upcoming_positions(4, 2.4), [(1, 13), (2, 21), (3, 29)])
+        self.assertEqual(led_display.new_malden_upcoming_positions(4, 2.81), [(2, 16), (3, 24)])
+        self.assertEqual(led_display.new_malden_upcoming_positions(4, 5.7), [])
+        self.assertEqual(led_display.new_malden_upcoming_positions(4, 6.41), [(1, 24)])
+        self.assertEqual(led_display.new_malden_upcoming_positions(2, 2.4), [(1, 16)])
         promoted = led_display.new_malden_bus_rows(screen, now + 121, 0)
         self.assertEqual(promoted[0][4][0][0], "213")
         self.assertEqual(promoted[0][4][0][3], "1st")

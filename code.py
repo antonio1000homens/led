@@ -814,7 +814,8 @@ def _smooth_todoist(screen):
 def _smooth_departures(screen):
     return (
         settings.DISPLAY_BACKEND == "matrix"
-        and screen.get("kind") == "rail_combined"
+        and (screen.get("kind") == "rail_combined"
+             or screen.get("kind") == "bus_departures_combined" and screen.get("bus_layout") == "new_malden_j_l")
     )
 
 

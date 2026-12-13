@@ -17,3 +17,5 @@ PYTHONPATH=backend python -c 'from tfl_bus import TflBusProvider; p=TflBusProvid
 ```
 
 The next arrival in each column is labelled **1st** and rendered blue (RGB `00AAFF`). The lower two rows retain their true arrival order (2nd, 3rd, then 3rd, 4th, etc.) while the first stays pinned. Ranks are recomputed after expired predictions are removed. Destinations use static eight-character abbreviations to fit alongside the ordinal, route and countdown. Configure at least four upcoming buses per stop (six recommended) to see cycling beyond the initial three rows.
+
+Upcoming rows now use the train departures' shared 0.8-second upward slide, configured hold, 0.4-second reset gap and 0.8-second reset entry. Only the lower 16 pixels move; the first blue row and stop headings remain fixed. The publisher extends the screen duration to fit the longest stop's full cycle. The MatrixPortal caches three moving row slots per stop and updates their positions at the existing animation cadence rather than rebuilding every frame.

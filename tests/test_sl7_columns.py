@@ -112,6 +112,8 @@ class Sl7ColumnTests(unittest.TestCase):
         simulator = (Path(__file__).parents[1] / "simulator/index.html").read_text()
         self.assertIn("ordinal:ordinalLabel(index+1)",simulator)
         self.assertIn("first?'#00aaff':color",simulator)
+        self.assertIn("departureScrollState(phase,upcoming,pause,2)", simulator)
+        self.assertIn("context.rect(x,16*FONT_PIXEL_SCALE,128*FONT_PIXEL_SCALE,16*FONT_PIXEL_SCALE)", simulator)
 
     def test_browser_simulator_has_matching_time_first_columns(self):
         simulator = (Path(__file__).parents[1] / "simulator/index.html").read_text()
