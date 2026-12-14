@@ -209,10 +209,14 @@ def electricity_metric_status(screen, field, now_epoch=None):
         return "unavailable"
     if field == "power_w":
         timestamp = "power_at"
+        stale_after = 300
     elif field.endswith("_cost_gbp"):
         timestamp = field[:-4] + "_at"
+        # Gas normally reports every 30 minutes; tolerate one missed interval.
+        stale_after = 3600 if field.endswith("_gas_cost_gbp") else 300
     else:
         timestamp = "history_at"
+        stale_after = 300
     if now_epoch is not None:
         try:
             age = now_epoch - _epoch(screen.get(timestamp)) / 1000
@@ -220,7 +224,7 @@ def electricity_metric_status(screen, field, now_epoch=None):
             return "unavailable"
         if age < -60:
             return "unavailable"
-        if age > (300 if field == "power_w" else 10800):
+        if age > stale_after:
             return "stale"
     return status
 

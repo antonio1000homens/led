@@ -116,9 +116,9 @@ def today_blocks():
 class DisplayLayoutTests(unittest.TestCase):
     def test_electricity_layout_cycles_today_and_week_views(self):
         screen = {"duration_seconds": 10}
-        self.assertEqual(led_display._electricity_layout(screen, 0)[0][0], "TODAY USAGE COST")
-        self.assertEqual(led_display._electricity_layout(screen, 5)[0][0], "THIS WEEK USAGE COST")
-        self.assertEqual(led_display._electricity_layout(screen, 10)[0][0], "TODAY USAGE COST")
+        self.assertEqual(led_display._electricity_layout(screen, 0)[0][0], "TODAY USAGE EST")
+        self.assertEqual(led_display._electricity_layout(screen, 5)[0][0], "THIS WEEK USAGE EST")
+        self.assertEqual(led_display._electricity_layout(screen, 10)[0][0], "TODAY USAGE EST")
 
     def test_electricity_layout_distinguishes_zero_partial_and_stale(self):
         now = 1791392400
@@ -131,13 +131,13 @@ class DisplayLayoutTests(unittest.TestCase):
                       today_gas_cost_at=None)
         layout = led_display._electricity_layout(screen, now, view="today")
         self.assertEqual([row[0] for row in layout],
-                         ["TODAY USAGE COST", "NOW 0.00KW", "ELEC PART", "GBP 4.25", "GAS N/A", "?"])
+                         ["TODAY USAGE EST", "NOW 0.00KW 17:00", "ELEC 16:00", "GBP 4.25", "GAS N/A", "?"])
         self.assertEqual(layout[2][1], 0xFFAA00)
         later = led_display._electricity_layout(screen, now + 10801, view="today")
-        self.assertEqual(later[1][0], "NOW 0.00KW")
-        self.assertEqual(later[2][0], "ELEC")
+        self.assertEqual(later[1][0], "NOW 0.00KW 17:00")
+        self.assertEqual(later[2][0], "ELEC 16:00")
         week = led_display._electricity_layout(screen, now, view="week")
-        self.assertEqual(week[0][0], "THIS WEEK USAGE COST")
+        self.assertEqual(week[0][0], "THIS WEEK USAGE EST")
         for text, _, x, y, scale in layout + later + week:
             self.assertLessEqual(x + len(text) * 6 * scale, 256)
             self.assertLessEqual(y + 7 * scale + 1, 32)
@@ -167,7 +167,7 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertEqual(led_display._electricity_layout(screen, now, view="week")[4][1], 0xFFAA00)
         screen["today_electricity_cost_status"] = "partial"
         self.assertEqual(led_display._electricity_layout(screen, now, view="today")[3][1], 0xFFAA00)
-        self.assertEqual(led_display._electricity_layout(screen, now + 10801, view="today")[3][1], 0xFFAA00)
+        self.assertEqual(led_display._electricity_layout(screen, now + 301, view="today")[3][1], 0xFFAA00)
 
     def test_hp_printer_renderer_reuses_bitmap_during_slide_and_paper_animation(self):
         displayio = types.SimpleNamespace(
