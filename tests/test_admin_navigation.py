@@ -151,7 +151,7 @@ class AdminNavigationTests(unittest.TestCase):
         for fragment in (
             "type==='money'",
             "step=\"0.01\"",
-            "Budgets compare with Bright usage costs and exclude standing charges",
+            "Budgets compare with energy costs including standing charges",
             "result[field]=null",
             "daily_electricity_budget_gbp",
             "weekly_gas_budget_gbp",

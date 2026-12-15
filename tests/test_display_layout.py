@@ -115,10 +115,10 @@ def today_blocks():
 
 class DisplayLayoutTests(unittest.TestCase):
     def test_electricity_layout_cycles_today_and_week_views(self):
-        screen = {"duration_seconds": 10}
-        self.assertEqual(led_display._electricity_layout(screen, 0)[0][0], "TODAY USAGE EST")
-        self.assertEqual(led_display._electricity_layout(screen, 5)[0][0], "THIS WEEK USAGE EST")
-        self.assertEqual(led_display._electricity_layout(screen, 10)[0][0], "TODAY USAGE EST")
+        screen = {"duration_seconds": 10, "costs_include_standing_charge": True}
+        self.assertEqual(led_display._electricity_layout(screen, 0)[0][0], "TODAY COST")
+        self.assertEqual(led_display._electricity_layout(screen, 5)[0][0], "THIS WEEK COST")
+        self.assertEqual(led_display._electricity_layout(screen, 10)[0][0], "TODAY COST")
 
     def test_electricity_layout_distinguishes_zero_partial_and_stale(self):
         now = 1791392400
@@ -131,16 +131,31 @@ class DisplayLayoutTests(unittest.TestCase):
                       today_gas_cost_at=None)
         layout = led_display._electricity_layout(screen, now, view="today")
         self.assertEqual([row[0] for row in layout],
-                         ["TODAY USAGE EST", "NOW 0.00KW 17:00", "ELEC 16:00", "GBP 4.25", "GAS N/A", "?"])
+                         ["TODAY USAGE", "NOW 0.00kW 17:00", "ELEC 16:00", "GBP 4.25", "GAS N/A", "?"])
         self.assertEqual(layout[2][1], 0xFFAA00)
         later = led_display._electricity_layout(screen, now + 10801, view="today")
-        self.assertEqual(later[1][0], "NOW 0.00KW 17:00")
+        self.assertEqual(later[1][0], "NOW 0.00kW 17:00")
         self.assertEqual(later[2][0], "ELEC 16:00")
         week = led_display._electricity_layout(screen, now, view="week")
-        self.assertEqual(week[0][0], "THIS WEEK USAGE EST")
+        self.assertEqual(week[0][0], "THIS WEEK USAGE")
         for text, _, x, y, scale in layout + later + week:
             self.assertLessEqual(x + len(text) * 6 * scale, 256)
             self.assertLessEqual(y + 7 * scale + 1, 32)
+
+    def test_electricity_now_shows_hourly_pounds_and_keeps_the_source_time(self):
+        now = 1791392400
+        screen = dict(costs_include_standing_charge=True, power_w=3173, power_w_status="ok",
+                      power_at="2026-10-07T17:00:00Z", power_cost_gbp_per_hour=0.919535)
+        heading, power, *_ = led_display._electricity_layout(screen, now, view="today")
+        self.assertEqual(power[0], "NOW 3.17kW £0.92/h 17:00")
+        self.assertGreater(power[2], heading[2] + len(heading[0]) * 6)
+        self.assertLessEqual(power[2] + len(power[0]) * 6, 256)
+        self.assertEqual(led_display._electricity_layout(screen, now + 301, view="today")[1][1], 0xFFAA00)
+        screen.update(power_w=0, power_cost_gbp_per_hour=0)
+        self.assertEqual(led_display._electricity_layout(screen, now, view="today")[1][0],
+                         "NOW 0.00kW £0.00/h 17:00")
+        screen["power_cost_gbp_per_hour"] = None
+        self.assertEqual(led_display._electricity_layout(screen, now, view="today")[1][0], "NOW 0.00kW £?/h 17:00")
 
     def test_energy_budget_thresholds_use_displayed_pence_and_neutral_amber(self):
         now = 1791392400

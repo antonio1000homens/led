@@ -1201,16 +1201,20 @@ def _electricity_layout(screen, now_epoch=None, view=None):
         cycle_seconds = max(4, int(screen.get("duration_seconds", 60)) // 2)
         view = "today" if now_epoch is None or int(now_epoch // cycle_seconds) % 2 == 0 else "week"
     period = "today" if view == "today" else "week"
-    heading = "TODAY USAGE EST" if period == "today" else "THIS WEEK USAGE EST"
+    heading = ("TODAY" if period == "today" else "THIS WEEK") + (
+        " COST" if screen.get("costs_include_standing_charge") is True else " USAGE"
+    )
     layout = [(heading, 0xFFFF00, 2, 0, 1)]
     if period == "today":
         power_status = electricity_metric_status(screen, "power_w", now_epoch)
         power = screen.get("power_w")
-        power_text = "NOW ?" if power_status == "unavailable" else "NOW {:.2f}KW".format(power / 1000)
+        power_text = "NOW N/A" if power_status == "unavailable" else "NOW {:.2f}kW".format(power / 1000)
+        if power_status != "unavailable" and "power_cost_gbp_per_hour" in screen:
+            hourly_cost = screen["power_cost_gbp_per_hour"]
+            power_text += " £?/h" if hourly_cost is None else " £{:.2f}/h".format(hourly_cost)
         power_at = screen.get("power_at")
         if power_status != "unavailable" and isinstance(power_at, str) and len(power_at) >= 16:
             power_text += " " + power_at[11:16]
-        power_text += {"unavailable": " N/A"}.get(power_status, "")
         layout.append((power_text, 0x00FFFF if power_status == "ok" else 0xFFAA00,
                        256 - len(power_text) * 6 - 2, 0, 1))
     budgets = screen.get("_energy_budgets")

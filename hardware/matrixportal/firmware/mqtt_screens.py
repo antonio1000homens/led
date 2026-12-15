@@ -160,6 +160,12 @@ def _valid_electricity(screen):
               not isinstance(value, (int, float)) or
               not (value == 0 or _positive_finite(value))):
             return False
+    hourly_cost = screen.get("power_cost_gbp_per_hour")
+    if hourly_cost is not None and (
+        screen["power_w"] is None or isinstance(hourly_cost, bool) or
+        not (hourly_cost == 0 or _positive_finite(hourly_cost))
+    ):
+        return False
     cost_fields = (
         ("today_electricity_cost_gbp", "today_electricity_cost_at"),
         ("week_electricity_cost_gbp", "week_electricity_cost_at"),

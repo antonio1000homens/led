@@ -157,7 +157,10 @@ class MqttScreenStateTests(unittest.TestCase):
                        {"week_kwh": float("inf")}, {"today_kwh": "0"},
                        {"history_at": None}, {"power_at": "invalid"},
                        {"week_kwh_status": "unavailable"}, {"power_w_status": "partial"},
-                       {"source": "other"}, {"today_kwh_status": "unknown"}):
+                       {"source": "other"}, {"today_kwh_status": "unknown"},
+                       {"power_cost_gbp_per_hour": "1.5"}, {"power_cost_gbp_per_hour": True},
+                       {"power_cost_gbp_per_hour": -1}, {"power_cost_gbp_per_hour": float("inf")},
+                       {"power_w": None, "power_w_status": "unavailable", "power_cost_gbp_per_hour": 0}):
             candidate = dict(value, screen=dict(value["screen"], **change))
             self.assertFalse(self.state.accept("led/screens/electricity", candidate, self.now), change)
         self.assertTrue(self.state.accept("led/screens/electricity", value, self.now))
@@ -178,7 +181,8 @@ class MqttScreenStateTests(unittest.TestCase):
         screen = {
             "id": "electricity", "kind": "electricity", "title": "ENERGY COSTS",
             "duration_seconds": 10, "source": "homeassistant",
-            "power_w": 2200, "today_kwh": 12.3, "week_kwh": 81.2,
+            "power_w": 2200, "power_cost_gbp_per_hour": 0.63756,
+            "costs_include_standing_charge": True, "today_kwh": 12.3, "week_kwh": 81.2,
             "power_at": "2026-10-07T17:00:00Z", "history_at": "2026-10-07T16:00:00Z",
             "power_w_status": "ok", "today_kwh_status": "partial", "week_kwh_status": "ok",
         }
@@ -200,6 +204,7 @@ class MqttScreenStateTests(unittest.TestCase):
         })
         self.assertTrue(self.state.accept("led/screens/electricity", message, now))
         effective = self.state.effective_screens(now, "2026-10-07")[0]
+        self.assertEqual(effective["power_cost_gbp_per_hour"], 0.63756)
         self.assertEqual(effective["today_electricity_cost_at"], "2026-10-07T15:00:00Z")
         self.assertEqual(effective["_energy_budgets"]["daily_electricity_budget_gbp"], 5.0)
         self.assertNotIn("_energy_budgets", self.state.screens(now)[0])
