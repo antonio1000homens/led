@@ -1195,6 +1195,24 @@ def _today_date_pixel_color(color, x, y):
 HP_PRINTER_COLORS = (0x000000, 0x00AAFF, 0xFFFFFF, 0x777777, 0x66CCFF, 0x00FF00)
 
 
+# 10x10 pixel-art silhouettes, doubled to 20x20 on the physical board.
+ENERGY_FUEL_ICONS = (
+    (4, 0xFFFF00, (24, 56, 112, 224, 510, 60, 120, 112, 224, 128)),
+    (132, 0x00AAFF, (16, 48, 56, 120, 250, 508, 478, 975, 903, 510)),
+)
+
+
+def _electricity_icon_pixels():
+    """Yield physical pixels for the fixed yellow bolt and blue flame."""
+    for x, color, rows in ENERGY_FUEL_ICONS:
+        for row, bits in enumerate(rows):
+            for column in range(10):
+                if bits & (1 << (9 - column)):
+                    for dy in range(2):
+                        for dx in range(2):
+                            yield x + column * 2 + dx, 9 + row * 2 + dy, color
+
+
 def _electricity_layout(screen, now_epoch=None, view=None):
     """Two cycling usage-cost views on the 256x32 matrix."""
     if view not in ("today", "week"):
@@ -1204,7 +1222,7 @@ def _electricity_layout(screen, now_epoch=None, view=None):
     heading = ("TODAY" if period == "today" else "THIS WEEK") + (
         " COST" if screen.get("costs_include_standing_charge") is True else " USAGE"
     )
-    layout = [(heading, 0xFFFF00, 2, 0, 1)]
+    layout = [(heading, 0xFFFFFF, 2, 0, 1)]
     if period == "today":
         power_status = electricity_metric_status(screen, "power_w", now_epoch)
         power = screen.get("power_w")
@@ -1212,18 +1230,15 @@ def _electricity_layout(screen, now_epoch=None, view=None):
         if power_status != "unavailable" and "power_cost_gbp_per_hour" in screen:
             hourly_cost = screen["power_cost_gbp_per_hour"]
             power_text += " £?/h" if hourly_cost is None else " £{:.2f}/h".format(hourly_cost)
-        power_at = screen.get("power_at")
-        if power_status != "unavailable" and isinstance(power_at, str) and len(power_at) >= 16:
-            power_text += " " + power_at[11:16]
         layout.append((power_text, 0x00FFFF if power_status == "ok" else 0xFFAA00,
                        256 - len(power_text) * 6 - 2, 0, 1))
     budgets = screen.get("_energy_budgets")
     if not isinstance(budgets, dict):
         budgets = {}
     budget_period = "daily" if period == "today" else "weekly"
-    for field, name, budget_field, x in (
-        (period + "_electricity_cost_gbp", "ELEC", budget_period + "_electricity_budget_gbp", 4),
-        (period + "_gas_cost_gbp", "GAS", budget_period + "_gas_budget_gbp", 132),
+    for field, budget_field, x in (
+        (period + "_electricity_cost_gbp", budget_period + "_electricity_budget_gbp", 28),
+        (period + "_gas_cost_gbp", budget_period + "_gas_budget_gbp", 156),
     ):
         status = electricity_metric_status(screen, field, now_epoch)
         value = screen.get(field)
@@ -1231,8 +1246,8 @@ def _electricity_layout(screen, now_epoch=None, view=None):
         if status == "unavailable":
             number = "?"
         else:
-            number = "GBP {:.2f}".format(value)
-            if len(number) > 13:
+            number = "£{:.2f}".format(value)
+            if len(number) > 15:
                 number = "?"
                 status = "unavailable"
         cents = int(value * 100 + 0.5) if status != "unavailable" else None
@@ -1241,14 +1256,12 @@ def _electricity_layout(screen, now_epoch=None, view=None):
             ink = 0xFFAA00
         else:
             ink = 0x00FF00 if cents < budget_cents else 0xFF2020
-        timestamp = period + "_" + ("electricity" if name == "ELEC" else "gas") + "_cost_at"
-        source_at = screen.get(timestamp)
-        source_time = source_at[11:16] if isinstance(source_at, str) and len(source_at) >= 16 else ""
-        suffix = {"partial": " PART", "unavailable": " N/A"}.get(status, "")
-        metric_label = name + (" " + source_time if source_time and status != "unavailable" else "") + suffix
-        layout.append((metric_label, ink, x, 10, 1))
-        scale = 2 if len(number) <= 10 else 1
-        layout.append((number, ink, x, 17 if scale == 2 else 21, scale))
+        # Icons identify the fuels; only exceptional status text remains.
+        detail = {"partial": "PART", "unavailable": "N/A"}.get(status, "")
+        layout.append((detail, ink, x, 9, 1))
+        scale = 2 if len(number) <= 8 else 1
+        y = (17 if detail else 13) if scale == 2 else (21 if detail else 17)
+        layout.append((number, ink, x, y, scale))
     return layout
 
 
@@ -5619,9 +5632,19 @@ class MatrixDisplay:
             key = ("electricity", layout)
             if getattr(self, "_static_key", None) != key:
                 group = displayio.Group(y=1)
+                icons = displayio.Bitmap(256, 20, 3)
+                palette = displayio.Palette(3)
+                palette[0] = 0
+                palette.make_transparent(0)
+                palette[1] = ENERGY_FUEL_ICONS[0][1]
+                palette[2] = ENERGY_FUEL_ICONS[1][1]
+                for x, y, color in _electricity_icon_pixels():
+                    icons[x, y - 9] = 1 if color == palette[1] else 2
+                group.append(displayio.TileGrid(icons, pixel_shader=palette, y=9))
                 for text, color, x, y, scale in layout:
-                    group.append(self.label_type(self.font, text=text, color=color,
-                                                 x=x, y=y + 3 * scale, scale=scale))
+                    if text:
+                        group.append(self.label_type(self.font, text=text, color=color,
+                                                     x=x, y=y + 3 * scale, scale=scale))
                 self._static_group = group
                 self._static_key = key
             if self.display.root_group is not self._static_group:
@@ -6385,8 +6408,11 @@ class FixtureDisplay:
         elif kind == "weather_sun":
             self._sun_weather(screen, phase)
         elif kind == "electricity":
+            for x, y, color in _electricity_icon_pixels():
+                self._pixel(x, y + 1, _rgb_tuple(color))
             for text, color, x, y, scale in _electricity_layout(screen, now_epoch):
-                self._text(text, x, y + 1, _rgb_tuple(color), scale=scale)
+                if text:
+                    self._text(text, x, y + 1, _rgb_tuple(color), scale=scale)
         elif kind == "bin_collection":
             self._bin_collection(screen, phase, clock_date)
         elif kind in ("hp_printer", "hp_printer_flash"):

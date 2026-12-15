@@ -131,31 +131,57 @@ class DisplayLayoutTests(unittest.TestCase):
                       today_gas_cost_at=None)
         layout = led_display._electricity_layout(screen, now, view="today")
         self.assertEqual([row[0] for row in layout],
-                         ["TODAY USAGE", "NOW 0.00kW 17:00", "ELEC 16:00", "GBP 4.25", "GAS N/A", "?"])
+                         ["TODAY USAGE", "NOW 0.00kW", "", "£4.25", "N/A", "?"])
         self.assertEqual(layout[2][1], 0xFFAA00)
         later = led_display._electricity_layout(screen, now + 10801, view="today")
-        self.assertEqual(later[1][0], "NOW 0.00kW 17:00")
-        self.assertEqual(later[2][0], "ELEC 16:00")
+        self.assertEqual(later[1][0], "NOW 0.00kW")
+        self.assertEqual(later[2][0], "")
+        self.assertEqual(later[3][1], 0xFFAA00)
         week = led_display._electricity_layout(screen, now, view="week")
         self.assertEqual(week[0][0], "THIS WEEK USAGE")
         for text, _, x, y, scale in layout + later + week:
             self.assertLessEqual(x + len(text) * 6 * scale, 256)
             self.assertLessEqual(y + 7 * scale + 1, 32)
 
-    def test_electricity_now_shows_hourly_pounds_and_keeps_the_source_time(self):
+    def test_electricity_now_shows_hourly_pounds_without_source_time(self):
         now = 1791392400
         screen = dict(costs_include_standing_charge=True, power_w=3173, power_w_status="ok",
                       power_at="2026-10-07T17:00:00Z", power_cost_gbp_per_hour=0.919535)
         heading, power, *_ = led_display._electricity_layout(screen, now, view="today")
-        self.assertEqual(power[0], "NOW 3.17kW £0.92/h 17:00")
+        self.assertEqual(power[0], "NOW 3.17kW £0.92/h")
         self.assertGreater(power[2], heading[2] + len(heading[0]) * 6)
         self.assertLessEqual(power[2] + len(power[0]) * 6, 256)
         self.assertEqual(led_display._electricity_layout(screen, now + 301, view="today")[1][1], 0xFFAA00)
         screen.update(power_w=0, power_cost_gbp_per_hour=0)
         self.assertEqual(led_display._electricity_layout(screen, now, view="today")[1][0],
-                         "NOW 0.00kW £0.00/h 17:00")
+                         "NOW 0.00kW £0.00/h")
         screen["power_cost_gbp_per_hour"] = None
-        self.assertEqual(led_display._electricity_layout(screen, now, view="today")[1][0], "NOW 0.00kW £?/h 17:00")
+        self.assertEqual(led_display._electricity_layout(screen, now, view="today")[1][0], "NOW 0.00kW £?/h")
+
+    def test_energy_icons_and_cost_columns_fit(self):
+        pixels = list(led_display._electricity_icon_pixels())
+        self.assertEqual({color for _, _, color in pixels}, {0xFFFF00, 0x00AAFF})
+        for x, y, color in pixels:
+            left = 4 if color == 0xFFFF00 else 132
+            self.assertTrue(left <= x < left + 20)
+            self.assertTrue(9 <= y < 29)
+        now = 1791392400
+        stamp = "2026-10-07T17:00:00Z"
+        screen = dict(power_w=0, power_w_status="ok", power_at=stamp)
+        for period in ("today", "week"):
+            for fuel in ("electricity", "gas"):
+                screen[period + "_" + fuel + "_cost_gbp"] = 9999.99
+                screen[period + "_" + fuel + "_cost_status"] = "ok"
+                screen[period + "_" + fuel + "_cost_at"] = stamp
+            layout = led_display._electricity_layout(screen, now, view=period)
+            for text, _, x, y, scale in layout[-4:]:
+                self.assertGreaterEqual(x, 28 if x < 128 else 156)
+                self.assertLessEqual(x + len(text) * 6 * scale, 128 if x < 128 else 256)
+                self.assertLessEqual(y + 7 * scale + 1, 32)
+            self.assertEqual(layout[-1][0], "£9999.99")
+            self.assertEqual(layout[-1][4], 2)
+        screen["today_electricity_cost_status"] = "partial"
+        self.assertEqual(led_display._electricity_layout(screen, now, view="today")[-4][0], "PART")
 
     def test_energy_budget_thresholds_use_displayed_pence_and_neutral_amber(self):
         now = 1791392400
@@ -173,7 +199,7 @@ class DisplayLayoutTests(unittest.TestCase):
                 screen[period + "_" + fuel + "_cost_at"] = stamp
                 screen[period + "_" + fuel + "_cost_status"] = "ok"
         today = led_display._electricity_layout(screen, now, view="today")
-        self.assertEqual(today[3][1], 0xFFAA00)  # 4.999 displays as GBP 5.00, equal to budget.
+        self.assertEqual(today[3][1], 0xFFAA00)  # 4.999 displays as £5.00, equal to budget.
         self.assertEqual(today[5][1], 0xFF2020)  # Gas above budget.
         week = led_display._electricity_layout(screen, now, view="week")
         self.assertEqual(week[2][1], 0xFF2020)  # Above budget.

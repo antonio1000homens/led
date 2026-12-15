@@ -34,7 +34,7 @@ payloads display Usage headings. Optional `power_cost_gbp_per_hour` is current
 import in kW multiplied by the electricity unit rate. It shares the power
 timestamp and status and can be null when the unit rate is unavailable.
 Statuses are `ok`, `partial`, `stale` or `unavailable`; unavailable requires
-null. Source timestamps and age are checked independently of `published_at`. The board displays each fuel’s source time beside its cost and the power source time beside NOW. Home Assistant converts the timestamps to the local offset for this display. Use offset-aware ISO 8601. The time identifies the meter observation, not
+null. Source timestamps and age are checked independently of `published_at`. The board uses a yellow lightning bolt for electricity, a blue flame for gas, and compact £ amounts. Source times are retained in the payload for freshness checks but are not displayed. Use offset-aware ISO 8601. The time identifies the meter observation, not
 calculation or publication time. The board evaluates source age independently
 of publication time. Stale data is shown in amber without an OLD suffix. Future
 source observations beyond one minute become N/A.
