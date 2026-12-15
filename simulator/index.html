@@ -2442,13 +2442,27 @@
         };
         const period = Math.floor(wallClock.getTime() / Math.max(4000, Number(screen.duration_seconds || 60) * 500)) % 2 === 0 ? 'today' : 'week';
         const periodLabel = period === 'today' ? 'TODAY' : 'THIS WEEK';
-        label(periodLabel + (screen.costs_include_standing_charge === true ? ' COST' : ' USAGE'), 2, 1, '#ffff00');
+        label(periodLabel + (screen.costs_include_standing_charge === true ? ' COST' : ' USAGE'), 2, 1, '#ffffff');
+        // Match the firmware's 10x10 silhouettes at 2x physical scale.
+        for (const [x, ink, rows] of [
+          [4, '#ffff00', [24, 56, 112, 224, 510, 60, 120, 112, 224, 128]],
+          [132, '#00aaff', [16, 48, 56, 120, 250, 508, 478, 975, 903, 510]]
+        ]) {
+          context.fillStyle = ink;
+          rows.forEach((bits, row) => {
+            for (let col = 0; col < 10; col++) {
+              if (bits & (1 << (9 - col))) {
+                context.fillRect((x + col * 2) * FONT_PIXEL_SCALE, (10 + row * 2) * FONT_PIXEL_SCALE,
+                  2 * FONT_PIXEL_SCALE, 2 * FONT_PIXEL_SCALE);
+              }
+            }
+          });
+        }
         if (period === 'today') {
           let powerStatus = screen.power_w_status || 'unavailable';
           const powerAge = (wallClock.getTime() - Date.parse(screen.power_at)) / 1000;
           if (screen.power_w == null || !Number.isFinite(powerAge) || powerAge < -60) powerStatus = 'unavailable';
           else if (powerStatus !== 'unavailable' && powerAge > 300) powerStatus = 'stale';
-          const powerTime = typeof screen.power_at === 'string' ? ' ' + screen.power_at.slice(11, 16) : '';
           let power = 'NOW N/A';
           if (powerStatus !== 'unavailable') {
             power = 'NOW ' + (screen.power_w / 1000).toFixed(2) + 'kW';
@@ -2456,28 +2470,28 @@
               const hourlyCost = screen.power_cost_gbp_per_hour;
               power += hourlyCost == null ? ' £?/h' : ' £' + hourlyCost.toFixed(2) + '/h';
             }
-            power += powerTime;
           }
           label(power, 256 - power.length * 6 - 2, 1, powerStatus === 'ok' ? '#00ffff' : '#ffaa00');
         }
-        for (const [fuel, name, x] of [['electricity', 'ELEC', 4], ['gas', 'GAS', 132]]) {
+        for (const [fuel, x] of [['electricity', 28], ['gas', 156]]) {
           const field = period + '_' + fuel + '_cost_gbp';
           const timestamp = period + '_' + fuel + '_cost_at';
-          let state = screen[field + '_status'] || 'unavailable';
+          let state = screen[field.slice(0, -4) + '_status'] || 'unavailable';
           const age = (wallClock.getTime() - Date.parse(screen[timestamp])) / 1000;
           if (screen[field] == null || !Number.isFinite(age) || age < -60) state = 'unavailable';
           else if (state !== 'unavailable' && age > (fuel === 'gas' ? 3600 : 300)) state = 'stale';
-          const number = state === 'unavailable' ? '?' : 'GBP ' + Number(screen[field]).toFixed(2);
+          let number = state === 'unavailable' ? '?' : '£' + Number(screen[field]).toFixed(2);
+          if (number.length > 15) { number = '?'; state = 'unavailable'; }
           const budgetPeriod = period === 'today' ? 'daily' : 'weekly';
           const budget = screen.energy_budgets?.[budgetPeriod + '_' + fuel + '_budget_gbp'];
           const costCents = state === 'unavailable' ? null : Math.round(Number(screen[field]) * 100);
           const budgetCents = budget == null ? null : Math.round(Number(budget) * 100);
           const ink = state !== 'ok' || budgetCents == null || costCents === budgetCents ? '#ffaa00' :
             (costCents < budgetCents ? '#00ff00' : '#ff2020');
-          const suffix = {partial:' PART',unavailable:' N/A'}[state] || '';
-          const sourceTime = typeof screen[timestamp] === 'string' ? ' ' + screen[timestamp].slice(11, 16) : '';
-          label(name + sourceTime + suffix, x, 10, ink);
-          label(number, x, 18, ink, number.length <= 10 ? 2 : 1);
+          const detail = {partial:'PART',unavailable:'N/A'}[state] || '';
+          if (detail) label(detail, x, 10, ink);
+          const scale = number.length <= 8 ? 2 : 1;
+          label(number, x, scale === 2 ? (detail ? 18 : 14) : (detail ? 22 : 18), ink, scale);
         }
       } else if (screen.kind === 'hp_printer' || screen.kind === 'hp_printer_flash') {
         suppressHeader = true;
