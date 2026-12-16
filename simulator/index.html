@@ -1469,7 +1469,7 @@
 
     function drawBinLorry(x) {
       context.save();
-      context.translate(0, 2 * FONT_PIXEL_SCALE);
+      context.translate(0, 4 * FONT_PIXEL_SCALE);
       context.fillStyle = '#22aa44';
       context.fillRect(x + 2 * FONT_PIXEL_SCALE, 5 * FONT_PIXEL_SCALE, 32 * FONT_PIXEL_SCALE, 10 * FONT_PIXEL_SCALE);
       context.fillRect(x, 8 * FONT_PIXEL_SCALE, 4 * FONT_PIXEL_SCALE, 7 * FONT_PIXEL_SCALE);
@@ -1513,11 +1513,11 @@
       drawBinLorry(x);
       const dueX = x + (52 + 8) * FONT_PIXEL_SCALE + typeLabelWidth;
       context.fillStyle = '#ffffff';
-      drawLedText(typeLabel, x + (52 + 4) * FONT_PIXEL_SCALE, 14 * FONT_PIXEL_SCALE);
+      drawLedText(typeLabel, x + (52 + 4) * FONT_PIXEL_SCALE, 16 * FONT_PIXEL_SCALE);
       context.fillStyle = '#aaaaaa';
-      drawLedText(dueLabel, dueX, 14 * FONT_PIXEL_SCALE);
+      drawLedText(dueLabel, dueX, 16 * FONT_PIXEL_SCALE);
       context.fillStyle = '#ffaa00';
-      drawLedText(String(screen.title || 'NEXT COLLECTION'), 0, 3 * FONT_PIXEL_SCALE);
+      drawLedText(String(screen.title || 'NEXT COLLECTION'), 0, 5 * FONT_PIXEL_SCALE);
       if (screen.stale || forceStale) {
         context.fillStyle = '#ff3300';
         drawLedText('STALE', STALE_X, HEADER_TEXT_Y);

@@ -526,7 +526,7 @@ BIN_LORRY_SECONDS = 4.0
 BIN_LORRY_SPEED = 64.0
 BIN_LORRY_WIDTH = 84
 BIN_LORRY_HEIGHT = 28
-BIN_LORRY_Y = 4
+BIN_LORRY_Y = 6
 RAIL_ORDINAL_X = 0
 RAIL_TIME_X = 24
 RAIL_DESTINATION_X = 63
@@ -2445,7 +2445,7 @@ class MatrixDisplay:
                 palette[index] = (red << 16) | (green << 8) | blue
         ball_grid = displayio.TileGrid(
             self._football_rotation_bitmaps[0],
-            pixel_shader=palette, x=FOOTBALL_RENDER_END_X, y=8,
+            pixel_shader=palette, x=FOOTBALL_RENDER_END_X, y=10,
         )
         group.append(ball_grid)
         text_group = displayio.Group(x=FOOTBALL_TEXT_X, y=0)
@@ -2463,12 +2463,22 @@ class MatrixDisplay:
             fixture_bitmap, pixel_shader=fixture_palette
         )
         text_group.append(fixture_grid)
+        fixture_accent_bitmap = displayio.Bitmap(DISPLAY_WIDTH - FOOTBALL_TEXT_X, 2, 3)
+        fixture_accent_grid = displayio.TileGrid(
+            fixture_accent_bitmap, pixel_shader=fixture_palette, y=-2
+        )
+        text_group.append(fixture_accent_grid)
         live_names_width = FOOTBALL_LIVE_RIGHT_X - FOOTBALL_TEXT_X
         live_names_bitmap = displayio.Bitmap(live_names_width, 27, 1 + live_names_width * 4)
         live_names_palette = displayio.Palette(1 + live_names_width * 4)
         live_names_palette.make_transparent(0)
         live_names_grid = displayio.TileGrid(live_names_bitmap, pixel_shader=live_names_palette)
         text_group.append(live_names_grid)
+        live_accent_bitmap = displayio.Bitmap(live_names_width, 2, 1 + live_names_width * 4)
+        live_accent_grid = displayio.TileGrid(
+            live_accent_bitmap, pixel_shader=live_names_palette, y=4
+        )
+        text_group.append(live_accent_grid)
         group.append(text_group)
         due_group = displayio.Group()
         heading_text = "KICK-OFF"
@@ -2493,9 +2503,13 @@ class MatrixDisplay:
             "fixture_bitmap": fixture_bitmap,
             "fixture_palette": fixture_palette,
             "fixture_grid": fixture_grid,
+            "fixture_accent_bitmap": fixture_accent_bitmap,
+            "fixture_accent_grid": fixture_accent_grid,
             "live_names_bitmap": live_names_bitmap,
             "live_names_palette": live_names_palette,
             "live_names_grid": live_names_grid,
+            "live_accent_bitmap": live_accent_bitmap,
+            "live_accent_grid": live_accent_grid,
             "live_color_states": [-1] * live_names_width,
             "text_group": text_group,
             "due_group": due_group, "heading": heading,
@@ -2517,13 +2531,16 @@ class MatrixDisplay:
         labels = scene["labels"]
         fixture_bitmap = scene["fixture_bitmap"]
         fixture_bitmap.fill(0)
+        scene["fixture_accent_bitmap"].fill(0)
         fixture_color = (FOOTBALL_FIXTURE_TEXT_COLOR[0] << 16
                          | FOOTBALL_FIXTURE_TEXT_COLOR[1] << 8
                          | FOOTBALL_FIXTURE_TEXT_COLOR[2])
         if status == "PRE":
-            scene["text_group"].y = 5
+            scene["text_group"].y = 7
             scene["fixture_grid"].hidden = False
+            scene["fixture_accent_grid"].hidden = False
             scene["live_names_grid"].hidden = True
+            scene["live_accent_grid"].hidden = True
             scene["live_group"].hidden = True
             # Enlarge the full fixture vertically while retaining its compact
             # six-pixel character advance. The date sits lower on row two.
@@ -2546,7 +2563,8 @@ class MatrixDisplay:
             if load_glyphs is not None:
                 load_glyphs(fixture)
             for char_index, character in enumerate(fixture):
-                glyph = self.font.get_glyph(ord(character))
+                accented_capital = character == "É"
+                glyph = self.font.get_glyph(ord("E" if accented_capital else character))
                 if glyph is None:
                     continue
                 color_index = (
@@ -2561,20 +2579,25 @@ class MatrixDisplay:
                             continue
                         target_x = char_index * 6 + glyph_x
                         for target_y in range(scaled_top, max(scaled_top + 1, scaled_bottom)):
-                            if 0 <= target_y < 11:
+                            if 0 <= target_y < 27:
                                 fixture_bitmap[target_x, target_y] = color_index
+                if accented_capital:
+                    accent = scene["fixture_accent_bitmap"]
+                    accent[char_index * 6 + 2, 0] = color_index
+                    accent[char_index * 6 + 1, 1] = color_index
             labels[0].color = fixture_color
             scene["live_group"].hidden = True
         elif status in ("IN", "POST"):
-            scene["text_group"].y = 2
+            scene["text_group"].y = 4
             for label in labels:
                 label.text = ""
             scene["live_names_bitmap"].fill(0)
-            tracked = str(screen.get("team_name") or screen.get("team_key") or "FOOTBALL").upper()
-            opponent = str(screen.get("opponent_long_name") or screen.get("opponent") or "OPPONENT").upper()
+            scene["live_accent_bitmap"].fill(0)
+            tracked = str(screen.get("team_name") or screen.get("team_key") or "FOOTBALL").upper().replace("é", "É")
+            opponent = str(screen.get("opponent_long_name") or screen.get("opponent") or "OPPONENT").upper().replace("é", "É")
             side = str(screen.get("team_homeaway") or screen.get("homeaway") or "home").lower()
-            home = str(screen.get("home_team") or (opponent if side in ("away", "a") else tracked)).upper()
-            away = str(screen.get("away_team") or (tracked if side in ("away", "a") else opponent)).upper()
+            home = str(screen.get("home_team") or (opponent if side in ("away", "a") else tracked)).upper().replace("é", "É")
+            away = str(screen.get("away_team") or (tracked if side in ("away", "a") else opponent)).upper().replace("é", "É")
             # Keep the two opponents together on one horizontal line. A compact
             # "V" separator leaves room for both full names beside the score.
             live_fixture = "{} V {}".format(home, away)
@@ -2585,7 +2608,8 @@ class MatrixDisplay:
             char_advance = min(6, max(4, live_width // max(1, len(live_fixture))))
             live_fixture = _clip(live_fixture, live_width // char_advance)
             for char_index, character in enumerate(live_fixture):
-                glyph = self.font.get_glyph(ord(character))
+                accented_capital = character == "É"
+                glyph = self.font.get_glyph(ord("E" if accented_capital else character))
                 if glyph is None:
                     continue
                 for glyph_y in range(glyph.height):
@@ -2602,8 +2626,17 @@ class MatrixDisplay:
                                 scene["live_names_bitmap"][target_x, target_y] = (
                                     1 + target_x * 4 + (target_y & 3)
                                 )
+                if accented_capital:
+                    accent_x = char_index * char_advance
+                    for target_x, accent_y in ((accent_x + 2, 0), (accent_x + 1, 1)):
+                        if target_x < live_width:
+                            scene["live_accent_bitmap"][target_x, accent_y] = (
+                                1 + target_x * 4 + ((accent_y + 6) & 3)
+                            )
             scene["fixture_grid"].hidden = True
+            scene["fixture_accent_grid"].hidden = True
             scene["live_names_grid"].hidden = False
+            scene["live_accent_grid"].hidden = False
             live_group = scene["live_group"]
             live_group.hidden = False
             clock = ("FULL TIME" if status == "POST" else
@@ -2643,8 +2676,10 @@ class MatrixDisplay:
         else:
             scene["live_group"].hidden = True
             scene["fixture_grid"].hidden = False
+            scene["fixture_accent_grid"].hidden = False
             scene["live_names_grid"].hidden = True
-            scene["text_group"].y = 0
+            scene["live_accent_grid"].hidden = True
+            scene["text_group"].y = 2
             for index, label in enumerate(labels):
                 label.y = 8 * index
                 label.text = _clip(str(rows[index]), 38) if index < len(rows) else ""
@@ -5339,7 +5374,7 @@ class MatrixDisplay:
         title = str(screen.get("title") or "NEXT COLLECTION")
         items = screen.get("collections") or []
         labels = " / ".join(str(item.get("label") or "") for item in items)
-        self._bin_title = self._label(content, _clip(title, 40), 0xFFAA00, 0, 3)
+        self._bin_title = self._label(content, _clip(title, 40), 0xFFAA00, 0, 5)
         due_label = _bin_collection_due_label(screen.get("collection_date"), clock_date)
         due_width = len(due_label) * WEATHER_FONT_WIDTH
         type_width = max(
@@ -5358,10 +5393,10 @@ class MatrixDisplay:
             type_label,
             0xFFFFFF,
             BIN_LORRY_WIDTH + HEADER_GAP,
-            14,
+            16,
         )
         due_x = BIN_LORRY_WIDTH + HEADER_GAP * 2 + type_label_width
-        self._bin_date = self._label(self._bin_lorry_group, due_label, 0xAAAAAA, due_x, 14)
+        self._bin_date = self._label(self._bin_lorry_group, due_label, 0xAAAAAA, due_x, 16)
         group.append(self._bin_lorry_group)
         # The new artwork fills most of the matrix height; keep the title
         # legible when the moving sprite passes behind it.
@@ -5981,7 +6016,7 @@ class FixtureDisplay:
             limited_palette=MATRIX_BIT_DEPTH == 1,
             two_bit_palette=MATRIX_BIT_DEPTH == 2,
         )
-        self._text(_clip(str(screen.get("title") or "NEXT COLLECTION"), 40), 0, 3, (255, 170, 0))
+        self._text(_clip(str(screen.get("title") or "NEXT COLLECTION"), 40), 0, 5, (255, 170, 0))
         due_label = _bin_collection_due_label(screen.get("collection_date"), clock_date)
         due_width = len(due_label) * WEATHER_FONT_WIDTH
         type_width = max(
@@ -5991,8 +6026,8 @@ class FixtureDisplay:
         type_label = _fit_text_pixels(labels, type_width)
         type_label_width = len(type_label) * WEATHER_FONT_WIDTH
         due_x = x + BIN_LORRY_WIDTH + HEADER_GAP * 2 + type_label_width
-        self._text(type_label, x + BIN_LORRY_WIDTH + HEADER_GAP, 14, (255, 255, 255))
-        self._text(due_label, due_x, 14, (170, 170, 170))
+        self._text(type_label, x + BIN_LORRY_WIDTH + HEADER_GAP, 16, (255, 255, 255))
+        self._text(due_label, due_x, 16, (170, 170, 170))
 
     def _hp_printer(self, screen, phase=0, notification=False):
         """Mirror the dashboard layout on the Wokwi matrix."""
@@ -6451,11 +6486,11 @@ class FixtureDisplay:
                     team = screen.get("home_team") if screen.get("goal_side") == "home" else screen.get("away_team")
                     rows = rows[:3] + ("GOAL {}".format(str(team or "SCORED").upper()),)
                 if screen.get("status") in ("IN", "POST"):
-                    tracked = str(screen.get("team_name") or screen.get("team_key") or "FOOTBALL").upper()
-                    opponent = str(screen.get("opponent_long_name") or screen.get("opponent") or "OPPONENT").upper()
+                    tracked = str(screen.get("team_name") or screen.get("team_key") or "FOOTBALL").upper().replace("é", "É")
+                    opponent = str(screen.get("opponent_long_name") or screen.get("opponent") or "OPPONENT").upper().replace("é", "É")
                     side = str(screen.get("team_homeaway") or screen.get("homeaway") or "home").lower()
-                    home = str(screen.get("home_team") or (opponent if side in ("away", "a") else tracked)).upper()
-                    away = str(screen.get("away_team") or (tracked if side in ("away", "a") else opponent)).upper()
+                    home = str(screen.get("home_team") or (opponent if side in ("away", "a") else tracked)).upper().replace("é", "É")
+                    away = str(screen.get("away_team") or (tracked if side in ("away", "a") else opponent)).upper().replace("é", "É")
                     width = FOOTBALL_LIVE_RIGHT_X - FOOTBALL_TEXT_X
                     position = _today_date_sweep_position(phase, width)
                     live_fixture = "{} V {}".format(home, away)

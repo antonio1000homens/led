@@ -124,18 +124,20 @@ class FootballEventQueue:
                                    or all(a <= b for a, b in zip(key[1], score))]
                 self._enqueue(old, team, "correction", score, None, source, current)
             return
-        if score is None or score == prior:
-            return
         if explicit and event == "goal.scored":
             event_before = (incoming.get("previous_home_score"), incoming.get("previous_away_score"))
-            if all(type(v) is int for v in event_before):
-                if prior is None:
-                    prior = event_before
-                # A delayed explicit event cannot celebrate a different accepted score.
-                if _score(incoming) != score or _side(event_before, score) is None:
-                    return
-            else:
+            if (score is None or not all(type(v) is int for v in event_before)
+                    or _side(event_before, score) is None):
                 return
+            # Team Tracker can publish a goal score before Goal API delivers
+            # the matching event. Celebrate that explicit event when the
+            # board already has exactly its resulting score, while rejecting
+            # it if the accepted score has moved somewhere else meanwhile.
+            if prior is not None and prior not in (event_before, score):
+                return
+            prior = event_before
+        elif score is None or score == prior:
+            return
         elif explicit or not same or before.get("status") != "IN":
             return
         side = _side(prior, score)

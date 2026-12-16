@@ -8,6 +8,14 @@ from mqtt_screens import _epoch
 
 FOOTBALL_TEAMS = ("sporting_cp", "millwall", "portugal", "england")
 FOOTBALL_STATUSES = ("PRE", "IN", "POST", "BYE", "NOT_FOUND", "UNKNOWN", "UNAVAILABLE")
+
+
+def _clock_progress(value):
+    """Comparable elapsed match minutes; leave provider-specific text alone."""
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(r"\s*(\d{1,3})(?:\+(\d{1,2}))?['’]?\s*", value)
+    return int(match.group(1)) + int(match.group(2) or 0) if match else None
 FOOTBALL_TEAM_NAMES = {
     "sporting_cp": "Sporting CP", "millwall": "Millwall FC",
     "england": "England", "portugal": "Portugal",
@@ -75,8 +83,8 @@ def football_team_name_span(screen, line):
     if not isinstance(name, str) or not name.strip():
         return None
     row = str(line)
-    row_upper = row.upper()
-    name = name.strip().upper()
+    row_upper = _board_upper(row)
+    name = _board_upper(name.strip())
     candidates = (name, name.split(" ", 1)[0]) if " " in name else (name,)
     for candidate in candidates:
         start = row_upper.find(candidate)
@@ -285,7 +293,7 @@ def football_roll_frame(phase, animation_speed=None):
 
 def _normalize_fixture_separator(fixture):
     """Align VS at one character column and preserve a clear right-side gap."""
-    fixture = fixture.upper()
+    fixture = _board_upper(fixture)
     separator = re.search(r"\s*VS\s*", fixture)
     if separator is None:
         return fixture
@@ -295,10 +303,15 @@ def _normalize_fixture_separator(fixture):
     return "{}{}VS {}".format(left, " " * padding, right)
 
 
+def _board_upper(value):
+    """Uppercase board text, including accented Latin letters on CircuitPython."""
+    return str(value).upper().replace("é", "É")
+
+
 def football_screen_lines(screen, now_epoch):
     """Return status-specific text rows for the 256x32 display."""
-    team = str(screen.get("team_name") or screen.get("team_key") or "FOOTBALL").upper()
-    opponent = str(screen.get("opponent_long_name") or screen.get("opponent") or "").upper()
+    team = _board_upper(screen.get("team_name") or screen.get("team_key") or "FOOTBALL")
+    opponent = _board_upper(screen.get("opponent_long_name") or screen.get("opponent") or "")
     fixture = screen.get("display_fixture")
     if not isinstance(fixture, str) or not fixture.strip():
         fixture = "{} VS {}".format(team, opponent) if opponent else team
@@ -315,8 +328,8 @@ def football_screen_lines(screen, now_epoch):
                 fixture = team
         return _normalize_fixture_separator(fixture), kickoff_local_label(screen.get("kickoff"))
     elif status in ("IN", "POST"):
-        home = str(screen.get("home_team") or "HOME").upper()
-        away = str(screen.get("away_team") or "AWAY").upper()
+        home = _board_upper(screen.get("home_team") or "HOME")
+        away = _board_upper(screen.get("away_team") or "AWAY")
         home_score, away_score = screen.get("home_score"), screen.get("away_score")
         if home_score is None or away_score is None:
             detail = "SCORE UNAVAILABLE"
@@ -823,8 +836,13 @@ class FootballScreenState:
                     item[name] = previous[name]
             for field in ("clock", "phase"):
                 stamp = previous.get("_" + field + "_epoch")
+                old_clock = _clock_progress(previous.get("clock"))
+                new_clock = _clock_progress(incoming.get("clock"))
+                clock_regression = (field == "clock" and incoming.get("phase") == previous.get("phase")
+                                    and old_clock is not None and new_clock is not None
+                                    and new_clock < old_clock)
                 if (not incoming.get(field) or source_epoch is None
-                        or (stamp is not None and source_epoch < stamp)):
+                        or (stamp is not None and source_epoch < stamp) or clock_regression):
                     item[field] = previous.get(field)
                 else:
                     item["_" + field + "_epoch"] = source_epoch

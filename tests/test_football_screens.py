@@ -84,6 +84,18 @@ class FootballScreenTests(unittest.TestCase):
         self.state = FootballScreenState()
         self.now = epoch("2026-10-26T20:00:00Z")
 
+    def test_newer_provider_update_cannot_regress_clock_within_phase(self):
+        first = snapshot(status="IN", clock="72", phase="second_half", home_score=1, away_score=0)
+        self.assertTrue(self.state.accept("led/football/sporting_cp", first))
+        lagging = snapshot(status="IN", clock="69", phase="second_half", home_score=1, away_score=0,
+                           source_updated_at="2026-10-26T20:01:00Z", published_at="2026-10-26T20:01:00Z")
+        self.assertTrue(self.state.accept("led/football/sporting_cp", lagging))
+        self.assertEqual(self.state._teams["sporting_cp"]["clock"], "72")
+        halftime = snapshot(status="IN", clock="HT", phase="half_time",
+                            source_updated_at="2026-10-26T20:02:00Z", published_at="2026-10-26T20:02:00Z")
+        self.assertTrue(self.state.accept("led/football/sporting_cp", halftime))
+        self.assertEqual(self.state._teams["sporting_cp"]["clock"], "HT")
+
     def test_legacy_goalapi_event_aliases_are_normalized(self):
         from football_screens import _normalize
         payload = snapshot(status="IN", source="nrwindsor", provider="goalapi",
