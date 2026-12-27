@@ -749,9 +749,9 @@ class DisplayLayoutTests(unittest.TestCase):
             "collections": [{"id": "mixed", "label": "Mixed recycling"}],
             "slide_speed": 20,
         }, 4, clock_date="2026-10-07")
-        self.assertIn(("NEXT COLLECTION", 0, 3, (255, 170, 0)), display.drawn)
-        self.assertIn(("Mixed recycling", 88, 14, (255, 255, 255)), display.drawn)
-        self.assertIn(("DUE IN 6 DAYS", 167, 14, (170, 170, 170)), display.drawn)
+        self.assertIn(("NEXT COLLECTION", 0, 5, (255, 170, 0)), display.drawn)
+        self.assertIn(("Mixed recycling", 88, 16, (255, 255, 255)), display.drawn)
+        self.assertIn(("DUE IN 6 DAYS", 167, 16, (170, 170, 170)), display.drawn)
         display.drawn = []
         display._draw_screen({
             "kind": "bin_collection", "title": "NEXT COLLECTION",
@@ -759,7 +759,7 @@ class DisplayLayoutTests(unittest.TestCase):
             "collections": [{"id": "mixed", "label": "Mixed recycling"}],
             "slide_speed": 20,
         }, 5, clock_date="2026-10-07")
-        self.assertIn(("DUE IN 6 DAYS", 167, 14, (170, 170, 170)), display.drawn)
+        self.assertIn(("DUE IN 6 DAYS", 167, 16, (170, 170, 170)), display.drawn)
 
         display.drawn = []
         display._draw_screen({
@@ -771,7 +771,7 @@ class DisplayLayoutTests(unittest.TestCase):
         }, 4, clock_date="2026-10-07")
         # The combined collection label shares this row with the due date,
         # so it is clipped to the space available beside the parked lorry.
-        self.assertIn(("Mixed recycling / P", 88, 14, (255, 255, 255)), display.drawn)
+        self.assertIn(("Mixed recycling / P", 88, 16, (255, 255, 255)), display.drawn)
 
     def test_bin_collection_long_label_stops_beside_parked_lorry(self):
         display = CapturingFixture()
@@ -794,10 +794,10 @@ class DisplayLayoutTests(unittest.TestCase):
                   "collections": [{"id": "x", "label": "Mixed recycling"}]}
         display._draw_screen(screen, 3, clock_date="2026-10-07")
         self.assertNotIn(("DUE IN 6 DAYS", 120, 25, (170, 170, 170)), display.drawn)
-        self.assertIn(("Mixed recycling", 152, 14, (255, 255, 255)), display.drawn)
-        self.assertIn(("DUE IN 6 DAYS", 231, 14, (170, 170, 170)), display.drawn)
+        self.assertIn(("Mixed recycling", 152, 16, (255, 255, 255)), display.drawn)
+        self.assertIn(("DUE IN 6 DAYS", 231, 16, (170, 170, 170)), display.drawn)
         display._draw_screen(screen, 5, clock_date="2026-10-07")
-        self.assertIn(("DUE IN 6 DAYS", 167, 14, (170, 170, 170)), display.drawn)
+        self.assertIn(("DUE IN 6 DAYS", 167, 16, (170, 170, 170)), display.drawn)
 
     def test_bin_collection_stops_animating_after_lorry_enters(self):
         display = led_display.MatrixDisplay.__new__(led_display.MatrixDisplay)
@@ -855,7 +855,7 @@ class DisplayLayoutTests(unittest.TestCase):
             self.assertFalse(display._bin_content_group.hidden)
             self.assertFalse(display._bin_lorry_group.hidden)
             self.assertEqual(display._bin_lorry_group.x, 0)
-            self.assertEqual(display._bin_date.y, 14)
+            self.assertEqual(display._bin_date.y, 16)
             self.assertEqual((display._bin_title.text, display._bin_date.text),
                              ("NEXT COLLECTION", "DUE IN 6 DAYS"))
             self.assertEqual(display._bin_label.text, "Mixed recycling")
