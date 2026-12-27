@@ -101,10 +101,27 @@ class RecyclingPolicyTests(unittest.TestCase):
         self.assertIsNone(recycling_policy({"mqtt": "invalid"}))
 
     def test_firmware_fetch_uses_the_module_level_policy_reader(self):
-        source = (Path(__file__).resolve().parents[1] / "code.py").read_text()
+        root = Path(__file__).resolve().parents[1]
+        source = (root / "code.py").read_text()
+        publisher = (root / "backend" / "publisher.py").read_text()
         self.assertIn("from mqtt_screens import MqttScreenState, recycling_policy, hp_printer_policy", source)
         self.assertIn("mqtt_screens.configure_recycling(recycling_policy(payload))", source)
+        self.assertIn("mqtt_screens.configure_hp_printer(hp_printer_policy(payload))", source)
+        self.assertIn('"hp_printer": copy.deepcopy(config_feeds["hp_printer"])', publisher)
         self.assertNotIn("mqtt_screens.recycling_policy", source)
+
+    def test_past_recycling_snapshot_stays_cached_and_newer_future_snapshot_returns(self):
+        mqtt = MqttScreenState()
+        past = snapshot("2026-10-12")
+        past.pop("expires_at")
+        self.assertTrue(mqtt.accept("led/screens/homeassistant-next-bin", past, self.epoch))
+        self.assertEqual(mqtt.effective_screens(self.epoch, "2026-10-13"), [])
+        self.assertEqual(mqtt.screens(self.epoch)[0]["collection_date"], "2026-10-12")
+        future = snapshot("2026-10-20")
+        future.pop("expires_at")
+        future["published_at"] = "2026-10-07T10:00:00+01:00"
+        self.assertTrue(mqtt.accept("led/screens/homeassistant-next-bin", future, self.epoch))
+        self.assertEqual(mqtt.effective_screens(self.epoch, "2026-10-13")[0]["collection_date"], "2026-10-20")
 
     def test_midnight_and_zero_day_window_and_clock_not_synchronized(self):
         self.mqtt.configure_recycling({"schedule_windows": []})
@@ -175,6 +192,27 @@ class RecyclingPolicyTests(unittest.TestCase):
         self.assertEqual(effective[0]["duration_seconds"], 20)
         mqtt.configure_hp_printer({"enabled": False})
         self.assertEqual(mqtt.effective_screens(self.epoch, "2026-10-11"), [])
+        self.assertEqual(len(mqtt.screens(self.epoch)), 1)
+
+    def test_hp_visibility_window_transition_uses_cached_snapshot_without_republish(self):
+        hp = {"id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
+              "duration_seconds": 8, "source": "homeassistant", "status_at": "2026-10-07T17:00:00Z",
+              "counter_read_at": None, "period_start": None, "renewal_date": None,
+              "monthly_allowance": 50, "monthly_remaining": 48, "rollover_remaining": 2,
+              "total_remaining": 50, "low_threshold": 40, "overprint_pages": None,
+              "days_to_cycle": None, "status": "ok", "stale": False}
+        mqtt = MqttScreenState()
+        self.assertTrue(mqtt.accept("led/screens/hp-printer", {
+            "schema_version": 1, "event": "upsert", "published_at": "2026-10-07T18:00:00Z",
+            "screen": hp}, self.epoch))
+        mqtt.configure_hp_printer({"enabled": True, "schedule_windows": [
+            {"cron": "0 8 * * *", "duration_minutes": 60}]})
+        rotation = ScreenRotation()
+        rotation.set_schedule_epoch(timestamp("2026-10-11T06:59:00+00:00"))
+        rotation.update_sources([], mqtt.effective_screens(self.epoch, "2026-10-11"), 0)
+        self.assertEqual(rotation.current(0)[0]["id"], "schedule-idle")
+        rotation.set_schedule_epoch(timestamp("2026-10-11T07:00:00+00:00"))
+        self.assertEqual(rotation.current(1)[0]["id"], "hp-printer")
         self.assertEqual(len(mqtt.screens(self.epoch)), 1)
 
     def test_admin_and_simulator_display_distinguish_preview_from_mqtt(self):
