@@ -33,8 +33,11 @@ with the existing version 1 `event: clear` envelope.
 
 The status screen accepts nonnegative integer page counts, validates the total
 against monthly and rollover counts when all are known, and displays unknown
-values as `?`. It is retained for queued-event refreshes but excluded from
-normal rotation. The daily presentation includes `days_to_cycle`; print
+values as `?`. Its valid retained snapshot is cached until a newer upsert or
+clear and participates in normal screen rotation (default 20 seconds). The
+independent HP status control has its own enable and visibility windows;
+disabling it does not disable print notification overlays. Routine status
+refresh does not create a print notification. The daily presentation includes `days_to_cycle`; print
 notifications show a positive `delta_pages` count and separate monthly,
 rollover, and total balances. Set `stale: true` when counter freshness cannot
 be established.
@@ -72,10 +75,12 @@ fixtures without a Home Assistant deployment or live MQTT connection.
 HP alerts use the standard flash queue. They wait behind active or queued
 flashes and use the configured HP overlay duration when displayed.
 
-Example retained status:
+Persistent retained status omits `expires_at`; older snapshots with a valid
+explicit expiry remain supported during rollout. Reconnect and reboot restore
+the snapshot from the broker's retained value. Example retained status:
 
 ```json
-{"schema_version":1,"event":"upsert","published_at":"2026-11-29T10:48:00Z","expires_at":"2026-11-29T13:48:00Z","source":"homeassistant","screen":{"id":"hp-printer","kind":"hp_printer","title":"HP INSTANT INK","duration_seconds":10,"source":"homeassistant","status_at":"2026-11-29T10:48:00Z","counter_read_at":"2026-11-29T10:45:00Z","period_start":"2026-10-30","renewal_date":"2026-11-30","monthly_allowance":50,"monthly_remaining":50,"rollover_remaining":263,"total_remaining":313,"low_threshold":40,"overprint_pages":0,"days_to_cycle":1,"status":"ok","stale":false}}
+{"schema_version":1,"event":"upsert","published_at":"2026-11-29T10:48:00Z","source":"homeassistant","screen":{"id":"hp-printer","kind":"hp_printer","title":"HP INSTANT INK","duration_seconds":10,"source":"homeassistant","status_at":"2026-11-29T10:48:00Z","counter_read_at":"2026-11-29T10:45:00Z","period_start":"2026-10-30","renewal_date":"2026-11-30","monthly_allowance":50,"monthly_remaining":50,"rollover_remaining":263,"total_remaining":313,"low_threshold":40,"overprint_pages":0,"days_to_cycle":1,"status":"ok","stale":false}}
 ```
 
 Example notification envelope (the `screen` field is the complete status
@@ -90,3 +95,27 @@ object above):
 The retained QoS 1 `led/screens/electricity` topic uses schema version 1,
 ID and kind `electricity`. It is a normal rotation screen, not an overlay.
 See [electricity MQTT contract](electricity-mqtt.md) for producer and commissioning requirements.
+
+## Persistent MQTT screen lifecycle (LED #396)
+
+`led/screens/+` accepts version 1 upserts and clears. `bin_collection`,
+`hp_printer`, and `electricity` may omit `expires_at` (or send null) to keep a
+validated snapshot until a valid newer upsert or clear. Explicit future expiry
+remains supported. Other kinds require an explicit future expiry. Invalid or
+out-of-order messages leave the prior snapshot intact; reconnect replays
+retained values. Identical data refreshes update ordering metadata without
+restarting the current rotation phase.
+
+Snapshot storage is separate from visibility. Feed enable, schedule windows,
+and source validity decide whether a cached item is eligible for rotation.
+Empty windows mean unrestricted visibility. Closing a window or disabling a
+feed hides its snapshot without clearing it; reopening or re-enabling makes it
+eligible without republishing. Recycling requires a synchronized
+Europe/London date and a collection date today or later. Past dates are kept
+in cache but hidden, and there is no days-before-collection window.
+
+Deploy the LED consumer/admin PR first, then deploy the HA publisher PR that
+omits expiry for persistent status snapshots. Temporary notifications still
+expire. HP status lifecycle remains independent of flash notification enable
+and duration. Configure these controls through the admin migration and
+validation paths; do not edit live DynamoDB directly.

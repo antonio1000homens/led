@@ -14,6 +14,13 @@ def recycling_policy(payload):
     return legacy if isinstance(legacy, dict) else None
 
 
+def hp_printer_policy(payload):
+    if not isinstance(payload, dict):
+        return None
+    mqtt = payload.get("mqtt")
+    return mqtt.get("hp_printer") if isinstance(mqtt, dict) and isinstance(mqtt.get("hp_printer"), dict) else None
+
+
 def energy_budgets_policy(payload):
     """Read board-local energy budgets from the runtime configuration."""
     if not isinstance(payload, dict):
@@ -306,6 +313,7 @@ class MqttScreenState:
             "enabled": True, "screen_duration_seconds": 20,
             "slide_speed": 15, "schedule_windows": [],
         }
+        self._hp_printer = {"enabled": True, "screen_duration_seconds": 20, "schedule_windows": []}
         self._energy_budgets = {
             "daily_electricity_budget_gbp": None,
             "daily_gas_budget_gbp": None,
@@ -333,6 +341,18 @@ class MqttScreenState:
             if isinstance(config.get("schedule_windows"), list):
                 policy["schedule_windows"] = config["schedule_windows"]
         self._recycling = policy
+
+    def configure_hp_printer(self, config):
+        policy = {"enabled": True, "screen_duration_seconds": 20, "schedule_windows": []}
+        if isinstance(config, dict):
+            if isinstance(config.get("enabled"), bool):
+                policy["enabled"] = config["enabled"]
+            value = config.get("screen_duration_seconds")
+            if isinstance(value, int) and not isinstance(value, bool) and 2 <= value <= 300:
+                policy["screen_duration_seconds"] = value
+            if isinstance(config.get("schedule_windows"), list):
+                policy["schedule_windows"] = config["schedule_windows"]
+        self._hp_printer = policy
 
     def configure_energy_budgets(self, config):
         """Apply validated GBP thresholds without changing retained readings."""
@@ -376,11 +396,19 @@ class MqttScreenState:
             screen = None
             expires = None
             if event == "upsert":
-                expires = _epoch(message.get("expires_at"))
-                if expires <= int(now_epoch) * 1000 or not _valid_screen(message.get("screen"), slot):
+                screen_kind = message.get("screen", {}).get("kind") if isinstance(message.get("screen"), dict) else None
+                persistent = "expires_at" not in message or message.get("expires_at") is None
+                if persistent and screen_kind not in ("bin_collection", "hp_printer", "electricity"):
+                    return False
+                expires = None if persistent else _epoch(message.get("expires_at"))
+                if (expires is not None and expires <= int(now_epoch) * 1000) or not _valid_screen(message.get("screen"), slot):
                     return False
                 screen = message["screen"]
             previous = self._slots.get(slot)
+            if event == "upsert" and previous is not None and previous[1] == screen:
+                self._slots[slot] = (expires, screen)
+                self._published[slot] = published
+                return False
             if published == self._published.get(slot) and (
                 previous is None and screen is None
                 or previous is not None and previous == (expires, screen)
@@ -398,7 +426,7 @@ class MqttScreenState:
     def expire(self, now_epoch):
         removed = []
         for slot, (expires, _) in tuple(self._slots.items()):
-            if int(now_epoch) * 1000 >= expires:
+            if expires is not None and int(now_epoch) * 1000 >= expires:
                 del self._slots[slot]
                 removed.append(slot)
         return removed
@@ -413,9 +441,13 @@ class MqttScreenState:
         policy = self._recycling
         result = []
         for screen in self.screens(now_epoch):
-            # HP status is retained for current balances and queued overlay
-            # refreshes; it is never part of the normal screen rotation.
             if screen.get("kind") == "hp_printer":
+                if not self._hp_printer["enabled"]:
+                    continue
+                screen = dict(screen)
+                screen["duration_seconds"] = self._hp_printer["screen_duration_seconds"]
+                screen["schedule_windows"] = self._hp_printer["schedule_windows"]
+                result.append(screen)
                 continue
             if screen.get("kind") != "bin_collection":
                 if screen.get("kind") == "electricity":
@@ -425,6 +457,10 @@ class MqttScreenState:
                 result.append(screen)
                 continue
             if not policy["enabled"]:
+                continue
+            if not isinstance(london_today, str) or len(london_today) != 10:
+                continue
+            if screen.get("collection_date", "") < london_today:
                 continue
             effective = dict(screen)
             effective["duration_seconds"] = policy["screen_duration_seconds"]

@@ -1074,6 +1074,7 @@ class Publisher:
             # No broker credentials, MQTT status or private collection dates are exposed.
             "mqtt": {
                 "recycling": copy.deepcopy(config_feeds["recycling"]),
+                "hp_printer": copy.deepcopy(config_feeds["hp_printer"]),
                 "energy_budgets": copy.deepcopy(config_feeds["energy_budgets"]),
             },
             "christmas": copy.deepcopy(config_feeds["christmas"]),
