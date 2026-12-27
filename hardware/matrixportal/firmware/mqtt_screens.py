@@ -405,7 +405,8 @@ class MqttScreenState:
                     return False
                 screen = message["screen"]
             previous = self._slots.get(slot)
-            if event == "upsert" and previous is not None and previous == (expires, screen):
+            if event == "upsert" and previous is not None and previous[1] == screen:
+                self._slots[slot] = (expires, screen)
                 self._published[slot] = published
                 return False
             if published == self._published.get(slot) and (

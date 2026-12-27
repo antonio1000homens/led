@@ -117,6 +117,13 @@ class MqttScreenStateTests(unittest.TestCase):
         self.assertFalse(self.state.accept("led/screens/recycling", older, self.now + 5))
         self.assertEqual(self.state.screens(self.now + 1000000)[0]["title"], "NEXT COLLECTION")
 
+    def test_identical_expiring_refresh_updates_expiry_without_reset_signal(self):
+        first = snapshot(expires="2026-10-07T18:01:00Z")
+        self.assertTrue(self.state.accept("led/screens/recycling", first, self.now))
+        refreshed = snapshot(published="2026-10-07T18:01:00Z", expires="2026-10-07T18:02:00Z")
+        self.assertFalse(self.state.accept("led/screens/recycling", refreshed, self.now + 5))
+        self.assertEqual(len(self.state.screens(self.now + 61)), 1)
+
     def test_expiring_current_mqtt_screen_advances_to_http_screen(self):
         http = [{"id": "http", "kind": "message", "duration_seconds": 20}]
         mqtt = snapshot("bin", expires="2026-10-07T17:00:01Z")
