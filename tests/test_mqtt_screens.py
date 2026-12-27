@@ -107,6 +107,16 @@ class MqttScreenStateTests(unittest.TestCase):
             "schema_version": 1, "event": "clear", "published_at": "2026-10-07T19:00:00Z"}, self.now))
         self.assertEqual(self.state.screens(self.now), [])
 
+    def test_identical_persistent_refresh_advances_ordering_without_reset_signal(self):
+        value = snapshot()
+        value.pop("expires_at")
+        self.assertTrue(self.state.accept("led/screens/recycling", value, self.now))
+        refreshed = dict(value, published_at="2026-10-07T18:01:00Z")
+        self.assertFalse(self.state.accept("led/screens/recycling", refreshed, self.now + 5))
+        older = dict(value, published_at="2026-10-07T18:00:30Z", screen=dict(value["screen"], title="older"))
+        self.assertFalse(self.state.accept("led/screens/recycling", older, self.now + 5))
+        self.assertEqual(self.state.screens(self.now + 1000000)[0]["title"], "NEXT COLLECTION")
+
     def test_expiring_current_mqtt_screen_advances_to_http_screen(self):
         http = [{"id": "http", "kind": "message", "duration_seconds": 20}]
         mqtt = snapshot("bin", expires="2026-10-07T17:00:01Z")
@@ -179,6 +189,16 @@ class MqttScreenStateTests(unittest.TestCase):
         self.assertEqual(self.state.effective_screens(self.now, "2026-10-07"), [value["screen"]])
         self.assertEqual(self.state.screens(self.now + 180), [])
         self.assertFalse(self.state.accept(topic, value, self.now + 180))
+
+    def test_electricity_supports_explicit_null_persistent_expiry(self):
+        value = snapshot("electricity", kind="electricity", power_w=0,
+                         today_kwh=None, week_kwh=12.18, power_w_status="ok",
+                         today_kwh_status="unavailable", week_kwh_status="partial",
+                         power_at="2026-10-07T17:00:00Z", history_at="2026-10-07T16:00:00Z")
+        value["expires_at"] = None
+        self.assertTrue(self.state.accept("led/screens/electricity", value, self.now))
+        self.assertEqual(self.state.expire(self.now + 1000000), [])
+        self.assertEqual(self.state.screens(self.now + 1000000)[0]["kind"], "electricity")
 
     def test_electricity_rejects_invalid_values_and_source_metadata(self):
         value = snapshot("electricity", kind="electricity", power_w=0,
