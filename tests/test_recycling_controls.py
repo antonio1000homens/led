@@ -215,6 +215,10 @@ class RecyclingPolicyTests(unittest.TestCase):
         self.assertEqual(rotation.current(0)[0]["id"], "schedule-idle")
         rotation.set_schedule_epoch(timestamp("2026-10-11T07:00:00+00:00"))
         self.assertEqual(rotation.current(1)[0]["id"], "hp-printer")
+        rotation.set_schedule_epoch(timestamp("2026-10-11T08:00:00+00:00"))
+        self.assertEqual(rotation.current(21)[0]["id"], "schedule-idle")
+        rotation.set_schedule_epoch(timestamp("2026-10-12T07:00:00+00:00"))
+        self.assertEqual(rotation.current(22)[0]["id"], "hp-printer")
         self.assertEqual(len(mqtt.screens(self.epoch)), 1)
 
     def test_admin_and_simulator_display_distinguish_preview_from_mqtt(self):
