@@ -75,6 +75,38 @@ class MqttScreenStateTests(unittest.TestCase):
         self.assertEqual(self.state.expire(expiry), ["recycling"])
         self.assertEqual(self.state.screens(expiry), [])
 
+    def test_supported_persistent_snapshots_survive_expiry_sweeps_and_restore(self):
+        for slot, kind, changes in (
+            ("recycling", "bin_collection", {}),
+            ("hp-printer", "hp_printer", {"status_at": "2026-10-07T17:00:00Z", "counter_read_at": None,
+                "period_start": None, "renewal_date": None, "monthly_allowance": None,
+                "monthly_remaining": None, "rollover_remaining": None, "total_remaining": None,
+                "low_threshold": None, "overprint_pages": None, "days_to_cycle": None,
+                "status": "unknown", "stale": False, "source": "homeassistant", "title": "HP INSTANT INK",
+                "duration_seconds": 8}),
+        ):
+            screen = {"id": slot, "kind": kind, "title": "NEXT COLLECTION", "duration_seconds": 8,
+                "slide_speed": 20, "collection_date": "2026-10-13",
+                "collections": [{"id": "mixed", "label": "Mixed recycling"}]}
+            screen.update(changes)
+            msg = {"schema_version": 1, "event": "upsert", "published_at": "2026-10-07T18:00:00Z", "screen": screen}
+            self.assertTrue(self.state.accept("led/screens/" + slot, msg, self.now))
+            self.assertEqual(self.state.expire(self.now + 1000000), [])
+            restored = MqttScreenState()
+            self.assertTrue(restored.accept("led/screens/" + slot, msg, self.now))
+            self.assertEqual(len(restored.screens(self.now + 1000000)), 1)
+
+    def test_persistence_is_restricted_and_clear_still_removes(self):
+        value = snapshot("legacy", kind="message")
+        value.pop("expires_at")
+        self.assertFalse(self.state.accept("led/screens/legacy", value, self.now))
+        persistent = snapshot()
+        persistent.pop("expires_at")
+        self.assertTrue(self.state.accept("led/screens/recycling", persistent, self.now))
+        self.assertTrue(self.state.accept("led/screens/recycling", {
+            "schema_version": 1, "event": "clear", "published_at": "2026-10-07T19:00:00Z"}, self.now))
+        self.assertEqual(self.state.screens(self.now), [])
+
     def test_expiring_current_mqtt_screen_advances_to_http_screen(self):
         http = [{"id": "http", "kind": "message", "duration_seconds": 20}]
         mqtt = snapshot("bin", expires="2026-10-07T17:00:01Z")
@@ -237,7 +269,7 @@ class MqttScreenStateTests(unittest.TestCase):
         self.assertFalse(self.state.accept("led/screens/hp-printer", dict(value,
             published_at="2099-01-01T12:03:00Z", screen=malformed_date), self.now))
 
-    def test_hp_status_is_retained_but_never_added_to_rotation(self):
+    def test_hp_status_is_retained_and_added_to_normal_rotation(self):
         screen = {
             "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
             "duration_seconds": 10, "source": "homeassistant",
@@ -253,7 +285,7 @@ class MqttScreenStateTests(unittest.TestCase):
             "expires_at": "2099-01-01T15:00:00Z", "source": "homeassistant", "screen": screen,
         }, self.now))
         self.assertEqual(len(self.state.screens(self.now)), 1)
-        self.assertEqual(self.state.effective_screens(self.now, "2099-01-01"), [])
+        self.assertEqual(self.state.effective_screens(self.now, "2099-01-01")[0]["kind"], "hp_printer")
 
 
 if __name__ == "__main__":

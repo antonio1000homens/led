@@ -42,7 +42,7 @@ DEFAULT_BUS_INTRO_WORDS = "Beep! Beep!..."
 SCREEN_SCHEDULE_FEEDS = (
     "steam_train", "departures", "queue_times", "weather", "dad_joke",
     "random_fact", "quotes", "insult_of_hour", "today", "calendar",
-    "recycling", "sl7_bus", "christmas", "football_fixtures", "cubs",
+    "recycling", "hp_printer", "sl7_bus", "christmas", "football_fixtures", "cubs",
 )
 MAX_SCHEDULE_WINDOWS = 16
 MAX_SCHEDULE_WINDOW_MINUTES = 31 * 24 * 60
@@ -315,6 +315,13 @@ FEED_REGISTRY = {
         "mutable_fields": ("enabled", "screen_duration_seconds", "slide_speed"),
         "screen_duration": True,
     },
+    "hp_printer": {
+        "label": "HP Instant Ink · status screen",
+        "provider": "Home Assistant · local MQTT",
+        "virtual": True,
+        "mutable_fields": ("enabled", "screen_duration_seconds"),
+        "screen_duration": True,
+    },
     "energy_budgets": {
         "label": "Energy cost budgets",
         "provider": "Home Assistant · local MQTT",
@@ -545,6 +552,7 @@ def default_runtime_config(env: dict[str, str] | None = None) -> dict[str, Any]:
                 "screen_duration_seconds": DEFAULT_RECYCLING_DURATION_SECONDS,
                 "slide_speed": DEFAULT_RECYCLING_SCROLL_SPEED,
             },
+            "hp_printer": {"enabled": True, "screen_duration_seconds": 20},
             "energy_budgets": {
                 "daily_electricity_budget_gbp": None,
                 "daily_gas_budget_gbp": None,

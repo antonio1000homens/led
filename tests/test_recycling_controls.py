@@ -59,6 +59,8 @@ class RecyclingPolicyTests(unittest.TestCase):
         updated = validate_runtime_config(defaults)
         self.assertEqual(updated["feeds"]["recycling"], expected)
         self.assertEqual(validate_feed_patch("recycling", expected), expected)
+        self.assertEqual(defaults["feeds"]["hp_printer"], {"enabled": True, "screen_duration_seconds": 20, "schedule_windows": []})
+        self.assertIn("schedule_windows", schema_metadata()["feeds"]["hp_printer"]["mutable_fields"])
 
     def test_rejects_invalid_admin_values_and_unknown_fields(self):
         cases = [
@@ -100,7 +102,7 @@ class RecyclingPolicyTests(unittest.TestCase):
 
     def test_firmware_fetch_uses_the_module_level_policy_reader(self):
         source = (Path(__file__).resolve().parents[1] / "code.py").read_text()
-        self.assertIn("from mqtt_screens import MqttScreenState, recycling_policy", source)
+        self.assertIn("from mqtt_screens import MqttScreenState, recycling_policy, hp_printer_policy", source)
         self.assertIn("mqtt_screens.configure_recycling(recycling_policy(payload))", source)
         self.assertNotIn("mqtt_screens.recycling_policy", source)
 
@@ -108,7 +110,7 @@ class RecyclingPolicyTests(unittest.TestCase):
         self.mqtt.configure_recycling({"schedule_windows": []})
         self.assertEqual(len(self.mqtt.effective_screens(self.epoch, "2026-10-12")), 1)
         self.assertEqual(len(self.mqtt.effective_screens(self.epoch, "2026-10-13")), 1)
-        self.assertEqual(len(self.mqtt.effective_screens(self.epoch, "")), 1)
+        self.assertEqual(len(self.mqtt.effective_screens(self.epoch, "")), 0)
         clock = ClockState()
         clock.sync("2026-10-12T22:59:59Z", 100)
         self.assertEqual(clock.date_text(100), "2026-10-12")
@@ -157,6 +159,23 @@ class RecyclingPolicyTests(unittest.TestCase):
         self.assertEqual(feeds["recycling"]["health"], "unavailable")
         config["feeds"]["recycling"]["enabled"] = False
         self.assertEqual(_status_payload(config, Status())["feeds"]["recycling"]["health"], "disabled")
+
+    def test_hp_is_in_normal_rotation_and_independent_of_flash_configuration(self):
+        hp = {"id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
+              "duration_seconds": 8, "source": "homeassistant", "status_at": "2026-10-07T17:00:00Z",
+              "counter_read_at": None, "period_start": None, "renewal_date": None,
+              "monthly_allowance": None, "monthly_remaining": None, "rollover_remaining": None,
+              "total_remaining": None, "low_threshold": None, "overprint_pages": None,
+              "days_to_cycle": None, "status": "unknown", "stale": False}
+        message = {"schema_version": 1, "event": "upsert", "published_at": "2026-10-07T18:00:00Z", "screen": hp}
+        mqtt = MqttScreenState()
+        self.assertTrue(mqtt.accept("led/screens/hp-printer", message, self.epoch))
+        effective = mqtt.effective_screens(self.epoch, "2026-10-11")
+        self.assertEqual(effective[0]["kind"], "hp_printer")
+        self.assertEqual(effective[0]["duration_seconds"], 20)
+        mqtt.configure_hp_printer({"enabled": False})
+        self.assertEqual(mqtt.effective_screens(self.epoch, "2026-10-11"), [])
+        self.assertEqual(len(mqtt.screens(self.epoch)), 1)
 
     def test_admin_and_simulator_display_distinguish_preview_from_mqtt(self):
         root = Path(__file__).resolve().parents[1]

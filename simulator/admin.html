@@ -266,7 +266,7 @@ function navigationModel(config){
  for(const [id,label] of [['dad_joke','Dad Joke'],['insult_of_hour','Insult of the Hour'],['random_fact','Random Fact'],['quotes','Quotes']])if(available(id)){mapped.add(id);fun.push(item(id,label));}
  push('fun','Fun & content',fun);
  const mqtt=[];if(config.display&&config.schema?.display)mqtt.push(item('display','MatrixPortal & MQTT timing','display',['display']));
- for(const [id,label] of [['flash','Flash & reminders'],['recycling','Recycling'],['energy_budgets','Energy cost budgets']])if(available(id)){mapped.add(id);mqtt.push(item(id,label));}
+ for(const [id,label] of [['flash','Flash & reminders'],['recycling','Recycling'],['hp_printer','HP Instant Ink status screen'],['energy_budgets','Energy cost budgets']])if(available(id)){mapped.add(id);mqtt.push(item(id,label));}
  push('mqtt','MQTT & notifications',mqtt);
  const other=Object.keys(feeds).filter(id=>available(id)&&!mapped.has(id)).map(id=>item(id,schemas[id].label||id));
  push('other','Other screens',other);
