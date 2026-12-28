@@ -105,6 +105,22 @@ class RuntimeModeTests(unittest.TestCase):
         self.assertIn('football_gc_key = (screen.get("id"), rotation.cycle_number)', code)
         self.assertIn("collect_gc_with_state(gc, enabled_after=True)", code[football:])
 
+    def test_scene_lifecycle_runs_at_maintenance_and_intro_preparation_is_schedule_gated(self):
+        from pathlib import Path
+
+        code = (Path(__file__).resolve().parents[1] / "code.py").read_text()
+        maintenance_show = code.index("display.show(candidate")
+        maintenance_evict = code.index("evict_scenes(scheduled_screens)", maintenance_show)
+        self.assertLess(maintenance_show, maintenance_evict)
+
+        fetch_update = code.rindex("rotation.update_sources(")
+        fetch_evict = code.index("evict_scenes(scheduled_screens, pinned_scene_kinds)", fetch_update)
+        intro_loop = code.index("for intro in scheduled_screens", fetch_update)
+        self.assertLess(fetch_update, fetch_evict)
+        self.assertLess(fetch_evict, intro_loop)
+        self.assertIn("rotation.is_scheduled_active(item)", code[fetch_update:intro_loop])
+        self.assertIn("prepare_intro(intro", code[intro_loop:])
+
     def test_prebuilt_rail_entry_suppresses_gc_without_collecting(self):
         collector = FakeGarbageCollector()
         collected = enter_rail_gc_window(
