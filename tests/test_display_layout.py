@@ -574,6 +574,35 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertEqual(display._timer_markers, [])
         self.assertEqual(display._timer_accents, [])
 
+    def test_evicted_intro_rebuilds_through_prepare_path_when_reactivated(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        previous_group = object()
+        display._steam_train_group = previous_group
+        display._steam_train_words = "All aboard"
+        display._steam_train_speed = 24.0
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        def rebuild(screen):
+            display._steam_train_group = object()
+            display._steam_train_words = str(screen.get("words") or "")
+            display._steam_train_speed = 24.0
+
+        display._build_steam_train_scene = mock.Mock(side_effect=rebuild)
+        screen = {"kind": "steam_train_intro", "words": "All aboard"}
+        self.assertFalse(display.prepare_intro(screen))
+
+        evicted = display.evict_inactive_scenes([])
+
+        self.assertIn("steam_train_intro", evicted)
+        self.assertIsNone(display._steam_train_group)
+        self.assertIsNone(display._steam_train_words)
+
+        self.assertTrue(display.prepare_intro(screen))
+        display._build_steam_train_scene.assert_called_once_with(screen)
+        self.assertIsNotNone(display._steam_train_group)
+        self.assertIsNot(display._steam_train_group, previous_group)
+
     def test_scene_eviction_keeps_visible_static_root(self):
         display = object.__new__(led_display.MatrixDisplay)
         visible = object()
