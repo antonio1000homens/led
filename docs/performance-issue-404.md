@@ -204,6 +204,26 @@ current-master run below could not fetch its fixture payload, and the earlier
 production control had a different payload and timing. The motion collection
 and cold-build latency remain priority items for a valid matched comparison.
 
+A second five-minute candidate-only capture on 2026-12-28 has SHA-256
+`c3d6439f1a78e315fd2715c7eca8c5aa6a9cc5cce5dd9f725728820aef9f402e`. It
+recorded three lifecycle summaries, ten successful screen presentations, six
+HTTP fetch completions, and no traceback, `ERROR`, or `FAIL` line. Screens
+included weather, Today, electricity, HP printer, steam train, bus, and rail.
+The reported sampled low-water was 124,384 bytes. Fetches completed in
+0.761–0.942 seconds, and five MQTT poll summaries showed no connection
+failures.
+
+- The cold rail build took 0.569 seconds with a 250,048-byte free-heap drop;
+  first refresh took 30 ms at 622 ms after scene-build start.
+- Six rail frame gaps exceeded 200 ms, with a maximum of 1,112 ms. One
+  critical-heap collection began during motion at 193,840 bytes free and took
+  118 ms, reclaiming to 1,368,368 bytes.
+
+Compared with the prior candidate-only capture, this run had shorter fetch and
+cold-build times and a shorter motion collection, but it still had a motion
+collection and a frame gap over one second. The payload and timing differ, so
+these observations do not establish a performance change.
+
 ### Attempted matched fixture comparison (invalid run)
 
 To create the same-payload control/candidate pair, the owner authorized a
