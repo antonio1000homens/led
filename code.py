@@ -1408,17 +1408,6 @@ while True:
     if maintenance_visible and not steam_train_test and not flash.active(now):
         maintenance_active = True
         display.show(candidate, clock.text(now), clock_date=clock.date_text(now), phase=candidate_phase, now_epoch=clock.epoch(now))
-        evict_scenes = getattr(display, "evict_inactive_scenes", None)
-        if callable(evict_scenes):
-            scheduled_screens = [
-                item for item in rotation.screens
-                if item.get("id") != "static-maintenance"
-                and rotation.is_scheduled_active(item)
-            ]
-            try:
-                evict_scenes(scheduled_screens)
-            except Exception as error:
-                print("Maintenance scene eviction deferred:", type(error).__name__)
         if mqtt is not None and candidate.get("id") == "startup-loading":
             # Keep the loading frame visible if the initial broker handshake
             # takes several seconds; do not move it into the animation loop.
@@ -1427,6 +1416,19 @@ while True:
         if rotation.screens:
             maintenance_resume = rotation.freeze(ticks_ms())
         if slot_key != last_maintenance_slot:
+            evict_scenes = getattr(display, "evict_inactive_scenes", None)
+            if callable(evict_scenes):
+                scheduled_screens = [
+                    item for item in rotation.screens
+                    if item.get("id") != "static-maintenance"
+                    and rotation.is_scheduled_active(item)
+                ]
+                try:
+                    evict_scenes(scheduled_screens)
+                except Exception as error:
+                    print("Maintenance scene eviction deferred: {}: {}".format(
+                        type(error).__name__, error
+                    ))
             if gc is not None and hasattr(gc, "collect"):
                 _checkpoint_board_health("gc", candidate, now)
                 gc.collect()
@@ -1559,7 +1561,9 @@ while True:
                 try:
                     evict_scenes(scheduled_screens, pinned_scene_kinds)
                 except Exception as error:
-                    print("Inactive scene eviction deferred:", type(error).__name__)
+                    print("Inactive scene eviction deferred: {}: {}".format(
+                        type(error).__name__, error
+                    ))
             prepare_intro = getattr(display, "prepare_intro", None)
             if callable(prepare_intro):
                 for intro in scheduled_screens:

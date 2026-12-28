@@ -107,6 +107,14 @@ forwarding and a direct unit test were added after this capture. The
 measurements below are a pre-fix diagnostic, not evidence for the corrected
 candidate, and must be superseded by another capture.
 
+The next capture, after adding adapter forwarding, also exposed a second
+problem: `evict_inactive_scenes` raised `TypeError` 307 times from the
+maintenance loop and five times after fetches, and still emitted no lifecycle
+record. The maintenance call was running every loop iteration. It is now
+guarded by the maintenance-slot identity, and the caller logs the exception
+message for diagnosis. The source and a regression check are updated; this
+capture also does not evaluate the corrected implementation.
+
 A five-minute candidate serial capture on the same board was summarized with
 SHA-256 `a4a18b16b942d1883650306074ba3539b66d978938682aedc69c12582ea9024f`.
 It covered electricity, dad joke, HP, Today, train intro, rail, and calendar
@@ -140,7 +148,7 @@ priority checks for that repeat.
   clock/score updates.
 - Full repository tests passed (890 tests), along with CircuitPython
   compilation and firmware staging.
-- 2-bit current-master control and pre-fix candidate observations are recorded
-  above. A corrected-candidate capture, controlled identical-payload A/B,
+- 2-bit current-master control and two pre-fix candidate observations are
+  recorded above. A corrected-candidate capture, controlled identical-payload A/B,
   owner-observed visual review, post-GC retained-heap comparison, mixed-screen
   soak, and 24-hour soak remain pending.

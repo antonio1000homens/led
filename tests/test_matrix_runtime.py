@@ -111,7 +111,9 @@ class RuntimeModeTests(unittest.TestCase):
         code = (Path(__file__).resolve().parents[1] / "code.py").read_text()
         maintenance_show = code.index("display.show(candidate")
         maintenance_evict = code.index("evict_scenes(scheduled_screens)", maintenance_show)
+        maintenance_slot_guard = code.index("if slot_key != last_maintenance_slot:", maintenance_show)
         self.assertLess(maintenance_show, maintenance_evict)
+        self.assertLess(maintenance_slot_guard, maintenance_evict)
 
         fetch_update = code.rindex("rotation.update_sources(")
         fetch_evict = code.index("evict_scenes(scheduled_screens, pinned_scene_kinds)", fetch_update)
