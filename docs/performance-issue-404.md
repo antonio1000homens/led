@@ -87,17 +87,25 @@ repeated MQTT polls. The capture is summarized here by SHA-256
   timing for every cold first-present path.
 
 This is a physical current-master control observation at 2-bit, not evidence
-that the candidate improves performance. A matched candidate capture and
-visual review remain necessary.
+that the candidate improves performance. A matched corrected-candidate capture
+and visual review remain necessary.
 
 ### Candidate observation (not a matched A/B)
 
-After candidate `1a4ea33` was uploaded, all 38 staged application files passed the
-uploader's SHA-256 readback. Direct remote reads of `code.py`, `display.py`,
+After candidate `1a4ea33` was uploaded, all 38 staged application files passed
+the uploader's SHA-256 readback. Direct remote reads of `code.py`, `display.py`,
 `screen_client.py`, and `matrix_config.py` matched the staged candidate; the
 board-local setting remained 2. At the REPL, `matrix_config.MATRIX_BIT_DEPTH`
 returned `2`. The board restarted into the candidate and remained on
 CircuitPython `10.3.0-dirty`, UID `86EEF87F7005`.
+
+This first candidate upload did not exercise the lifecycle work: `code.py`
+accesses the display through `QueueAwareDisplay`, and that adapter did not
+forward `evict_inactive_scenes` or `prepare_intro` to its underlying
+MatrixDisplay. The physical log contained no `SCENE LIFECYCLE` record. Adapter
+forwarding and a direct unit test were added after this capture. The
+measurements below are a pre-fix diagnostic, not evidence for the corrected
+candidate, and must be superseded by another capture.
 
 A five-minute candidate serial capture on the same board was summarized with
 SHA-256 `a4a18b16b942d1883650306074ba3539b66d978938682aedc69c12582ea9024f`.
@@ -130,9 +138,9 @@ priority checks for that repeat.
 - Deterministic renderer tests cover exact icon pixels, palette and position,
   shared object identity, cache bounds, lifecycle pins/pairs, and football
   clock/score updates.
-- Full repository tests passed (889 tests), along with CircuitPython
+- Full repository tests passed (890 tests), along with CircuitPython
   compilation and firmware staging.
-- 2-bit current-master control and candidate observations are recorded above.
-  A controlled identical-payload A/B, owner-observed visual review,
-  post-GC retained-heap comparison, mixed-screen soak, and 24-hour soak remain
-  pending.
+- 2-bit current-master control and pre-fix candidate observations are recorded
+  above. A corrected-candidate capture, controlled identical-payload A/B,
+  owner-observed visual review, post-GC retained-heap comparison, mixed-screen
+  soak, and 24-hour soak remain pending.

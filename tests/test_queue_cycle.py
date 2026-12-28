@@ -147,6 +147,27 @@ class QueueDisplayAdapterTests(unittest.TestCase):
         self.assertTrue(display.discard_prepared_rail_scene("feed_changed", True))
         self.assertEqual(base.discarded, ("feed_changed", True))
 
+    def test_forwards_scene_lifecycle_and_intro_preparation(self):
+        class Base:
+            def prepare_intro(self, screen, clock_date=""):
+                self.prepared_intro = (screen, clock_date)
+                return True
+
+            def evict_inactive_scenes(self, screens, pinned_kinds=()):
+                self.evicted = (screens, pinned_kinds)
+                return ("weather_weekly",)
+
+        base = Base()
+        display = QueueAwareDisplay(base)
+        intro = {"kind": "steam_train_intro"}
+        screens = [{"kind": "rail_combined"}]
+        pins = ("alexa_timer",)
+
+        self.assertTrue(display.prepare_intro(intro, "2026-12-28"))
+        self.assertEqual(base.prepared_intro, (intro, "2026-12-28"))
+        self.assertEqual(display.evict_inactive_scenes(screens, pins), ("weather_weekly",))
+        self.assertEqual(base.evicted, (screens, pins))
+
 
 if __name__ == "__main__":
     unittest.main()
