@@ -333,6 +333,10 @@ class ScreenRotation:
             return followup is not None and followup.get("kind") == "scouts_next_events" and self._schedule_active(followup)
         return True
 
+    def is_scheduled_active(self, screen):
+        """Return whether a screen is enabled at the current schedule time."""
+        return isinstance(screen, dict) and self._schedule_active(screen)
+
     def schedule_state(self):
         """Return bounded counts for diagnosing an idle post-fetch rotation."""
         disabled = sum(1 for screen in self.screens if screen.get("schedule_enabled") is False)

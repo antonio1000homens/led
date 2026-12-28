@@ -183,6 +183,365 @@ class DisplayLayoutTests(unittest.TestCase):
         screen["today_electricity_cost_status"] = "partial"
         self.assertEqual(led_display._electricity_layout(screen, now, view="today")[-4][0], "PART")
 
+    def test_energy_icon_assets_are_cropped_and_preserve_exact_pixels(self):
+        expected = {}
+        for x, y, color in led_display._electricity_icon_pixels():
+            index = 0 if color == 0xFFFF00 else 1
+            expected.setdefault(index, set()).add((x - led_display.ENERGY_FUEL_ICONS[index][0], y - 9))
+
+        for index in range(2):
+            with self.subTest(icon=index):
+                self.assertEqual(set(led_display._energy_icon_pixels_local(index)), expected[index])
+                self.assertTrue(all(0 <= x < 20 and 0 <= y < 20
+                                    for x, y in led_display._energy_icon_pixels_local(index)))
+
+    def test_energy_icon_assets_are_shared_and_keep_independent_palettes(self):
+        class Bitmap:
+            def __init__(self, width, height, depth):
+                self.width, self.height, self.depth = width, height, depth
+                self.pixels = {}
+
+            def __setitem__(self, point, value):
+                self.pixels[point] = value
+
+        class Palette:
+            def __init__(self, size):
+                self.colors = [None] * size
+                self.transparent = None
+
+            def __setitem__(self, index, value):
+                self.colors[index] = value
+
+            def make_transparent(self, index):
+                self.transparent = index
+
+        fake_displayio = types.SimpleNamespace(Bitmap=Bitmap, Palette=Palette)
+        old_assets = led_display._ENERGY_ICON_ASSETS
+        try:
+            led_display._ENERGY_ICON_ASSETS = None
+            first = led_display._energy_icon_assets(fake_displayio)
+            again = led_display._energy_icon_assets(fake_displayio)
+            self.assertIs(first, again)
+            self.assertEqual([(bitmap.width, bitmap.height, bitmap.depth) for bitmap, _, _ in first],
+                             [(20, 20, 2), (20, 20, 2)])
+            for index, (bitmap, palette, x) in enumerate(first):
+                self.assertEqual(x, led_display.ENERGY_FUEL_ICONS[index][0])
+                self.assertEqual(palette.colors[1], led_display.ENERGY_FUEL_ICONS[index][1])
+                self.assertEqual(palette.transparent, 0)
+                self.assertEqual({point for point, value in bitmap.pixels.items() if value == 1},
+                                 set(led_display._energy_icon_pixels_local(index)))
+        finally:
+            led_display._ENERGY_ICON_ASSETS = old_assets
+
+    def test_black_mask_assets_share_geometry_with_a_fixed_cache_bound(self):
+        class Bitmap:
+            def __init__(self, width, height, depth):
+                self.width, self.height, self.depth = width, height, depth
+
+        class Palette:
+            def __init__(self, size):
+                self.colors = [None] * size
+
+            def __setitem__(self, index, value):
+                self.colors[index] = value
+
+        fake_displayio = types.SimpleNamespace(Bitmap=Bitmap, Palette=Palette)
+        old_assets = led_display._BLACK_MASK_ASSETS
+        try:
+            led_display._BLACK_MASK_ASSETS = {}
+            first = led_display._black_mask_asset(fake_displayio, 256, 8)
+            self.assertIs(first, led_display._black_mask_asset(fake_displayio, 256, 8))
+            self.assertEqual((first[0].width, first[0].height, first[0].depth), (256, 8, 2))
+            self.assertEqual(first[1].colors, [0x000000, 0x000000])
+            for size in range(led_display._BLACK_MASK_ASSET_LIMIT):
+                led_display._black_mask_asset(fake_displayio, size + 1, 3)
+            self.assertEqual(len(led_display._BLACK_MASK_ASSETS), led_display._BLACK_MASK_ASSET_LIMIT)
+            uncached = led_display._black_mask_asset(fake_displayio, 999, 3)
+            self.assertNotIn((999, 3), led_display._BLACK_MASK_ASSETS)
+            self.assertIsNot(uncached, led_display._black_mask_asset(fake_displayio, 999, 3))
+        finally:
+            led_display._BLACK_MASK_ASSETS = old_assets
+
+    def test_timer_sprite_assets_share_immutable_art_and_isolate_palette_variants(self):
+        class Bitmap:
+            def __init__(self, width, height, depth):
+                self.width, self.height, self.depth = width, height, depth
+                self.pixels = {}
+
+            def __setitem__(self, point, value):
+                self.pixels[point] = value
+
+        class Palette:
+            def __init__(self, size):
+                self.colors = [None] * size
+                self.transparent = None
+
+            def __setitem__(self, index, value):
+                self.colors[index] = value
+
+            def make_transparent(self, index):
+                self.transparent = index
+
+        fake_displayio = types.SimpleNamespace(Bitmap=Bitmap, Palette=Palette)
+        old_assets = led_display._TIMER_SPRITE_ASSETS
+        try:
+            led_display._TIMER_SPRITE_ASSETS = {}
+            sprite = led_display._timer_sprite_asset(
+                fake_displayio, (".A", "AA"), (0, 0xFFFFFF), {".": 0, "A": 1}, 2
+            )
+            same = led_display._timer_sprite_asset(
+                fake_displayio, [".A", "AA"], [0, 0xFFFFFF], {"A": 1, ".": 0}, 2
+            )
+            other_palette = led_display._timer_sprite_asset(
+                fake_displayio, (".A", "AA"), (0, 0xFFAA00), {".": 0, "A": 1}, 2
+            )
+            self.assertIs(sprite, same)
+            self.assertIsNot(sprite[1], other_palette[1])
+            self.assertEqual(sprite[1].colors, [0, 0xFFFFFF])
+            self.assertEqual(other_palette[1].colors, [0, 0xFFAA00])
+            self.assertEqual(sprite[0].width, 4)
+            self.assertEqual(sprite[0].height, 4)
+            self.assertEqual(len(led_display._TIMER_SPRITE_ASSETS), 2)
+            for index in range(led_display._TIMER_SPRITE_ASSET_LIMIT):
+                led_display._timer_sprite_asset(
+                    fake_displayio, ("A" * (index + 1),), (0, 0xFFFFFF),
+                    {"A": 1}, 1,
+                )
+            self.assertEqual(len(led_display._TIMER_SPRITE_ASSETS),
+                             led_display._TIMER_SPRITE_ASSET_LIMIT)
+        finally:
+            led_display._TIMER_SPRITE_ASSETS = old_assets
+
+    def test_weather_icons_share_exact_indexed_geometry_with_stale_variant_palette(self):
+        class Bitmap:
+            def __init__(self, width, height, depth):
+                self.width, self.height, self.depth = width, height, depth
+                self.pixels = {}
+
+            def __setitem__(self, point, value):
+                self.pixels[point] = value
+
+        class Palette:
+            def __init__(self, size):
+                self.colors = [None] * size
+                self.transparent = None
+
+            def __setitem__(self, index, value):
+                self.colors[index] = value
+
+            def make_transparent(self, index):
+                self.transparent = index
+
+        fake_displayio = types.SimpleNamespace(Bitmap=Bitmap, Palette=Palette)
+        old_assets = led_display._WEATHER_ICON_ASSETS
+        try:
+            led_display._WEATHER_ICON_ASSETS = {}
+            rows = led_display._weather_sprite_rows("sunny")
+            fresh = led_display._weather_icon_asset(fake_displayio, rows, False)
+            again = led_display._weather_icon_asset(fake_displayio, rows, False)
+            stale = led_display._weather_icon_asset(fake_displayio, rows, True)
+            self.assertIs(fresh, again)
+            self.assertIsNot(fresh[1], stale[1])
+            self.assertEqual((fresh[0].width, fresh[0].height, fresh[0].depth), (14, 14, 9))
+            self.assertEqual(fresh[1].colors[1], led_display._weather_sprite_color("Y", False))
+            self.assertEqual(stale[1].colors[1], led_display._weather_sprite_color("Y", True))
+            self.assertEqual(fresh[1].transparent, 0)
+            expected = {
+                (x, y): led_display.WEATHER_SPRITE_CHAR_INDEX[pixel]
+                for y, row in enumerate(rows) for x, pixel in enumerate(row)
+            }
+            self.assertEqual(fresh[0].pixels, expected)
+            for index in range(led_display._WEATHER_ICON_ASSET_LIMIT):
+                first_row = "".join("Y" if index & (1 << bit) else "." for bit in range(6)) + "." * 8
+                variant = (first_row,) + ("." * 14,) * 13
+                led_display._weather_icon_asset(fake_displayio, variant)
+            self.assertEqual(len(led_display._WEATHER_ICON_ASSETS),
+                             led_display._WEATHER_ICON_ASSET_LIMIT)
+        finally:
+            led_display._WEATHER_ICON_ASSETS = old_assets
+
+    def test_christmas_sleigh_art_is_shared_between_independent_scene_tiles(self):
+        class Bitmap:
+            def __init__(self, width, height, depth):
+                self.width, self.height, self.depth = width, height, depth
+                self.pixels = {}
+
+            def __setitem__(self, point, value):
+                self.pixels[point] = value
+
+        class Palette:
+            def __init__(self, size):
+                self.colors = [None] * size
+                self.transparent = None
+
+            def __setitem__(self, index, value):
+                self.colors[index] = value
+
+            def make_transparent(self, index):
+                self.transparent = index
+
+        old_asset = led_display._CHRISTMAS_SLEIGH_ASSET
+        try:
+            led_display._CHRISTMAS_SLEIGH_ASSET = None
+            fake_displayio = types.SimpleNamespace(Bitmap=Bitmap, Palette=Palette)
+            first = led_display._christmas_sleigh_asset(fake_displayio)
+            second = led_display._christmas_sleigh_asset(fake_displayio)
+            self.assertIs(first, second)
+            self.assertEqual((first[0].width, first[0].height),
+                             (led_display.CHRISTMAS_SLEIGH_WIDTH,
+                              led_display.CHRISTMAS_SLEIGH_HEIGHT))
+            self.assertGreater(len(first[0].pixels), 0)
+            self.assertEqual(first[1].transparent, 0)
+            red = led_display.CHRISTMAS_SLEIGH_PALETTE["R"]
+            self.assertEqual(first[1].colors[1], (red[0] << 16) | (red[1] << 8) | red[2])
+        finally:
+            led_display._CHRISTMAS_SLEIGH_ASSET = old_asset
+
+    def test_football_live_updates_do_not_invalidate_name_art_key(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        class ScoreBitmap:
+            width = 40
+            height = 16
+
+            def __init__(self):
+                self.fills = 0
+                self.pixels = {}
+
+            def fill(self, value):
+                self.fills += 1
+                self.pixels.clear()
+
+            def __setitem__(self, point, value):
+                self.pixels[point] = value
+
+        class Label:
+            text = "72"
+            x = 0
+            y = 5
+
+        class Glyph:
+            width = 1
+            height = 1
+
+            class Bitmap:
+                def __getitem__(self, point):
+                    del point
+                    return 1
+
+            bitmap = Bitmap()
+
+        class Font:
+            def __init__(self):
+                self.loaded = []
+
+            def load_glyphs(self, value):
+                self.loaded.append(value)
+
+            def get_glyph(self, _code):
+                return Glyph()
+
+        display.font = Font()
+        screen = {
+            "status": "IN", "team_key": "arsenal", "team_name": "Arsenal",
+            "opponent_long_name": "Chelsea", "team_homeaway": "home",
+            "home_team": "Arsenal", "away_team": "Chelsea",
+            "clock": "72", "home_score": 1, "away_score": 0,
+        }
+        team_color = led_display.FOOTBALL_TEAM_COLORS.get("arsenal")
+        scene = {"key": (
+            "IN", "arsenal", "Arsenal", "Chelsea", None, "home", None,
+            "Arsenal", "Chelsea", team_color,
+        ), "clock_label": Label(), "score_palette": [0, 0xFFFFFF],
+            "score_bitmap": ScoreBitmap(), "score_text": "1-0"}
+
+        first = display._set_football_content(scene, screen, (), [1, 2, 3, 4])
+        screen.update(clock="73", home_score=2, away_score=0, goal_flash_active=True)
+        second = display._set_football_content(
+            scene, screen, (), [1, 2, 3, 0xFF3300], phase=0.25
+        )
+
+        self.assertTrue(first)
+        self.assertTrue(second)
+        self.assertEqual(display.font.loaded, ["2-0"])
+        self.assertEqual(scene["clock_label"].text, "73")
+        self.assertEqual(scene["score_text"], "2-0")
+        self.assertEqual(scene["score_palette"][1], 0xFF3300)
+        self.assertEqual(scene["score_bitmap"].fills, 1)
+        self.assertEqual(scene["key"], (
+            "IN", "arsenal", "Arsenal", "Chelsea", None, "home", None,
+            "Arsenal", "Chelsea", team_color,
+        ))
+
+    def test_inactive_scene_eviction_keeps_scheduled_and_visible_scene_owners(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        visible_weather = object()
+        stale_weather = object()
+        scheduled_todoist = object()
+        inactive_timer = object()
+        inactive_christmas = object()
+        display.display = types.SimpleNamespace(root_group=visible_weather)
+        display._weather_groups = {
+            "weather_today": visible_weather,
+            "weather_weekly": stale_weather,
+        }
+        display._weather_keys = {"weather_today": "keep", "weather_weekly": "drop"}
+        display._todoist_group = scheduled_todoist
+        display._todoist_rows = []
+        display._todoist_events = ("large",)
+        display._timer_group = inactive_timer
+        display._timer_scene_key = ("expired",)
+        display._christmas_group = inactive_christmas
+        display._christmas_snow_grid = object()
+        display._christmas_snow_bitmap = object()
+        display._christmas_countdown = object()
+        display._christmas_days = 8
+        display._christmas_flakes = []
+        display._christmas_snow_visible = True
+        display._christmas_intro_group = object()
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        evicted = display.evict_inactive_scenes([
+            {"kind": "weather_today"},
+            {"kind": "calendar_agenda", "source": "todoist"},
+        ])
+
+        self.assertIn("weather:weather_weekly", evicted)
+        self.assertIn("alexa_timer", evicted)
+        self.assertIn("christmas", evicted)
+        self.assertIn("christmas_intro", evicted)
+        self.assertIs(display._weather_groups["weather_today"], visible_weather)
+        self.assertNotIn("weather_weekly", display._weather_groups)
+        self.assertEqual(display._weather_keys, {"weather_today": "keep"})
+        self.assertIs(display._todoist_group, scheduled_todoist)
+        self.assertIsNone(display._timer_group)
+        self.assertIsNone(display._timer_scene_key)
+        self.assertIsNone(display._christmas_group)
+        self.assertIsNone(display._christmas_intro_group)
+        display.discard_prepared_rail_scene.assert_called_once_with(reason="inactive_screen")
+
+    def test_scene_eviction_keeps_paired_intro_and_both_live_football_slots(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        tracker = object()
+        christmas_intro = object()
+        football_root = object()
+        football_slots = ({"group": object()}, {"group": object()})
+        display._christmas_group = tracker
+        display._christmas_intro_group = christmas_intro
+        display._football_group = football_root
+        display._football_slots = football_slots
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        display.evict_inactive_scenes([
+            {"kind": "christmas_tracker_intro"},
+            {"kind": "football_score"},
+        ])
+        self.assertIs(display._christmas_group, tracker)
+        self.assertIs(display._christmas_intro_group, christmas_intro)
+        display.evict_inactive_scenes([{"kind": "football_score"}])
+        self.assertIs(display._football_group, football_root)
+        self.assertIs(display._football_slots, football_slots)
+
     def test_energy_budget_thresholds_use_displayed_pence_and_neutral_amber(self):
         now = 1791392400
         stamp = "2026-10-07T17:00:00Z"

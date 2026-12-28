@@ -1408,6 +1408,17 @@ while True:
     if maintenance_visible and not steam_train_test and not flash.active(now):
         maintenance_active = True
         display.show(candidate, clock.text(now), clock_date=clock.date_text(now), phase=candidate_phase, now_epoch=clock.epoch(now))
+        evict_scenes = getattr(display, "evict_inactive_scenes", None)
+        if callable(evict_scenes):
+            scheduled_screens = [
+                item for item in rotation.screens
+                if item.get("id") != "static-maintenance"
+                and rotation.is_scheduled_active(item)
+            ]
+            try:
+                evict_scenes(scheduled_screens)
+            except Exception as error:
+                print("Maintenance scene eviction deferred:", type(error).__name__)
         if mqtt is not None and candidate.get("id") == "startup-loading":
             # Keep the loading frame visible if the initial broker handshake
             # takes several seconds; do not move it into the animation loop.
@@ -1518,15 +1529,45 @@ while True:
                 fixture_clock_synced = True
             if board_health is not None:
                 board_health.fetch_result(fetch_completed, fetch_duration, screens)
+            rotation.set_schedule_time(clock.date_text(fetch_completed), clock.text(fetch_completed))
+            rotation.set_schedule_epoch(clock.epoch(fetch_completed))
+            mqtt_screens.configure_recycling(recycling_policy(payload))
+            mqtt_screens.configure_hp_printer(hp_printer_policy(payload))
+            mqtt_screens.configure_energy_budgets(energy_budgets_policy(payload))
+            epoch_now = _reminder_epoch(fetch_completed)
+            last_recycling_date = clock.date_text(fetch_completed)
+            rotation.update_sources(
+                screens,
+                _effective_mqtt_screens(epoch_now)
+                if epoch_now is not None else [],
+                ticks_ms(),
+            )
+            scheduled_screens = [
+                item for item in rotation.screens
+                if item.get("id") != "static-maintenance"
+                and rotation.is_scheduled_active(item)
+            ]
+            pinned_scene_kinds = []
+            if active_timer is not None:
+                pinned_scene_kinds.append("alexa_timer")
+            if active_football_screen is not None:
+                pinned_scene_kinds.append("football_score")
+            if event_screen is not None:
+                pinned_scene_kinds.append(event_screen.get("kind"))
+            evict_scenes = getattr(display, "evict_inactive_scenes", None)
+            if callable(evict_scenes):
+                try:
+                    evict_scenes(scheduled_screens, pinned_scene_kinds)
+                except Exception as error:
+                    print("Inactive scene eviction deferred:", type(error).__name__)
             prepare_intro = getattr(display, "prepare_intro", None)
             if callable(prepare_intro):
-                for intro in screens:
-                    if (not isinstance(intro, dict)
-                            or intro.get("kind") not in (
-                                "steam_train_intro", "bus_intro",
-                                "christmas_tracker_intro", "christmas_tracker",
-                                "scouts_intro"
-                            )):
+                for intro in scheduled_screens:
+                    if intro.get("kind") not in (
+                        "steam_train_intro", "bus_intro",
+                        "christmas_tracker_intro", "christmas_tracker",
+                        "scouts_intro"
+                    ):
                         continue
                     try:
                         _checkpoint_board_health("build", intro, fetch_completed)
@@ -1545,19 +1586,6 @@ while True:
                             )
                     except Exception as error:
                         print("Intro scene preparation deferred:", error)
-            rotation.set_schedule_time(clock.date_text(fetch_completed), clock.text(fetch_completed))
-            rotation.set_schedule_epoch(clock.epoch(fetch_completed))
-            mqtt_screens.configure_recycling(recycling_policy(payload))
-            mqtt_screens.configure_hp_printer(hp_printer_policy(payload))
-            mqtt_screens.configure_energy_budgets(energy_budgets_policy(payload))
-            epoch_now = _reminder_epoch(fetch_completed)
-            last_recycling_date = clock.date_text(fetch_completed)
-            rotation.update_sources(
-                screens,
-                _effective_mqtt_screens(epoch_now)
-                if epoch_now is not None else [],
-                ticks_ms(),
-            )
             schedule_state = rotation.schedule_state()
             print(
                 "ROTATION STATE http={} mqtt={} cycle={} active={} disabled={} windowed={} idle={}".format(
