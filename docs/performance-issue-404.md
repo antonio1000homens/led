@@ -90,6 +90,41 @@ This is a physical current-master control observation at 2-bit, not evidence
 that the candidate improves performance. A matched candidate capture and
 visual review remain necessary.
 
+### Candidate observation (not a matched A/B)
+
+After candidate `1a4ea33` was uploaded, all 38 staged application files passed the
+uploader's SHA-256 readback. Direct remote reads of `code.py`, `display.py`,
+`screen_client.py`, and `matrix_config.py` matched the staged candidate; the
+board-local setting remained 2. At the REPL, `matrix_config.MATRIX_BIT_DEPTH`
+returned `2`. The board restarted into the candidate and remained on
+CircuitPython `10.3.0-dirty`, UID `86EEF87F7005`.
+
+A five-minute candidate serial capture on the same board was summarized with
+SHA-256 `a4a18b16b942d1883650306074ba3539b66d978938682aedc69c12582ea9024f`.
+It covered electricity, dad joke, HP, Today, train intro, rail, and calendar
+screens. Its screen set and timing differed from the control, so the following
+figures are observations, not a matched comparison:
+
+- All captured `SCREEN OK` records reported `refresh=True`; no `ERROR`,
+  `FAIL`, or traceback appeared. MQTT summaries had zero connection failures;
+  HTTP fetches completed in 0.729–1.099 seconds.
+- The sampled heap low-water reached 196,032 bytes. Free heap samples ranged
+  from 427,664 bytes to 1,120,192 bytes. These values are not post-GC retained
+  heap measurements.
+- Sixteen rail frame gaps exceeded 200 ms, with a maximum of 1,207 ms. Two
+  critical-heap GCs ran during rail motion, each taking about 111 ms.
+- The cold rail build took 0.853 seconds, allocated 231,632 bytes net, and
+  reached its first refresh at 888 ms. The control capture observed 0.477
+  seconds, 159,040 bytes net, and 512 ms to first refresh. Because the inputs
+  were not identical, this difference needs a controlled repeat before it can
+  be treated as a regression or improvement.
+
+No measured-improvement claim is made. A matched cold and warm A/B with an
+identical captured screen payload, retained-heap measurement after collection,
+frame-gap comparison, and visual record are still required. The initial
+candidate observation makes cold-build latency and rail motion heap pressure
+priority checks for that repeat.
+
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
@@ -97,6 +132,7 @@ visual review remain necessary.
   clock/score updates.
 - Full repository tests passed (889 tests), along with CircuitPython
   compilation and firmware staging.
-- A 2-bit current-master physical control capture is now recorded above.
-  Matched candidate heap, latency, frame-gap, refresh, MQTT/HTTP and visual
-  comparisons, mixed-screen soak, and 24-hour soak remain pending.
+- 2-bit current-master control and candidate observations are recorded above.
+  A controlled identical-payload A/B, owner-observed visual review,
+  post-GC retained-heap comparison, mixed-screen soak, and 24-hour soak remain
+  pending.
