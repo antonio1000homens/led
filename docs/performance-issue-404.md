@@ -169,6 +169,11 @@ input payload and active screen mix differ from the control. The successful
 lifecycle logs verify that the corrected hooks ran, but don't establish a
 memory or pacing improvement.
 
+At 2026-12-28 22:39 UTC, the owner visually checked the board running the
+corrected 2-bit candidate and reported that colours and brightness looked
+correct with no flicker. This is the visual observation for this run; it does
+not replace the long mixed-screen soak.
+
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
