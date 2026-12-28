@@ -20,7 +20,10 @@ transient allocation changes remain separate from this candidate.
 - Football live name geometry has a separate key from its clock, score, and
   goal colour updates, so those updates keep the existing name pixels.
 - Scene lifecycle diagnostics report retained scene owners, builds, eviction
-  totals, and the reason at eviction or at most once per minute.
+  totals, and the reason at eviction or at most once per minute. At the
+  maintenance boundary, the existing collection reports eligible screen
+  count, evicted scene names, free heap before and after collection, reclaimed
+  bytes, and collection duration.
 
 The retained owner inventory is explicit in `MatrixDisplay.evict_inactive_scenes`:
 
@@ -224,6 +227,34 @@ cold-build times and a shorter motion collection, but it still had a motion
 collection and a frame gap over one second. The payload and timing differ, so
 these observations do not establish a performance change.
 
+### Post-GC heap telemetry capture
+
+After adding byte-level reporting around the existing maintenance collection,
+candidate `b88158a` was uploaded with all 38 application files verified. A
+five-minute serial capture on the 2-bit board has SHA-256
+`87084df9e074606144b5cd4b1129d6039e17fc0863556f734169bc8b41d5f8ea`.
+The API returned 16 screens; ten presentations reported `refresh=True`, seven
+fetches completed, and no traceback, `ERROR`, or `FAIL` appeared. Seven
+lifecycle summaries and eight `SCENE HEAP` records were captured.
+
+- At a boundary with 15 eligible screens and no scene eviction, free heap
+  changed from 577,040 bytes before collection to 1,505,984 bytes after it;
+  the collector reclaimed 928,944 bytes in 426 ms.
+- At a boundary evicting Todoist and rail scenes with two eligible screens,
+  free heap changed from 1,368,784 to 1,488,896 bytes; collection reclaimed
+  120,112 bytes in 85 ms.
+- Across eight collections, reclaimed bytes ranged from 8,160 to 928,944,
+  collection time ranged from 75 to 431 ms, and sampled low-water was 196,544
+  bytes.
+- The cold rail build took 572 ms. First refresh took 29 ms at 607 ms after
+  build start. Seven rail gaps exceeded 200 ms, with a 920 ms maximum. A
+  critical-heap collection during rail motion took 398 ms at 192,608 bytes
+  free and reclaimed to 1,506,112 bytes.
+
+These measurements distinguish free heap before collection from free heap
+after collection at maintenance boundaries. They are candidate-only
+observations and do not replace the matched baseline or mixed-screen soak.
+
 ### Attempted matched fixture comparison (invalid run)
 
 To create the same-payload control/candidate pair, the owner authorized a
@@ -250,7 +281,8 @@ all 38 files verified; it fetched the production API successfully with HTTP
 - Full repository tests passed (891 tests), along with CircuitPython
   compilation and firmware staging.
 - 2-bit current-master control and corrected-candidate observations are
-  recorded above. A controlled identical-payload A/B, post-GC retained-heap
-  comparison, candidate follow-up visual review, mixed-screen soak, and
-  24-hour soak remain pending. The original corrected-candidate visual review
-  was positive; it does not cover the follow-up capture or long soak.
+  recorded above. Candidate-only post-GC heap values are now logged, but the
+  matched post-GC comparison remains pending. The controlled identical-payload
+  A/B, candidate follow-up visual review, mixed-screen soak, and 24-hour soak
+  also remain pending. The original corrected-candidate visual review was
+  positive; it does not cover the follow-up capture or long soak.
