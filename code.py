@@ -1416,6 +1416,8 @@ while True:
         if rotation.screens:
             maintenance_resume = rotation.freeze(ticks_ms())
         if slot_key != last_maintenance_slot:
+            scheduled_screens = []
+            evicted_scene_names = ()
             evict_scenes = getattr(display, "evict_inactive_scenes", None)
             if callable(evict_scenes):
                 scheduled_screens = [
@@ -1424,14 +1426,33 @@ while True:
                     and rotation.is_scheduled_active(item)
                 ]
                 try:
-                    evict_scenes(scheduled_screens)
+                    evicted_scene_names = evict_scenes(scheduled_screens) or ()
                 except Exception as error:
                     print("Maintenance scene eviction deferred: {}: {}".format(
                         type(error).__name__, error
                     ))
             if gc is not None and hasattr(gc, "collect"):
                 _checkpoint_board_health("gc", candidate, now)
+                scene_heap_before_gc = _memory_free()
+                scene_gc_started = ticks_ms()
                 gc.collect()
+                scene_heap_after_gc = _memory_free()
+                scene_heap_reclaimed = (
+                    scene_heap_after_gc - scene_heap_before_gc
+                    if scene_heap_before_gc is not None and scene_heap_after_gc is not None
+                    else None
+                )
+                print(
+                    "SCENE HEAP eligible_screens={} evicted={} free_before_gc={} "
+                    "free_after_gc={} reclaimed_bytes={} gc_seconds={:.3f}".format(
+                        len(scheduled_screens),
+                        ",".join(evicted_scene_names) if evicted_scene_names else "none",
+                        scene_heap_before_gc,
+                        scene_heap_after_gc,
+                        scene_heap_reclaimed,
+                        elapsed_seconds(scene_gc_started),
+                    )
+                )
     # Screen API refreshes replace payload objects and can require a complete
     # departures-scene rebuild. Keep synchronous fetches out of all live
     # animations; the next static slot is soon enough to apply new data.
