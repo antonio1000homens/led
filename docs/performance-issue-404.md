@@ -38,12 +38,22 @@ The retained owner inventory is explicit in `MatrixDisplay.evict_inactive_scenes
 | Steam train/bus intro groups | Neither the intro nor its paired departures screen is eligible |
 | Christmas tracker and intro | Neither paired kind is eligible |
 | Scouts intro and events | Neither paired kind is eligible |
-| Sun, bin, novelty, and flash groups | Their screen kind is no longer active at maintenance |
+| Sun, bin, novelty, flash, and HP printer groups | Their screen kind is no longer active at maintenance; the two HP printer kinds share one owner |
 | Brightness overlay parent | Moves with the newly presented root; it does not retain the prior root |
 
 Single-root static scenes and the currently displayed root remain owned until a
 later presentation replaces them. Display snapshots and external payloads are
 not expired by this renderer lifecycle.
+
+The HP printer dashboard was added to the retained-owner inventory after a
+final field audit found its group, content, bitmap, palette, labels, and key
+were not yet released by the first candidate. Both `hp_printer` and
+`hp_printer_flash` pin the shared owner while eligible; when neither is
+eligible, the owner fields are cleared together. A deterministic test covers
+active pinning and inactive release. The diagnostic colour group is an
+explicitly invoked hardware diagnostic scene rather than a scheduled screen;
+it remains cached for repeated diagnostic frames and is protected as the
+visible root by the same root guard.
 
 ## Physical board observation
 

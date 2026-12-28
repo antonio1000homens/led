@@ -574,6 +574,44 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertEqual(display._timer_markers, [])
         self.assertEqual(display._timer_accents, [])
 
+    def test_hp_printer_scene_stays_pinned_then_releases_after_screen_inactive(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        group = object()
+        content = object()
+        bitmap = object()
+        palette = object()
+        icon = object()
+        labels = (object(), object())
+        display._hp_printer_group = group
+        display._hp_printer_content = content
+        display._hp_printer_bitmap = bitmap
+        display._hp_printer_palette = palette
+        display._hp_printer_icon = icon
+        display._hp_printer_labels = labels
+        display._hp_printer_key = ("printer", "hp_printer")
+        display._hp_printer_paper_height = 6
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        evicted_while_active = display.evict_inactive_scenes([
+            {"kind": "hp_printer_flash"},
+        ])
+
+        self.assertNotIn("hp_printer", evicted_while_active)
+        self.assertIs(display._hp_printer_group, group)
+        self.assertIs(display._hp_printer_bitmap, bitmap)
+
+        evicted_after_inactive = display.evict_inactive_scenes([])
+
+        self.assertIn("hp_printer", evicted_after_inactive)
+        for name in (
+            "_hp_printer_group", "_hp_printer_content", "_hp_printer_bitmap",
+            "_hp_printer_palette", "_hp_printer_icon", "_hp_printer_key",
+            "_hp_printer_paper_height",
+        ):
+            self.assertIsNone(getattr(display, name))
+        self.assertEqual(display._hp_printer_labels, ())
+
     def test_evicted_intro_rebuilds_through_prepare_path_when_reactivated(self):
         display = object.__new__(led_display.MatrixDisplay)
         display.display = types.SimpleNamespace(root_group=None)

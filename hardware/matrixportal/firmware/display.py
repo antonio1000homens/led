@@ -5108,7 +5108,7 @@ class MatrixDisplay:
                 "_football_group", "_football_event_group", "_rail_group",
                 "_steam_train_group", "_bus_intro_group", "_christmas_group",
                 "_christmas_intro_group", "_scouts_intro_group", "_scouts_events_group",
-                "_sun_group", "_bin_group", "_timer_group",
+                "_sun_group", "_bin_group", "_timer_group", "_hp_printer_group",
             ):
                 owner = getattr(self, name, None)
                 if owner is not None:
@@ -5262,6 +5262,13 @@ class MatrixDisplay:
             "_timer_pending_color", "_oven_waves",
         )):
             evicted.append("alexa_timer")
+
+        if not keep.intersection(("hp_printer", "hp_printer_flash")) and release((
+            "_hp_printer_group", "_hp_printer_content", "_hp_printer_bitmap",
+            "_hp_printer_palette", "_hp_printer_icon", "_hp_printer_labels()",
+            "_hp_printer_key", "_hp_printer_paper_height",
+        )):
+            evicted.append("hp_printer")
 
         if "weather_sun" not in keep and release((
             "_sun_group", "_sun_key", "_sun_icon_grids()", "_sun_label_grids()",
