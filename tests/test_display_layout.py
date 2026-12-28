@@ -655,6 +655,32 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIs(display._static_group, visible)
         self.assertEqual(display._static_key, ("today", "visible"))
 
+    def test_visible_today_root_keeps_its_date_animation_state(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        visible = object()
+        palette = object()
+        states = [0, 2, 3]
+        display.display = types.SimpleNamespace(root_group=visible)
+        display._static_group = visible
+        display._static_key = ("today", "visible")
+        display._static_kind = "today"
+        display._today_date_palette = palette
+        display._today_date_column_states = states
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        display.evict_inactive_scenes([])
+
+        self.assertIs(display._static_group, visible)
+        self.assertIs(display._today_date_palette, palette)
+        self.assertIs(display._today_date_column_states, states)
+
+        display.display.root_group = object()
+        display.evict_inactive_scenes([])
+
+        self.assertIsNone(display._static_group)
+        self.assertIsNone(display._today_date_palette)
+        self.assertEqual(display._today_date_column_states, [])
+
     def test_energy_budget_thresholds_use_displayed_pence_and_neutral_amber(self):
         now = 1791392400
         stamp = "2026-10-07T17:00:00Z"

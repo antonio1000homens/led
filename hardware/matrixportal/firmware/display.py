@@ -5288,7 +5288,11 @@ class MatrixDisplay:
             "_novelty_weather_group",
         )):
             evicted.append("novelty")
-        if "today" not in keep:
+        visible_today_root = (
+            getattr(self, "_static_kind", None) == "today"
+            and getattr(self, "_static_group", None) is root
+        )
+        if "today" not in keep and not visible_today_root:
             self._today_date_palette = None
             self._today_date_column_states = []
         retained_owners = scene_owner_ids()
