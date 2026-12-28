@@ -143,6 +143,32 @@ frame-gap comparison, and visual record are still required. The initial
 candidate observation makes cold-build latency and rail motion heap pressure
 priority checks for that repeat.
 
+### Corrected candidate observation (not a matched A/B)
+
+Candidate `e9fc094` was subsequently uploaded with all 38 files verified by
+readback. Its five-minute capture has SHA-256
+`03de93a12d99b98f719368286899343bde513fa1fe3ba8e992ae04e4387d4690`. The
+candidate emitted four `SCENE LIFECYCLE` summaries, prepared the steam train,
+Scouts, and bus intros, and had no lifecycle or intro-deferred errors. Eleven
+screen presentations reported `refresh=True`, with no traceback or screen
+error. The mixed set included rail, Today, calendar, football, Scouts, Cubs,
+weather, and maintenance. This differs from the control's payload and active
+screen set, so these are candidate observations only:
+
+- Sampled free heap ranged from 566,768 bytes to 1,453,296 bytes; reported
+  low-water reached 125,520 bytes. These aren't post-GC retained-heap figures.
+- The rail build took 1.672 seconds and reported a 35,504-byte heap drop. First
+  refresh took 27 ms. The capture recorded four rail frame gaps over 200 ms,
+  with a 2,704 ms maximum, and no rail-motion GC.
+- Six HTTP fetches completed in 1.647–2.115 seconds. One initial MQTT connect
+  failure was reported; the following four poll summaries reported zero.
+
+The 2.704-second rail gap and the fetch/connect observations need a controlled
+repeat and review. They cannot be attributed to the candidate because the
+input payload and active screen mix differ from the control. The successful
+lifecycle logs verify that the corrected hooks ran, but don't establish a
+memory or pacing improvement.
+
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
@@ -150,7 +176,7 @@ priority checks for that repeat.
   clock/score updates.
 - Full repository tests passed (891 tests), along with CircuitPython
   compilation and firmware staging.
-- 2-bit current-master control and pre-fix candidate observations are recorded
-  above. A corrected-candidate capture, controlled identical-payload A/B,
-  owner-observed visual review, post-GC retained-heap comparison, mixed-screen
-  soak, and 24-hour soak remain pending.
+- 2-bit current-master control and corrected-candidate observations are
+  recorded above. A controlled identical-payload A/B, owner-observed visual
+  review, post-GC retained-heap comparison, mixed-screen soak, and 24-hour soak
+  remain pending.
