@@ -53,22 +53,50 @@ readback matched the current master files:
 | `display.py` | `7aa9914adeb274b4a656fadcacba65df891212707b2c95d9deb8ba2b4ed75854` |
 | `matrix_config.py` | `03fcbaa97c5a17004a7977a70fe8a0c9a9068ac8cd363e8f1bb14d10bd67a03d` |
 
-The board-local configuration reports `MATRIX_BIT_DEPTH=1`, `B8`, and the
-`baseline` animation profile. The issue's target is 2-bit, so these observations
-are not a matched target baseline and cannot establish improvement. The capture
-included football and Today screens, an HTTP fetch, and a settled football GC;
-it did not exercise every candidate screen or a controlled identical payload.
-No board settings or firmware were changed.
+The initial board-local configuration reported `MATRIX_BIT_DEPTH=1`, `B8`, and
+the `baseline` animation profile. That read-only capture was not a matched
+2-bit baseline. After owner approval on 2026-12-28, only the board-local
+`MATRIX_BIT_DEPTH` assignment was changed from 1 to 2. The Web Workflow file
+readback matched the edited bytes, and the board soft rebooted into `code.py`.
+Startup reported `B8`, immediate manual refresh, the baseline animation
+profile, successful Wi-Fi, MQTT subscriptions, and an HTTP screen fetch. No
+firmware files were uploaded for the control run.
+
+### 2-bit current-master control capture
+
+On 2026-12-28 at 21:39–21:44 UTC, a five-minute serial capture was made before
+deploying this candidate. The board was still running the current-master
+firmware whose readback hashes are listed above, with board-local bit depth 2,
+B8 presentation, baseline animation profile, four-panel 256x32 chain, and
+immediate manual refresh. The workload had 16 HTTP screens and two MQTT
+screens; it included the Today, train intro, rail departures, calendar,
+football, and maintenance screens, plus four HTTP fetch completions and
+repeated MQTT polls. The capture is summarized here by SHA-256
+`c19cd91537c005b111943ec25568bc396a2c0ab1eda0d46702aa932efc3839bc`.
+
+- Screen renders reported `refresh=True` and brightness 100. No `ERROR`,
+  `FAIL`, or traceback appeared in the capture.
+- The sampled heap low-water reached 171,472 bytes. Heap trace samples varied
+  from about 408 KB to 1.43 MB free, so those samples are not a retained-heap
+  measurement after a controlled collection.
+- Twelve reported rail frame gaps exceeded 200 ms, ranging from 202 to 803 ms.
+- The MQTT intervals were 5 seconds; observed poll maxima were 74–123 ms, with
+  zero connection failures in the reported poll summaries.
+- HTTP fetches completed in 0.77–0.96 seconds. The serial capture did not
+  provide a matched per-screen post-GC retained-heap table, image recording, or
+  timing for every cold first-present path.
+
+This is a physical current-master control observation at 2-bit, not evidence
+that the candidate improves performance. A matched candidate capture and
+visual review remain necessary.
 
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
   shared object identity, cache bounds, lifecycle pins/pairs, and football
   clock/score updates.
-- Full repository tests, CircuitPython compilation, and firmware staging are
-  recorded in the candidate's verification output (888 tests passed in the
-  latest full run).
-- Matched physical 2-bit before/after heap, latency, frame-gap, refresh,
-  MQTT/HTTP, visual, mixed-screen soak, and 24-hour soak evidence remain
-  pending. The board must be in the issue's 2-bit configuration before such a
-  comparison; this candidate does not change board-local settings.
+- Full repository tests passed (889 tests), along with CircuitPython
+  compilation and firmware staging.
+- A 2-bit current-master physical control capture is now recorded above.
+  Matched candidate heap, latency, frame-gap, refresh, MQTT/HTTP and visual
+  comparisons, mixed-screen soak, and 24-hour soak remain pending.
