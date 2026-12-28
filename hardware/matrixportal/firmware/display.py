@@ -1478,6 +1478,7 @@ class MatrixDisplay:
         self._novelty_clock_group = None
         self._novelty_clock_label = None
         self._novelty_weather_group = None
+        self._today_scene = None
         self._football_group = None
         self._football_labels = []
         self._football_pregame_tiles = []
@@ -1499,6 +1500,10 @@ class MatrixDisplay:
         # leave text visible while tile art fails to refresh reliably.
         self._weather_groups = {}
         self._weather_keys = {}
+        self._weather_scenes = {}
+        self._electricity_group = None
+        self._electricity_slots = ()
+        self._electricity_key = None
 
         # Departures use the same persistent-scene approach as Todoist.  Only
         # the calling-at labels move between frames; rebuilding the complete
@@ -1576,6 +1581,7 @@ class MatrixDisplay:
         # Keep their labels and header scene persistent across frames.
         self._bin_group = None
         self._bin_key = None
+        self._bin_lorry_kind = None
         self._bin_weather = None
         self._bin_header_kind = None
         self._bin_label = None
@@ -1675,6 +1681,34 @@ class MatrixDisplay:
             group.append(tile)
         return tile
 
+    def _update_temperature_tile(self, tile, text, color, x, y, scale=None):
+        """Redraw one tiny forecast temperature without replacing its TileGrid."""
+        import displayio
+
+        text = str(text)
+        scale = WEEKLY_WEATHER_TEXT_SCALE if scale is None else int(scale)
+        bitmap = tile.bitmap
+        width = max(1, len(text) * (WEEKLY_WEATHER_GLYPH_WIDTH + 1) * scale)
+        height = 5 * scale
+        if bitmap.width != width or bitmap.height != height:
+            bitmap = displayio.Bitmap(width, height, 2)
+            tile.bitmap = bitmap
+        else:
+            bitmap.fill(0)
+        palette = tile.pixel_shader
+        palette[1] = color
+        for index, char in enumerate(text):
+            rows = WEEKLY_WEATHER_GLYPHS.get(char, (0, 0, 0, 0, 0))
+            for row_index, row_bits in enumerate(rows):
+                for column in range(WEEKLY_WEATHER_GLYPH_WIDTH):
+                    if row_bits & (1 << (WEEKLY_WEATHER_GLYPH_WIDTH - column - 1)):
+                        for dx in range(scale):
+                            for dy in range(scale):
+                                bitmap[index * (WEEKLY_WEATHER_GLYPH_WIDTH + 1) * scale + column * scale + dx,
+                                       row_index * scale + dy] = 1
+        tile.x = int(x)
+        tile.y = int(y)
+
     def _scaled_label(self, group, text, color, x, y, scale=3):
         """Draw font glyphs into a scaled bitmap for the compact train intro."""
         import displayio
@@ -1758,9 +1792,66 @@ class MatrixDisplay:
                             px = start_x + gx * TODAY_DATE_SCALE + dx
                             py = start_y + gy * TODAY_DATE_SCALE + dy
                             bitmap[px, py] = 1 + px * 4 + (py & 3)
-        group.append(displayio.TileGrid(bitmap, pixel_shader=palette, x=x, y=TODAY_DATE_Y))
+        tile = displayio.TileGrid(bitmap, pixel_shader=palette, x=x, y=TODAY_DATE_Y)
+        group.append(tile)
         self._today_date_palette = palette
         self._today_date_column_states = [-1] * width
+        return tile
+
+    def _update_scaled_label(self, tile, text, color, x, y, scale=1):
+        """Update a scaled PCF label in place, resizing only its bitmap if needed."""
+        text = str(text)
+        if not hasattr(self.font, "get_glyph"):
+            tile.text = text
+            tile.color = color
+            tile.x = int(x)
+            tile.y = int(y + 9)
+            return
+        import displayio
+
+        if hasattr(self.font, "load_glyphs"):
+            self.font.load_glyphs(set(ord(character) for character in text))
+        ascent = getattr(self.font, "ascent", None)
+        if ascent is None:
+            ascent = self.font.get_bounding_box()[1]
+        y_offset = ascent // 2
+        glyphs = []
+        cursor_x = min_x = min_y = 0
+        max_x = max_y = 0
+        for character in text:
+            glyph = self.font.get_glyph(ord(character))
+            if glyph is None:
+                continue
+            glyph_x = cursor_x + glyph.dx
+            glyph_y = -glyph.height - glyph.dy + y_offset
+            glyphs.append((glyph, glyph_x, glyph_y))
+            min_x = min(min_x, glyph_x)
+            max_x = max(max_x, glyph_x + glyph.width)
+            min_y = min(min_y, glyph_y)
+            max_y = max(max_y, glyph_y + glyph.height)
+            cursor_x += glyph.shift_x
+        width = max(1, max(max_x, cursor_x) - min_x) * scale
+        height = max(1, max_y - min_y) * scale
+        bitmap = tile.bitmap
+        if bitmap.width != width or bitmap.height != height:
+            bitmap = displayio.Bitmap(width, height, 2)
+            tile.bitmap = bitmap
+        else:
+            bitmap.fill(0)
+        palette = tile.pixel_shader
+        palette[0] = 0x000000
+        palette.make_transparent(0)
+        palette[1] = color
+        for glyph, glyph_x, glyph_y in glyphs:
+            for gy in range(glyph.height):
+                for gx in range(glyph.width):
+                    if glyph.bitmap[gx, gy]:
+                        for dy in range(scale):
+                            for dx in range(scale):
+                                bitmap[(glyph_x - min_x + gx) * scale + dx,
+                                       (glyph_y - min_y + gy) * scale + dy] = 1
+        tile.x = int(x)
+        tile.y = int(y)
 
     def _update_today_date_colors(self, phase):
         """Mutate only columns whose quantized blend changed; never redraw glyphs."""
@@ -3863,46 +3954,117 @@ class MatrixDisplay:
                     self._label(group, value, color, x + offset, 11)
 
     def _show_new_malden_bus(self, screen, now_epoch, phase, clock_time):
-        """Cache row groups like rail departures; move only lower rows each frame."""
+        """Keep a fixed J/L scene and update only changed labels and positions."""
         import displayio
 
         columns = new_malden_bus_columns(screen, now_epoch)
-        key = (columns, clock_time)
+        key = tuple(x for x, _title, _status, _stale, _rows in columns)
         scene = getattr(self, "_new_malden_bus_scene", None)
         built = scene is None or scene[0] != key
         if built:
             root = displayio.Group()
-            groups = []
-            for x, title, status, stale, rows in columns:
-                upcoming = []
-                # Three reusable row slots per stop, independent of feed size.
-                for _ in range(min(3, max(0, len(rows) - 1))):
-                    row_group = displayio.Group(y=40)
+            states = []
+            for x, _title, _status, _stale, _rows in columns:
+                slots = []
+                # The slide can show two settled rows and one entering/leaving
+                # row. Keep those slots for both stops, independent of feed size.
+                for _ in range(3):
+                    row_group = displayio.Group()
+                    row_group.y = 40
                     labels = [self._label(row_group, "", color, x + offset, 3)
                               for (offset, _width), color in zip(
-                                  NEW_MALDEN_ROW_FIELDS, (0xFFAA00, 0xFFAA00, 0xFFFFFF, 0xFFFFFF))]
+                                  NEW_MALDEN_ROW_FIELDS,
+                                  (0xFFAA00, 0xFFAA00, 0xFFFFFF, 0xFFFFFF))]
                     root.append(row_group)
-                    upcoming.append([row_group, labels, None])
-                groups.append(upcoming)
+                    slots.append([row_group, labels, None])
+                states.append({"slots": slots})
             self._mask(root, 0, 0, DISPLAY_WIDTH, 16)
-            self._new_malden_fixed(root, columns, clock_time)
-            scene = (key, root, groups)
+            for (x, title, _status, stale, _rows), state in zip(columns, states):
+                state["title"] = self._label(
+                    root, title, 0xFF3300 if stale else 0xFFAA00, x + 1, 3
+                )
+                state["stale"] = self._label(root, "!", 0xFF3300, DISPLAY_WIDTH, 3)
+                state["stale"].x = x + 78 if stale else DISPLAY_WIDTH
+                state["status"] = self._label(root, "", 0xFFFFFF, x + 1, 11)
+                state["first_row"] = [
+                    self._label(root, "", color, x + offset, 11)
+                    for (offset, _width), color in zip(
+                        NEW_MALDEN_ROW_FIELDS,
+                        (0xFFAA00, 0xFFAA00, 0xFFFFFF, 0xFFFFFF),
+                    )
+                ]
+                if x == 128:
+                    state["clock"] = self._label(
+                        root, clock_time[:5], 0xFFAA00, x + 96, 3
+                    )
+            scene = (key, root, states)
             self._new_malden_bus_scene = scene
-        _, root, groups = scene
+        _, root, states = scene
         changed = built
         pause = screen.get("upcoming_bus_pause_seconds", 2)
-        for column, slots in zip(columns, groups):
-            rows = column[4]
+        for column, state in zip(columns, states):
+            x, _title, status, stale, rows = column
+            title_label = state["title"]
+            if title_label.text != _title:
+                title_label.text = _title
+                changed = True
+            title_color = 0xFF3300 if stale else 0xFFAA00
+            if title_label.color != title_color:
+                title_label.color = title_color
+                changed = True
+            stale_label = state["stale"]
+            stale_x = x + 78 if stale else DISPLAY_WIDTH
+            if stale_label.x != stale_x:
+                stale_label.x = stale_x
+                changed = True
+            clock_label = state.get("clock")
+            if clock_label is not None and clock_label.text != clock_time[:5]:
+                clock_label.text = clock_time[:5]
+                changed = True
+
+            status_label = state["status"]
+            empty_message = (
+                "" if rows else
+                "OFF" if status == "disabled" else
+                "Unavailable" if status == "unavailable" else
+                "No live buses"
+            )
+            status_color = 0xFF3300 if stale else 0xFFFFFF
+            if status_label.text != empty_message:
+                status_label.text = empty_message
+                changed = True
+            if status_label.color != status_color:
+                status_label.color = status_color
+                changed = True
+
+            first_fields = state["first_row"]
+            first_row = _new_malden_row_fields(rows[0]) if rows else ()
+            for label, (_offset, value, color) in zip(first_fields, first_row):
+                if label.text != value:
+                    label.text = value
+                    changed = True
+                if label.color != color:
+                    label.color = color
+                    changed = True
+            if not first_row:
+                for label in first_fields:
+                    if label.text:
+                        label.text = ""
+                        changed = True
+
             positions = new_malden_upcoming_positions(len(rows), phase, pause)
-            for slot_index, slot in enumerate(slots):
+            for slot_index, slot in enumerate(state["slots"]):
                 row_group, labels, last_row = slot
                 y = 40
                 if slot_index < len(positions):
                     index, y = positions[slot_index]
                     row = rows[index]
                     if last_row != row:
-                        for label, (_offset, value, _color) in zip(labels, _new_malden_row_fields(row)):
+                        for label, (_offset, value, color) in zip(
+                            labels, _new_malden_row_fields(row)
+                        ):
                             label.text = value
+                            label.color = color
                         slot[2] = row
                         changed = True
                 if row_group.y != y:
@@ -5400,6 +5562,130 @@ class MatrixDisplay:
                 group, item["temp_text"], text_color, item["temp_x"], TODAY_WEATHER_TEMPERATURE_Y
             )
 
+    def _show_weather_forecast(self, kind, screen):
+        """Keep forecast groups, icon bitmaps and temperature tiles stable."""
+        import displayio
+
+        weekly = kind == "weather_weekly"
+        layout = (
+            _weekly_weather_layout(screen.get("days") or []) if weekly else
+            _today_weather_layout(screen.get("blocks") or [])
+        )
+        stale = bool(screen.get("stale"))
+        slot_count = 7 if weekly else 6
+        scene = self._weather_scenes.get(kind)
+        built = scene is None
+        if built:
+            root = displayio.Group()
+            slots = []
+            for _ in range(slot_count):
+                slot_group = displayio.Group()
+                heading = self._label(slot_group, "", 0xFFAA00, 0, 0)
+                bitmap = displayio.Bitmap(14, 14, 9)
+                palette = displayio.Palette(9)
+                palette[0] = 0x000000
+                palette.make_transparent(0)
+                for symbol, color_index in WEATHER_SPRITE_CHAR_INDEX.items():
+                    if symbol != ".":
+                        palette[color_index] = _weather_sprite_color(symbol, stale)
+                icon = displayio.TileGrid(bitmap, pixel_shader=palette)
+                slot_group.append(icon)
+                temperature = self._temperature_label(
+                    slot_group, "--C", 0xAAAAAA if stale else 0xFFFFFF, 0, 0
+                )
+                slot_group.y = 64
+                root.append(slot_group)
+                slots.append({
+                    "group": slot_group,
+                    "heading": heading,
+                    "icon": icon,
+                    "palette": palette,
+                    "temperature": temperature,
+                    "icon_name": None,
+                    "stale": stale,
+                })
+            unavailable = self._label(root, "Weather unavailable", 0xAAAAAA, 0, 18)
+            self._weather_scenes[kind] = (root, slots, unavailable)
+            scene = self._weather_scenes[kind]
+
+        root, slots, unavailable = scene
+        changed = built
+        if unavailable.x != (DISPLAY_WIDTH if layout else max(0, (DISPLAY_WIDTH - len("Weather unavailable") * WEATHER_FONT_WIDTH) // 2)):
+            unavailable.x = (DISPLAY_WIDTH if layout else
+                             max(0, (DISPLAY_WIDTH - len("Weather unavailable") * WEATHER_FONT_WIDTH) // 2))
+            changed = True
+        if unavailable.color != 0xAAAAAA:
+            unavailable.color = 0xAAAAAA
+            changed = True
+
+        heading_color = 0x777777 if stale else 0xFFAA00
+        text_color = 0xAAAAAA if stale else 0xFFFFFF
+        for index, slot in enumerate(slots):
+            if index >= len(layout):
+                if slot["group"].y != 64:
+                    slot["group"].y = 64
+                    changed = True
+                continue
+            item = layout[index]
+            heading_text = item["weekday"] if weekly else item["label"]
+            heading_x = item["weekday_x"] if weekly else item["label_x"]
+            icon_y = WEEKLY_WEATHER_ICON_Y if weekly else TODAY_WEATHER_ICON_Y
+            temperature_text = item["max_text"] if weekly else item["temp_text"]
+            temperature_x = item["max_x"] if weekly else item["temp_x"]
+            temperature_y = WEEKLY_WEATHER_TEMPERATURE_Y if weekly else TODAY_WEATHER_TEMPERATURE_Y
+            heading = slot["heading"]
+            if heading.text != heading_text:
+                heading.text = heading_text
+                changed = True
+            if heading.x != heading_x or heading.y != WEATHER_HEADING_BASELINE_Y:
+                heading.x = heading_x
+                heading.y = WEATHER_HEADING_BASELINE_Y
+                changed = True
+            if heading.color != heading_color:
+                heading.color = heading_color
+                changed = True
+            icon = slot["icon"]
+            icon_x = item["icon_x"]
+            if icon.x != icon_x or icon.y != icon_y:
+                icon.x = icon_x
+                icon.y = icon_y
+                changed = True
+            if slot["icon_name"] != item["icon_name"]:
+                bitmap = icon.bitmap
+                rows = item["sprite_rows"]
+                for y, row in enumerate(rows):
+                    for x, pixel in enumerate(row):
+                        bitmap[x, y] = WEATHER_SPRITE_CHAR_INDEX[pixel]
+                slot["icon_name"] = item["icon_name"]
+                changed = True
+            palette = slot["palette"]
+            if slot["stale"] != stale:
+                for symbol, color_index in WEATHER_SPRITE_CHAR_INDEX.items():
+                    if symbol != ".":
+                        palette[color_index] = _weather_sprite_color(symbol, stale)
+                slot["stale"] = stale
+                changed = True
+            temperature = slot["temperature"]
+            if (temperature.x != temperature_x or temperature.y != temperature_y
+                    or temperature.pixel_shader[1] != text_color
+                    or slot.get("temperature_text") != temperature_text):
+                self._update_temperature_tile(
+                    temperature, temperature_text, text_color,
+                    temperature_x, temperature_y,
+                )
+                slot["temperature_text"] = temperature_text
+                changed = True
+            if slot["group"].y != 0:
+                slot["group"].y = 0
+                changed = True
+
+        self._weather_keys[kind] = (len(layout), stale)
+        self._attach_brightness_overlay(root)
+        if self.display.root_group is not root:
+            self._present(root)
+        elif changed:
+            self._refresh()
+
     def _sun_weather(self, group, screen, phase):
         import displayio
 
@@ -5514,19 +5800,10 @@ class MatrixDisplay:
             self._refresh(animation_class="weather_sun_slide")
 
     def _bin_collection_cache_matches(self, screen, clock_date, header_kind):
-        items = screen.get("collections") or []
-        key = (
-            str(screen.get("title") or "NEXT COLLECTION"),
-            " / ".join(str(item.get("label") or "") for item in items),
-            _bin_collection_due_label(screen.get("collection_date"), clock_date),
-            bool(screen.get("stale")),
-        )
-        weather = screen.get("weather")
         return (
             self._bin_group is not None
-            and self._bin_key == key
             and self._bin_header_kind == header_kind
-            and self._bin_weather == weather
+            and getattr(self, "_bin_lorry_kind", None) == _bin_collection_lorry_kind(screen)
         )
 
     def _build_bin_lorry(self, kind):
@@ -5580,10 +5857,10 @@ class MatrixDisplay:
         self._bin_footer_group = self._bin_lorry_group
         self._bin_date_group = self._bin_lorry_group
         self._bin_label = self._bin_lorry_label
-        if screen.get("stale"):
-            self._bin_stale = self._label(group, "STALE", 0xFF3300, STALE_X, 3)
-        else:
-            self._bin_stale = None
+        self._bin_stale = self._label(
+            group, "STALE", 0xFF3300,
+            STALE_X if screen.get("stale") else DISPLAY_WIDTH, 3,
+        )
         self._mask(group, HEADER_SLOT_X, 0, HEADER_SLOT_WIDTH, 8)
         if header_kind == "weather":
             self._bin_header_group = displayio.Group()
@@ -5595,13 +5872,47 @@ class MatrixDisplay:
             self._bin_clock_label = self._label(group, clock_time, 0xFFAA00, CLOCK_X, 3)
         self._bin_group = group
         self._bin_header_kind = header_kind
-        self._bin_weather = dict(screen["weather"]) if isinstance(screen.get("weather"), dict) else None
+        self._bin_lorry_kind = _bin_collection_lorry_kind(screen)
         self._bin_key = (
             title,
             labels,
             _bin_collection_due_label(screen.get("collection_date"), clock_date),
             bool(screen.get("stale")),
         )
+
+    def _update_bin_collection_labels(self, screen, clock_date):
+        items = screen.get("collections") or []
+        title = str(screen.get("title") or "NEXT COLLECTION")
+        labels = " / ".join(str(item.get("label") or "") for item in items)
+        due_label = _bin_collection_due_label(screen.get("collection_date"), clock_date)
+        due_width = len(due_label) * WEATHER_FONT_WIDTH
+        type_width = max(
+            0,
+            DISPLAY_WIDTH - BIN_LORRY_WIDTH - due_width - HEADER_GAP * 2,
+        )
+        type_label = _fit_text_pixels(labels, type_width)
+        type_label_width = len(type_label) * WEATHER_FONT_WIDTH
+        due_x = BIN_LORRY_WIDTH + HEADER_GAP * 2 + type_label_width
+        changed = False
+        updates = (
+            (self._bin_title, _clip(title, 40), 0, 5),
+            (self._bin_lorry_label, type_label, BIN_LORRY_WIDTH + HEADER_GAP, 16),
+            (self._bin_date, due_label, due_x, 16),
+        )
+        for label, text, x, y in updates:
+            if label.text != text:
+                label.text = text
+                changed = True
+            if label.x != x or label.y != y:
+                label.x = x
+                label.y = y
+                changed = True
+        stale_x = STALE_X if screen.get("stale") else DISPLAY_WIDTH
+        if self._bin_stale.x != stale_x:
+            self._bin_stale.x = stale_x
+            changed = True
+        self._bin_key = (title, labels, due_label, bool(screen.get("stale")))
+        return changed
 
     def _show_bin_collection(self, screen, clock_time, clock_date, phase):
         update_started = ticks_ms()
@@ -5611,6 +5922,7 @@ class MatrixDisplay:
             changed = True
         else:
             changed = False
+        changed = self._update_bin_collection_labels(screen, clock_date) or changed
         try:
             elapsed = max(0.0, float(phase or 0))
         except (TypeError, ValueError):
@@ -5647,21 +5959,15 @@ class MatrixDisplay:
         # The header keeps a steady clock; forecast screens carry weather.
         return
 
-    @staticmethod
-    def _novelty_weather_key(weather):
-        if not isinstance(weather, dict):
-            return None
-        return (
-            _weather_text(weather), _weather_icon(weather)[0],
-            bool(weather.get("stale")),
-        )
-
     def _show_novelty(self, screen, heading, lines, clock_time, phase):
         """Keep joke/fact content static while the shared header stays live."""
         import displayio
 
         weather = screen.get("weather")
-        key = (heading, tuple(lines), self._novelty_weather_key(weather))
+        # This screen's weather header is intentionally a no-op. Keep its
+        # metadata out of the structural key so weather polling cannot rebuild
+        # unchanged joke/fact content.
+        key = (heading, tuple(lines))
         if getattr(self, "_novelty_key", None) != key:
             root = displayio.Group()
             self._label(root, heading, 0xFFAA00, 0, NOVELTY_HEADING_Y)
@@ -5735,14 +6041,15 @@ class MatrixDisplay:
                 date_label = _today_compact_date_label(clock_date)
                 weather = screen.get("weather") or {}
                 temperature = _weather_text(weather)
-                key = ("TODAY", date_label, clock_time, temperature,
-                       _weather_icon(weather)[0], bool(weather.get("stale") or screen.get("stale")))
-                if getattr(self, "_static_key", None) != key:
+                icon_name = _weather_icon(weather)[0] or "unknown"
+                stale = bool(weather.get("stale") or screen.get("stale"))
+                scene = getattr(self, "_today_scene", None)
+                built = scene is None or scene[0] != date_label
+                if built:
                     import displayio
                     group = displayio.Group()
                     date_x = _today_date_position(date_label, clock_time)
-                    self._today_date_bitmap(group, date_label, date_x)
-                    icon_name = _weather_icon(weather)[0] or "unknown"
+                    date_grid = self._today_date_bitmap(group, date_label, date_x)
                     rows = _weather_sprite_rows(icon_name)
                     bitmap = displayio.Bitmap(
                         TODAY_HEADER_ICON_SIZE, TODAY_HEADER_ICON_SIZE, 9,
@@ -5760,27 +6067,91 @@ class MatrixDisplay:
                         for column in range(TODAY_HEADER_ICON_SIZE):
                             pixel = source_row[column * len(rows[0]) // TODAY_HEADER_ICON_SIZE]
                             bitmap[column, row_index] = WEATHER_SPRITE_CHAR_INDEX[pixel]
-                    group.append(displayio.TileGrid(
+                    icon_grid = displayio.TileGrid(
                         bitmap, pixel_shader=palette,
                         x=TODAY_HEADER_ICON_X, y=TODAY_HEADER_ICON_Y,
-                    ))
+                    )
+                    group.append(icon_grid)
                     time_x = max(0, DISPLAY_WIDTH - len(clock_time) * 6 * TODAY_TIME_SCALE + 10)
-                    self._scaled_label(group, clock_time, 0xFFAA00, time_x,
-                                       TODAY_TIME_Y, scale=TODAY_TIME_SCALE)
+                    time_grid = self._scaled_label(
+                        group, clock_time, 0xFFAA00, time_x,
+                        TODAY_TIME_Y, scale=TODAY_TIME_SCALE,
+                    )
                     temperature_x = max(0, DISPLAY_WIDTH - len(temperature) * 6 * TODAY_TIME_SCALE)
-                    self._scaled_label(group, temperature, 0xFFFFFF, temperature_x,
-                                       TODAY_TEMPERATURE_Y, scale=TODAY_TIME_SCALE)
-                    if key[-1]:
-                        self._label(group, "STALE", 0x888888, 0, 0)
-                    self._static_group = group
-                    self._static_key = key
+                    temperature_grid = self._scaled_label(
+                        group, temperature, 0xAAAAAA if stale else 0xFFFFFF,
+                        temperature_x, TODAY_TEMPERATURE_Y,
+                        scale=TODAY_TIME_SCALE,
+                    )
+                    stale_label = self._label(
+                        group, "STALE", 0x888888, 0 if stale else DISPLAY_WIDTH, 0
+                    )
+                    scene = (
+                        date_label, group, date_grid, icon_grid, palette,
+                        time_grid, temperature_grid, stale_label,
+                        icon_name, clock_time, temperature, stale,
+                    )
+                    self._today_scene = scene
+                (
+                    _date, group, date_grid, icon_grid, palette,
+                    time_grid, temperature_grid, stale_label,
+                    previous_icon, previous_clock, previous_temperature, previous_stale,
+                ) = scene
+                changed = built
+                date_x = _today_date_position(date_label, clock_time)
+                if date_grid.x != date_x:
+                    date_grid.x = date_x
+                    changed = True
+                time_x = max(0, DISPLAY_WIDTH - len(clock_time) * 6 * TODAY_TIME_SCALE + 10)
+                if previous_clock != clock_time or time_grid.x != time_x:
+                    self._update_scaled_label(
+                        time_grid, clock_time, 0xFFAA00, time_x,
+                        TODAY_TIME_Y, scale=TODAY_TIME_SCALE,
+                    )
+                    changed = True
+                temperature_x = max(0, DISPLAY_WIDTH - len(temperature) * 6 * TODAY_TIME_SCALE)
+                temperature_color = 0xAAAAAA if stale else 0xFFFFFF
+                if (previous_temperature != temperature or previous_stale != stale
+                        or temperature_grid.x != temperature_x):
+                    self._update_scaled_label(
+                        temperature_grid, temperature, temperature_color,
+                        temperature_x, TODAY_TEMPERATURE_Y,
+                        scale=TODAY_TIME_SCALE,
+                    )
+                    changed = True
+                if stale_label.x != (0 if stale else DISPLAY_WIDTH):
+                    stale_label.x = 0 if stale else DISPLAY_WIDTH
+                    changed = True
+                if previous_icon != icon_name:
+                    rows = _weather_sprite_rows(icon_name)
+                    bitmap = icon_grid.bitmap
+                    for row_index in range(TODAY_HEADER_ICON_SIZE):
+                        source_row = rows[row_index * len(rows) // TODAY_HEADER_ICON_SIZE]
+                        for column in range(TODAY_HEADER_ICON_SIZE):
+                            pixel = source_row[column * len(rows[0]) // TODAY_HEADER_ICON_SIZE]
+                            bitmap[column, row_index] = WEATHER_SPRITE_CHAR_INDEX[pixel]
+                    changed = True
+                if previous_stale != stale:
+                    for symbol, color_index in WEATHER_SPRITE_CHAR_INDEX.items():
+                        if symbol != ".":
+                            palette[color_index] = _weather_sprite_color(symbol, stale)
+                    changed = True
+                scene = (
+                    date_label, group, date_grid, icon_grid, palette,
+                    time_grid, temperature_grid, stale_label,
+                    icon_name, clock_time, temperature, stale,
+                )
+                self._today_scene = scene
                 date_changed = self._update_today_date_colors(phase)
                 self._record_animation_update(
-                    "today", date_changed, elapsed_seconds(update_started), "today_date"
+                    "today", changed or date_changed,
+                    elapsed_seconds(update_started), "today_date"
                 )
-                if self.display.root_group is not self._static_group:
-                    self._present(self._static_group)
+                if self.display.root_group is not group:
+                    self._present(group)
                 elif date_changed:
+                    self._refresh(animation_class="today_date")
+                elif changed:
                     self._refresh(animation_class="today_date")
                 return
             heading = ("QUOTES VIA ZENQUOTES.IO" if kind == "quotes" else
@@ -5840,8 +6211,9 @@ class MatrixDisplay:
 
         if not empty_state and kind == "electricity":
             layout = tuple(_electricity_layout(screen, now_epoch))
-            key = ("electricity", layout)
-            if getattr(self, "_static_key", None) != key:
+            key = len(layout)
+            if (getattr(self, "_electricity_group", None) is None
+                    or getattr(self, "_electricity_key", None) != key):
                 group = displayio.Group(y=1)
                 icons = displayio.Bitmap(256, 20, 3)
                 palette = displayio.Palette(3)
@@ -5852,14 +6224,38 @@ class MatrixDisplay:
                 for x, y, color in _electricity_icon_pixels():
                     icons[x, y - 9] = 1 if color == palette[1] else 2
                 group.append(displayio.TileGrid(icons, pixel_shader=palette, y=9))
+                labels = []
                 for text, color, x, y, scale in layout:
-                    if text:
-                        group.append(self.label_type(self.font, text=text, color=color,
-                                                     x=x, y=y + 3 * scale, scale=scale))
-                self._static_group = group
-                self._static_key = key
-            if self.display.root_group is not self._static_group:
-                self._present(self._static_group)
+                    label = self.label_type(self.font, text=text, color=color,
+                                            x=x, y=y + 3 * scale, scale=scale)
+                    group.append(label)
+                    labels.append(label)
+                self._electricity_group = group
+                self._electricity_slots = tuple(labels)
+                self._electricity_key = key
+                changed = True
+            else:
+                group = self._electricity_group
+                changed = False
+                for label, (text, color, x, y, scale) in zip(self._electricity_slots, layout):
+                    if label.text != text:
+                        label.text = text
+                        changed = True
+                    if label.color != color:
+                        label.color = color
+                        changed = True
+                    label_y = y + 3 * scale
+                    if label.x != x or label.y != label_y:
+                        label.x = x
+                        label.y = label_y
+                        changed = True
+                    if getattr(label, "scale", scale) != scale:
+                        label.scale = scale
+                        changed = True
+            if self.display.root_group is not group:
+                self._present(group)
+            elif changed:
+                self._refresh()
             return
 
         if not empty_state and kind in ("hp_printer", "hp_printer_flash"):
@@ -5904,31 +6300,11 @@ class MatrixDisplay:
             if kind == "weather_sun":
                 self._show_sun_weather(screen, phase)
                 return
-            if kind == "weather_weekly":
-                items = screen.get("days") or []
-                key = (bool(screen.get("stale")), tuple(
-                    (item.get("weekday"), item.get("weather_code"), item.get("icon"),
-                     item.get("temperature_max_c"))
-                    for item in items if isinstance(item, dict)
-                ))
-            else:
-                items = screen.get("blocks") or []
-                key = (bool(screen.get("stale")), tuple(
-                    (item.get("label"), item.get("weather_code"), item.get("icon"),
-                     item.get("temperature_c"))
-                    for item in items if isinstance(item, dict)
-                ))
-            if self._weather_keys.get(kind) != key:
-                group = displayio.Group()
-                if kind == "weather_weekly":
-                    self._weekly_weather(group, screen)
-                else:
-                    self._today_weather(group, screen)
-                self._weather_groups[kind] = group
-                self._weather_keys[kind] = key
-            group = self._weather_groups[kind]
-            if self.display.root_group is not group:
-                self._present(group)
+            self._show_weather_forecast(kind, screen)
+            return
+
+        if not empty_state and kind == "theme_park_queues":
+            self._show_queues(screen, clock_time, phase)
             return
 
         group = displayio.Group()
@@ -5972,11 +6348,10 @@ class MatrixDisplay:
         import displayio
         started = ticks_ms()
         notification = screen.get("kind") == "hp_printer_flash"
-        key = tuple(screen.get(field) for field in (
-            "id", "kind", "total_remaining", "monthly_remaining", "monthly_allowance",
-            "rollover_remaining", "renewal_date", "stale", "reason", "delta_pages",
-            "low_threshold", "days_to_cycle"))
-        if getattr(self, "_hp_printer_key", None) != key:
+        layout = _hp_printer_layout(screen)
+        key = screen.get("id") or "hp-printer"
+        if (getattr(self, "_hp_printer_group", None) is None
+                or getattr(self, "_hp_printer_key", None) != key):
             # Keep the heading baseline clear of the top edge while retaining
             # the newer full-width HP dashboard layout.
             group = displayio.Group(y=2)
@@ -5998,7 +6373,7 @@ class MatrixDisplay:
                 line.fill(1)
                 content.append(displayio.TileGrid(line, pixel_shader=line_palette, x=x, y=y))
             labels = []
-            for text, color, x, y, scale in _hp_printer_layout(screen):
+            for text, color, x, y, scale in layout:
                 item = self.label_type(self.font, text=text, color=color,
                                        x=x, y=y + 3 * scale, scale=scale)
                 content.append(item)
@@ -6014,6 +6389,21 @@ class MatrixDisplay:
             changed = True
         else:
             changed = False
+            for label, (text, color, x, y, scale) in zip(self._hp_printer_labels, layout):
+                if label.text != text:
+                    label.text = text
+                    changed = True
+                if label.color != color:
+                    label.color = color
+                    changed = True
+                label_y = y + 3 * scale
+                if label.x != x or label.y != label_y:
+                    label.x = x
+                    label.y = label_y
+                    changed = True
+                if getattr(label, "scale", scale) != scale:
+                    label.scale = scale
+                    changed = True
         elapsed = max(0.0, float(phase or 0))
         x = max(0, DISPLAY_WIDTH - 24 - int(min(elapsed, 1.5) * 160)) if notification else 0
         if self._hp_printer_icon.x != x:
@@ -6041,6 +6431,113 @@ class MatrixDisplay:
         if changed:
             self._refresh(animation_class=animation_class)
         self._record_animation_update("hp_printer", changed, elapsed_seconds(started), animation_class)
+
+    def _show_queues(self, screen, clock_time, phase):
+        """Reuse park header and visible/incoming ride rows across updates."""
+        import displayio
+
+        update_started = ticks_ms()
+        scene = getattr(self, "_queue_scene", None)
+        built = scene is None
+        if built:
+            root = displayio.Group()
+            slots = []
+            for _ in range(QUEUE_VISIBLE_ROWS + 1):
+                row_group = displayio.Group()
+                row_group.y = 64
+                name_label = self._label(row_group, "", 0xFFFFFF, 0, 0)
+                state_label = self._label(row_group, "", 0xFFFFFF, 0, 0)
+                root.append(row_group)
+                slots.append([row_group, name_label, state_label, None])
+            self._header_mask(root)
+            # Keep header chrome above the mask, as in the original renderer.
+            title = self._label(root, "", 0xFFAA00, 0, 3)
+            status = self._label(root, "", 0xFFFFFF, 0, QUEUE_FIRST_Y)
+            stale = self._label(
+                root, "STALE", 0xFF3300,
+                STALE_X if screen.get("stale") else DISPLAY_WIDTH, 3,
+            )
+            self._mask(root, HEADER_SLOT_X, 0, HEADER_SLOT_WIDTH, 8)
+            clock = self._label(root, clock_time, 0xFFAA00, CLOCK_X, 3)
+            self._queue_scene = (root, title, status, stale, clock, slots)
+        root, title_label, status_label, stale_label, clock_label, slots = self._queue_scene
+        changed = built
+
+        next_title = _clip(screen.get("title") or "THORPE PARK", 30)
+        if title_label.text != next_title:
+            title_label.text = next_title
+            changed = True
+
+        rides = screen.get("rides") or ()
+        next_status = "Queue data unavailable" if not rides else ""
+        if status_label.text != next_status:
+            status_label.text = next_status
+            changed = True
+        stale_x = STALE_X if screen.get("stale") else DISPLAY_WIDTH
+        if stale_label.x != stale_x:
+            stale_label.x = stale_x
+            changed = True
+        if clock_label.text != clock_time:
+            clock_label.text = clock_time
+            changed = True
+
+        if rides:
+            start, progress = queue_scroll_state(phase, len(rides))
+            row_count = QUEUE_VISIBLE_ROWS + (1 if progress > 0 else 0)
+            y_offset = int(progress * QUEUE_ROW_HEIGHT)
+        else:
+            start, row_count, y_offset = 0, 0, 0
+
+        for slot_index, slot in enumerate(slots):
+            row_group, name_label, state_label, last_values = slot
+            y = 64
+            values = None
+            if slot_index < row_count and start + slot_index < len(rides):
+                ride = rides[start + slot_index]
+                name, state = _queue_parts(ride)
+                state_x = _right_aligned_x(state, DISPLAY_WIDTH)
+                color = 0xFFFFFF if ride.get("open") else 0xFF3300
+                values = (_left_text(name, max(0, state_x - HEADER_GAP)), state, color)
+                y = QUEUE_FIRST_Y + slot_index * QUEUE_ROW_HEIGHT - y_offset
+            if values is not None and values != last_values:
+                name_text, state_text, color = values
+                if name_label.text != name_text:
+                    name_label.text = name_text
+                    changed = True
+                if state_label.text != state_text:
+                    state_label.text = state_text
+                    changed = True
+                if name_label.color != color:
+                    name_label.color = color
+                    changed = True
+                if state_label.color != color:
+                    state_label.color = color
+                    changed = True
+                slot[3] = values
+            elif values is None and last_values is not None:
+                if name_label.text:
+                    name_label.text = ""
+                    changed = True
+                if state_label.text:
+                    state_label.text = ""
+                    changed = True
+                slot[3] = None
+            if row_group.y != y:
+                row_group.y = y
+                changed = True
+
+        self._attach_brightness_overlay(root)
+        if self.display.root_group is not root:
+            self.display.root_group = root
+            changed = True
+        if changed:
+            animation_class = self._animation_class(screen, phase)
+            self._refresh(animation_class=animation_class)
+        else:
+            animation_class = self._animation_class(screen, phase)
+        self._record_animation_update(
+            "theme_park_queues", changed, elapsed_seconds(update_started), animation_class
+        )
 
 
 class FixtureDisplay:

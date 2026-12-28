@@ -22,10 +22,11 @@ from matrix_config import (
 
 
 class FakeGroup(list):
-    def __init__(self):
+    def __init__(self, x=0, y=0, hidden=False):
         super().__init__()
-        self.x = 0
-        self.y = 0
+        self.x = x
+        self.y = y
+        self.hidden = hidden
 
 
 class FakeBitmap:
@@ -61,12 +62,13 @@ class FakeTileGrid:
 
 
 class FakeLabel:
-    def __init__(self, font, text="", color=0, x=0, y=0):
+    def __init__(self, font, text="", color=0, x=0, y=0, scale=1):
         self.font = font
         self.text = str(text)
         self.color = color
         self.x = int(x)
         self.y = int(y)
+        self.scale = scale
 
 
 class FakeFramebufferDisplay:
@@ -187,7 +189,7 @@ class MatrixTodoistPerformanceTests(unittest.TestCase):
     def tearDown(self):
         led_display.MATRIX_ANIMATION_PROFILE = self._animation_profile
 
-    def test_static_weekly_weather_reuses_icon_scene_between_render_ticks(self):
+    def test_weekly_weather_reuses_icon_scene_for_temperature_updates(self):
         with patch.dict(sys.modules, fake_modules()):
             display = led_display.MatrixDisplay()
             screen = {
@@ -201,17 +203,53 @@ class MatrixTodoistPerformanceTests(unittest.TestCase):
 
             display.show(screen, phase=0)
             group = display.display.root_group
-            tile_grid = next(item for item in group if isinstance(item, FakeTileGrid))
+            tile_grid = display._weather_scenes["weather_weekly"][1][0]["icon"]
+            temperature_grid = display._weather_scenes["weather_weekly"][1][0]["temperature"]
             root_assignments = display.display.root_assignments
             display.show(screen, phase=1)
 
             self.assertIs(display.display.root_group, group)
-            self.assertIs(next(item for item in group if isinstance(item, FakeTileGrid)), tile_grid)
+            self.assertIs(display._weather_scenes["weather_weekly"][1][0]["icon"], tile_grid)
             self.assertEqual(display.display.root_assignments, root_assignments)
 
             screen["days"][0]["temperature_max_c"] = 19
             display.show(screen, phase=2)
-            self.assertIsNot(display.display.root_group, group)
+            self.assertIs(display.display.root_group, group)
+            self.assertIs(display._weather_scenes["weather_weekly"][1][0]["temperature"], temperature_grid)
+
+    def test_forecast_temperature_and_icon_updates_reuse_scene_slots(self):
+        with patch.dict(sys.modules, fake_modules()):
+            display = led_display.MatrixDisplay()
+            screen = {
+                "kind": "weather_weekly",
+                "stale": False,
+                "days": [{
+                    "weekday": "MON", "weather_code": 0,
+                    "icon": "clear_day", "temperature_max_c": 18,
+                }],
+            }
+            display.show(screen, phase=0)
+            root = display.display.root_group
+            slot = display._weather_scenes["weather_weekly"][1][0]
+            icon = slot["icon"]
+            temperature = slot["temperature"]
+            icon_bitmap = icon.bitmap
+            temperature_bitmap = temperature.bitmap
+            assignments = display.display.root_assignments
+
+            screen["days"][0].update({
+                "weather_code": 3, "icon": "cloudy", "temperature_max_c": 19,
+            })
+            screen["stale"] = True
+            display.show(screen, phase=1)
+
+            self.assertIs(display.display.root_group, root)
+            self.assertEqual(display.display.root_assignments, assignments)
+            self.assertIs(slot["icon"], icon)
+            self.assertIs(icon.bitmap, icon_bitmap)
+            self.assertIs(slot["temperature"], temperature)
+            self.assertIs(temperature.bitmap, temperature_bitmap)
+            self.assertEqual(slot["heading"].color, 0x777777)
 
     def test_marquee_speed_does_not_exceed_update_cadence(self):
         self.assertLessEqual(TODOIST_MARQUEE_SPEED, float(MATRIX_REFRESH_FPS))
@@ -917,12 +955,17 @@ class MatrixTodoistPerformanceTests(unittest.TestCase):
         with patch.dict(sys.modules, fake_modules()):
             display = led_display.MatrixDisplay()
             display.font = Font()
-            screen = todoist_screen(1)
-            screen["events"][0]["title"] = "A" * 140
-            screen["events"][0]["start"] = "2026-09-19"
+            screen = todoist_screen(2)
+            screen["events"][0]["title"] = "Á short title"
+            screen["events"][0]["start"] = "2026-09-20"
+            screen["events"][1]["title"] = "A" * 140
+            screen["events"][1]["start"] = "2026-09-19"
 
             display.show(screen, clock_time="19:40", clock_date="2026-09-20", phase=0)
-            _, title_group, _, _ = display._todoist_rows[0]
+            _, short_group, _, _ = display._todoist_rows[0]
+            self.assertEqual(len(short_group), 1)
+            self.assertIsInstance(short_group[0], FakeTileGrid)
+            _, title_group, _, _ = display._todoist_rows[1]
 
             self.assertEqual(len(title_group), 1)
             title_tile = title_group[0]
@@ -945,7 +988,7 @@ class MatrixTodoistPerformanceTests(unittest.TestCase):
                         if (glyph_x + y) % 2 == 0:
                             expected_pixels.add((x + glyph_x, y))
             self.assertEqual(set(title_tile.bitmap.values), expected_pixels)
-            row_group = display._todoist_rows[0][0]
+            row_group = display._todoist_rows[1][0]
             row_fields = next(
                 child for child in row_group
                 if isinstance(child, FakeTileGrid) and child.bitmap.colors == 3
@@ -963,6 +1006,264 @@ class MatrixTodoistPerformanceTests(unittest.TestCase):
                 min(red_pixels),
                 led_display._right_aligned_x("OVERDUE", led_display.DISPLAY_WIDTH),
             )
+
+    def test_new_malden_scene_keeps_rows_across_feed_clock_and_status_updates(self):
+        from datetime import datetime, timezone
+
+        with patch.dict(sys.modules, fake_modules()):
+            display = led_display.MatrixDisplay()
+            now = int(datetime(2026, 10, 13, 15, 0, tzinfo=timezone.utc).timestamp())
+            def departure(route, destination, minute):
+                return {
+                    "route": route, "destination": destination,
+                    "time_basis": "live_prediction",
+                    "estimated": "2026-10-13T15:{:02d}:00Z".format(minute),
+                }
+
+            screen = {
+                "kind": "bus_departures_combined",
+                "bus_layout": "new_malden_j_l",
+                "directions": {
+                    "j": {
+                        "status": "ok",
+                        "observed_at": "2026-10-13T15:00:00Z",
+                        "departures": [
+                            departure("SL7", "Croydon", minute)
+                            for minute in range(2, 7)
+                        ],
+                    },
+                    "l": {
+                        "status": "ok",
+                        "observed_at": "2026-10-13T15:00:00Z",
+                        "departures": [
+                            departure("SL7", "Heathrow", minute)
+                            for minute in range(3, 8)
+                        ],
+                    },
+                },
+            }
+            display.show(screen, clock_time="16:00", phase=0, now_epoch=now)
+            root = display.display.root_group
+            slots = display._new_malden_bus_scene[2][0]["slots"]
+            slot_groups = tuple(slot[0] for slot in slots)
+            other_stop_slots = display._new_malden_bus_scene[2][1]["slots"]
+            self.assertTrue(any(slot[1][0].text for slot in other_stop_slots))
+            root_assignments = display.display.root_assignments
+
+            updated = copy.deepcopy(screen)
+            updated["directions"]["j"]["departures"][0]["estimated"] = "2026-10-13T15:04:00Z"
+            display.show(updated, clock_time="16:01", phase=0, now_epoch=now)
+
+            self.assertIs(display.display.root_group, root)
+            self.assertEqual(display.display.root_assignments, root_assignments)
+            self.assertEqual(tuple(slot[0] for slot in display._new_malden_bus_scene[2][0]["slots"]), slot_groups)
+            self.assertEqual(display._new_malden_bus_scene[2][0]["first_row"][3].text, "4m")
+            self.assertEqual(display._new_malden_bus_scene[2][1]["clock"].text, "16:01")
+
+            unavailable = copy.deepcopy(updated)
+            unavailable["directions"]["j"]["status"] = "unavailable"
+            unavailable["directions"]["j"]["observed_at"] = "2026-10-13T14:56:00Z"
+            display.show(unavailable, clock_time="16:01", phase=0, now_epoch=now)
+            self.assertIs(display.display.root_group, root)
+            self.assertEqual(display._new_malden_bus_scene[2][0]["status"].text, "Unavailable")
+
+    def test_theme_park_scene_reuses_visible_and_incoming_rows(self):
+        with patch.dict(sys.modules, fake_modules()):
+            display = led_display.MatrixDisplay()
+            screen = {
+                "kind": "theme_park_queues",
+                "title": "THORPE PARK",
+                "rides": [
+                    {"name": "Ride {}".format(index), "wait_minutes": 10 + index, "open": True}
+                    for index in range(6)
+                ],
+            }
+            display.show(screen, phase=0)
+            root = display.display.root_group
+            slots = display._queue_scene[5]
+            identities = tuple((id(slot[0]), id(slot[1]), id(slot[2])) for slot in slots)
+            initial_positions = tuple(slot[0].y for slot in slots)
+            assignments = display.display.root_assignments
+
+            display.show(screen, phase=1.2)
+            self.assertIs(display.display.root_group, root)
+            self.assertEqual(display.display.root_assignments, assignments)
+            self.assertEqual(tuple((id(slot[0]), id(slot[1]), id(slot[2])) for slot in slots), identities)
+            self.assertNotEqual(tuple(slot[0].y for slot in slots), initial_positions)
+
+            changed = copy.deepcopy(screen)
+            changed["rides"][0]["wait_minutes"] = 17
+            display.show(changed, phase=0)
+            self.assertIs(display.display.root_group, root)
+            self.assertEqual(slots[0][2].text, "17m")
+
+    def test_today_clock_and_weather_updates_keep_scene_and_date_gradient(self):
+        class GlyphBitmap:
+            def __getitem__(self, key):
+                x, y = key
+                return (x + y) % 2 == 0
+
+        class Glyph:
+            width = 3
+            height = 4
+            dx = 0
+            dy = 0
+            shift_x = 6
+            bitmap = GlyphBitmap()
+
+        class Font:
+            ascent = 8
+
+            def load_glyphs(self, _characters):
+                pass
+
+            def get_glyph(self, _codepoint):
+                return Glyph()
+
+        with patch.dict(sys.modules, fake_modules()):
+            display = led_display.MatrixDisplay()
+            display.font = Font()
+            screen = {
+                "kind": "today",
+                "weather": {"temperature_c": 17, "icon": "clear_day"},
+            }
+            display.show(screen, clock_time="12:34", clock_date="2026-10-13", phase=0)
+            root = display.display.root_group
+            scene = display._today_scene
+            date_grid, time_grid, temperature_grid = scene[2], scene[5], scene[6]
+            date_palette = display._today_date_palette
+            date_states = tuple(display._today_date_column_states)
+            time_bitmap = time_grid.bitmap
+            temperature_bitmap = temperature_grid.bitmap
+            assignments = display.display.root_assignments
+
+            screen["weather"].update({"temperature_c": 18, "icon": "cloudy", "stale": True})
+            display.show(screen, clock_time="12:35", clock_date="2026-10-13", phase=0.2)
+
+            self.assertIs(display.display.root_group, root)
+            self.assertEqual(display.display.root_assignments, assignments)
+            self.assertIs(display._today_scene[2], date_grid)
+            self.assertIs(display._today_scene[5], time_grid)
+            self.assertIs(display._today_scene[6], temperature_grid)
+            self.assertIs(time_grid.bitmap, time_bitmap)
+            self.assertIs(temperature_grid.bitmap, temperature_bitmap)
+            self.assertIs(display._today_date_palette, date_palette)
+            self.assertNotEqual(tuple(display._today_date_column_states), date_states)
+            self.assertEqual(time_grid.x, max(0, led_display.DISPLAY_WIDTH - 5 * 6 * led_display.TODAY_TIME_SCALE + 10))
+            self.assertEqual(temperature_grid.pixel_shader[1], 0xAAAAAA)
+
+    def test_novelty_weather_metadata_does_not_rebuild_content_or_clock(self):
+        with patch.dict(sys.modules, fake_modules()):
+            display = led_display.MatrixDisplay()
+            screen = {
+                "kind": "random_fact",
+                "fact": "A small unchanged fact.",
+                "weather": {"temperature_c": 17, "icon": "clear_day"},
+            }
+            display.show(screen, clock_time="12:34", phase=0)
+            root = display.display.root_group
+            clock_label = display._novelty_clock_label
+            assignments = display.display.root_assignments
+
+            screen["weather"] = {"temperature_c": 18, "icon": "cloudy", "stale": True}
+            display.show(screen, clock_time="12:35", phase=1)
+
+            self.assertIs(display.display.root_group, root)
+            self.assertEqual(display.display.root_assignments, assignments)
+            self.assertIs(display._novelty_clock_label, clock_label)
+            self.assertEqual(clock_label.text, "12:35")
+
+    def test_hp_printer_allowance_updates_keep_label_objects(self):
+        with patch.dict(sys.modules, fake_modules()):
+            display = led_display.MatrixDisplay()
+            screen = {
+                "kind": "hp_printer", "id": "hp-printer",
+                "total_remaining": 180, "monthly_remaining": 120,
+                "monthly_allowance": 200, "rollover_remaining": 60,
+                "reason": "daily", "days_to_cycle": 12,
+                "stale": False,
+            }
+            display.show(screen, phase=0)
+            root = display.display.root_group
+            labels = display._hp_printer_labels
+            identities = tuple(map(id, labels))
+            assignments = display.display.root_assignments
+
+            screen.update({
+                "total_remaining": 8, "monthly_remaining": 0,
+                "rollover_remaining": 8, "days_to_cycle": 1,
+                "stale": True,
+            })
+            display.show(screen, phase=1)
+
+            self.assertIs(display.display.root_group, root)
+            self.assertEqual(display.display.root_assignments, assignments)
+            self.assertEqual(tuple(map(id, labels)), identities)
+            self.assertIn("8", tuple(label.text for label in labels))
+            self.assertIn("STALE", labels[0].text)
+
+    def test_energy_value_updates_reuse_labels_and_icon_scene(self):
+        with patch.dict(sys.modules, fake_modules()):
+            display = led_display.MatrixDisplay()
+            screen = {
+                "kind": "electricity", "duration_seconds": 60,
+                "power_w": 1000, "power_w_status": "ok",
+                "power_at": "2026-10-13T15:00:00Z",
+                "today_electricity_cost_gbp": 1.25,
+                "today_electricity_cost_status": "ok",
+                "today_electricity_cost_at": "2026-10-13T15:00:00Z",
+                "today_gas_cost_gbp": 0.75,
+                "today_gas_cost_status": "ok",
+                "today_gas_cost_at": "2026-10-13T15:00:00Z",
+            }
+            display.show(screen, now_epoch=1791903600)
+            root = display.display.root_group
+            labels = display._electricity_slots
+            identities = tuple(map(id, labels))
+            assignments = display.display.root_assignments
+
+            screen["power_w"] = 2000
+            screen["today_electricity_cost_gbp"] = 1.75
+            display.show(screen, now_epoch=1791903600)
+
+            self.assertIs(display.display.root_group, root)
+            self.assertEqual(display.display.root_assignments, assignments)
+            self.assertEqual(tuple(map(id, labels)), identities)
+            self.assertEqual(labels[1].text, "NOW 2.00kW")
+
+    def test_queue_splash_reuses_overlay_and_underlay_cover(self):
+        from queue_display import QueueAwareDisplay
+
+        with patch.dict(sys.modules, fake_modules()):
+            base = led_display.MatrixDisplay()
+            display = QueueAwareDisplay(base)
+            screen = {
+                "kind": "theme_park_queues", "title": "THORPE PARK",
+                "rides": [{"name": "Hyperia", "wait_minutes": 30, "open": True}],
+            }
+            display._matrix_splash(screen, "12:34", "splash_up", 0.3)
+            underlay = base.display.root_group
+            cover = display._matrix_splash_cover
+            underlay_label = display._matrix_splash_underlay_label
+            child_count = len(underlay)
+            first_height = display._matrix_splash_cover_height
+
+            display._matrix_splash(screen, "12:34", "splash_up", 0.6)
+            self.assertIs(base.display.root_group, underlay)
+            self.assertIs(display._matrix_splash_cover, cover)
+            self.assertIs(display._matrix_splash_underlay_label, underlay_label)
+            self.assertEqual(len(underlay), child_count)
+            self.assertNotEqual(display._matrix_splash_cover_height, first_height)
+
+            display._matrix_splash(screen, "12:34", "splash_in", 0.2)
+            overlay = base.display.root_group
+            overlay_label = display._matrix_splash_label
+            overlay_count = len(overlay)
+            display._matrix_splash(screen, "12:34", "splash_in", 0.4)
+            self.assertIs(base.display.root_group, overlay)
+            self.assertIs(display._matrix_splash_label, overlay_label)
+            self.assertEqual(len(overlay), overlay_count)
+            self.assertEqual(display._matrix_splash_cover_height, 0)
 
     def test_boundary_sleep_uses_earliest_header_event(self):
         with patch.dict(sys.modules, fake_modules()):
