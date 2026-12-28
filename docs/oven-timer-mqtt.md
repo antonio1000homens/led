@@ -13,17 +13,24 @@ use integer UTC Unix seconds, future and no more than seven days ahead. Preheat
 is independent: `active` is a boolean and `current`/`target` are finite Celsius
 numbers in the supported sensor range (-100 to 1000) while active, or both null
 while inactive. New active-preheat snapshots include `observed_at`, the integer
-UTC Unix second of the latest valid source observation. An idle countdown
-requires `ends_at: null`. Invalid snapshots are rejected atomically. A
+UTC Unix second of the latest verified source observation, not the publish time.
+An idle countdown requires `ends_at: null`. Invalid snapshots are rejected
+atomically and leave the last accepted snapshot intact. A
 structurally valid retained countdown that has already expired is discarded
 while valid preheat is restored. Before clock sync the countdown deadline is
 cached and shown only after sync; preheat temperatures remain visible with a
-stale marker until the clock is ready. Once synchronized, observations older
-than 24 hours or more than five minutes in the future are marked stale with a
-`~` prefix. Stale temperatures remain visible and are not treated as confirmed
-off; no periodic refresh is required. HA must publish a full current snapshot
-on startup/recovery after source state is known, and must not publish inactive
-preheat merely because telemetry is unavailable. The countdown switches to a monotonic
+stale marker until the clock is ready. Missing observation time stays stale;
+after sync, observations older than 24 hours or more than five minutes in the
+future are marked stale with a `~` prefix. Stale temperatures remain visible
+and are not treated as confirmed off; there is no expiry or periodic refresh
+requirement. During temporary unknown, unavailable or invalid source telemetry,
+HA preserves the last confirmed active preheat and its original `observed_at`;
+it must not publish inactive or refresh the timestamp from cached values. After
+restart without a known authoritative baseline, it defers publishing until the
+source state is known. A verified off state or verified exit from preheat
+publishes an inactive preheat branch. Recovery publishes a complete snapshot
+from a fresh source observation and advances `observed_at` only for that
+observation. The countdown switches to a monotonic
 deadline once synchronized and expires without clearing preheat. No per-second
 MQTT traffic or invented countdown during preheat. The LED readout rounds up to
 whole minutes (HH:MM above an hour). Reconnect subscribes again to the retained
@@ -66,9 +73,15 @@ topic subscription, screen fetch, and normal rotation loop. A QoS 1 retained
 MQTT exercise sent preheat-only, temperature-update, preheat-plus-countdown,
 extended timer-only, legacy countdown, and legacy idle snapshots. Serial showed
 the oven timer screen starting and clearing. The test restored the retained
-snapshot present before the exercise and received PUBACK. Automated regressions
-passed locally. Direct visual confirmation and physical frame-cadence
-measurement remain pending; this log does not claim those checks.
+snapshot present before the exercise and received PUBACK. The full repository
+suite passed 873 tests. For a 60.1-second synthetic preheat-only sample at the
+configured B8 preset (8 FPS target) and one-bit colour depth, `FRAME PACE`
+measured 7.92 FPS, 30 late frames, a maximum late streak of 24, five gaps over
+200 ms, zero gaps over 500 ms and zero HUB75 refresh failures. Heap trace low
+water was 966,880 bytes. Serial telemetry was enabled temporarily for the
+sample; the original board-local settings were restored immediately afterward.
+Direct visual confirmation of the four panels remains pending, so this log
+does not claim visual acceptance.
 
 ## Standalone kitchen timer (#370)
 

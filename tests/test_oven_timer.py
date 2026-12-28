@@ -153,6 +153,18 @@ class OvenTests(unittest.TestCase):
         self.assertTrue(live.accept(retained, now, 10)[0])
         # MQTT disconnect does not clear the last retained values.
         self.assertEqual(live.selected(now+600, 610)["preheat_current"], 85.0)
+        self.assertEqual(live.selected(now+600, 610)["preheat_observed_at"], now)
+
+        # Unknown or invalid source telemetry must not become an idle snapshot
+        # or replace the last verified observation time.
+        unavailable = {"state":"idle", "ends_at":None,
+                       "preheat":{"active":True,"current":None,"target":180,
+                                  "observed_at":now+600}}
+        self.assertFalse(live.accept(unavailable, now+600, 611)[0])
+        preserved = live.selected(now+600, 611)
+        self.assertTrue(preserved["preheat_active"])
+        self.assertEqual(preserved["preheat_current"], 85.0)
+        self.assertEqual(preserved["preheat_observed_at"], now)
 
         # A board reboot starts with an empty store and restores from the
         # broker's retained complete snapshot, including an old/stale one.
