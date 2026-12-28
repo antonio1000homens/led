@@ -36,6 +36,32 @@ def _leap(year):
     return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 
 
+def _calendar_day(value):
+    """Return a date-only ordinal, rejecting malformed calendar dates."""
+    if not isinstance(value, str) or len(value) != 10 or value[4] != "-" or value[7] != "-":
+        return None
+    try:
+        year, month, day = int(value[:4]), int(value[5:7]), int(value[8:10])
+    except ValueError:
+        return None
+    month_days = (31, 29 if _leap(year) else 28, 31, 30, 31, 30,
+                  31, 31, 30, 31, 30, 31)
+    if not (1 <= year <= 9999 and 1 <= month <= 12 and 1 <= day <= month_days[month - 1]):
+        return None
+    years = year - 1
+    ordinal = years * 365 + years // 4 - years // 100 + years // 400
+    ordinal += sum(month_days[:month - 1]) + day
+    return ordinal
+
+
+def _days_until_date(target, today):
+    target_day = _calendar_day(target)
+    today_day = _calendar_day(today)
+    if target_day is None or today_day is None or target_day < today_day:
+        return None
+    return target_day - today_day
+
+
 def _epoch(value):
     """Parse ISO-8601 timestamps with Z or an offset into UTC milliseconds.
 
@@ -445,6 +471,12 @@ class MqttScreenState:
                 if not self._hp_printer["enabled"]:
                     continue
                 screen = dict(screen)
+                # Retained snapshots can outlive HA connectivity. Recalculate
+                # only the presentation countdown from the cached renewal date
+                # and synchronized London date; page balances remain untouched.
+                screen["days_to_cycle"] = _days_until_date(
+                    screen.get("renewal_date"), london_today
+                )
                 screen["duration_seconds"] = self._hp_printer["screen_duration_seconds"]
                 screen["schedule_windows"] = self._hp_printer["schedule_windows"]
                 result.append(screen)

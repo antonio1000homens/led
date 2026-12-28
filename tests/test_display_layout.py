@@ -256,18 +256,31 @@ class DisplayLayoutTests(unittest.TestCase):
                   "low_threshold": 40}
         layout = led_display._hp_printer_layout(screen)
         self.assertEqual([item[0] for item in layout],
-                         ["HP INSTANT INK", "23 DAYS LEFT", "MONTHLY", "0",
+                         ["HP INSTANT INK", "RENEW IN 23D", "MONTHLY", "0",
                           "ROLLOVER", "35", "TOTAL LEFT", "35"])
         self.assertEqual(layout[-1][1], 0xFFAA00)
         self.assertEqual(layout[3][1], 0x40A0FF)
         screen.update(kind="hp_printer", stale=True, monthly_remaining=None,
-                      rollover_remaining=None, total_remaining=None)
+                      rollover_remaining=None, total_remaining=None, days_to_cycle=None)
         layout = led_display._hp_printer_layout(screen)
         self.assertEqual(layout[0][0], "HP INSTANT INK STALE")
+        self.assertEqual(layout[1][0], "RENEW ?")
         self.assertEqual([layout[i][0] for i in (3, 5, 7)], ["?", "?", "?"])
         self.assertEqual(layout[-1][1], 0xFFAA00)
         screen.update(stale=False, monthly_remaining=0, rollover_remaining=0, total_remaining=0)
         self.assertEqual(led_display._hp_printer_layout(screen)[-1][1], 0xFF2814)
+
+    def test_hp_printer_renewal_label_handles_today_and_maximum_width(self):
+        screen = {"kind": "hp_printer", "days_to_cycle": 0, "stale": False,
+                  "monthly_remaining": 50, "rollover_remaining": 0,
+                  "total_remaining": 50, "low_threshold": 40}
+        layout = led_display._hp_printer_layout(screen)
+        self.assertEqual(layout[1][0], "RENEW TODAY")
+        screen.update(days_to_cycle=999, stale=True)
+        layout = led_display._hp_printer_layout(screen)
+        self.assertEqual(layout[1][0], "RENEW IN 999D")
+        self.assertLessEqual(layout[0][2] + len(layout[0][0]) * 5, layout[1][2])
+        self.assertLessEqual(layout[1][2] + len(layout[1][0]) * 6, 256)
 
     def test_hp_printer_layout_stays_within_physical_columns(self):
         for value in (0, 400, 12345, 123456, 12345678901, None):

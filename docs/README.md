@@ -25,20 +25,28 @@ Home Assistant may publish one retained QoS 1 status snapshot to
 `hp_printer`) and non-retained QoS 1 notifications to
 `led/flash/hp-printer`. The LED validates and renders the supplied values; HA
 remains the source of truth. Unknown counts must be JSON `null`, never zero.
-Use `published_at`, `expires_at`, and `status_at` as ISO UTC timestamps, and
-local `period_start` / `renewal_date` as Europe/London calendar dates. Retained
-status expires after three hours. Home Assistant refreshes the retained
-snapshot on metric changes, MQTT reconnect, startup and an hourly heartbeat. Clear the screen slot
+Use `published_at` and `status_at` as ISO timestamps, and local
+`period_start` / `renewal_date` as Europe/London calendar dates. Retained
+status omits `expires_at` and survives broker reconnects and board restarts
+until a newer upsert or clear. Home Assistant refreshes the retained snapshot
+on metric changes, local date changes, MQTT reconnect, startup and an hourly
+heartbeat. Clear the screen slot
 with the existing version 1 `event: clear` envelope.
 
 The status screen accepts nonnegative integer page counts, validates the total
 against monthly and rollover counts when all are known, and displays unknown
 values as `?`. Its valid retained snapshot is cached until a newer upsert or
 clear and participates in normal screen rotation (default 20 seconds). The
-independent HP status control has its own enable and visibility windows;
+normal screen shows `RENEW IN 2D`, `RENEW TODAY`, or `RENEW ?` in the top-right.
+The LED recalculates this label from cached `renewal_date` and its synchronized
+Europe/London date, so a retained screen stays current while Home Assistant or
+MQTT is unavailable. Invalid, past or unavailable dates show `RENEW ?`; page
+balances continue to use the retained payload. The independent HP status
+control has its own enable and visibility windows;
 disabling it does not disable print notification overlays. Routine status
-refresh does not create a print notification. The daily presentation includes `days_to_cycle`; print
-notifications show a positive `delta_pages` count and separate monthly,
+refresh does not create a print notification. Retained and daily presentation
+payloads include nullable, nonnegative `days_to_cycle`; print notifications
+show a positive `delta_pages` count and separate monthly,
 rollover, and total balances. Set `stale: true` when counter freshness cannot
 be established.
 The publisher should wait for these availability-guarded entities to settle
