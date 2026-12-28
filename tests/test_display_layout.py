@@ -542,6 +542,38 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIs(display._football_group, football_root)
         self.assertIs(display._football_slots, football_slots)
 
+    def test_timer_scene_stays_pinned_while_active_and_releases_after_completion(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        timer_group = object()
+        timer_bitmap = object()
+        display._timer_group = timer_group
+        display._timer_scene_key = ("kitchen", "timer-1")
+        display._timer_clock_bitmap = timer_bitmap
+        display._timer_actor_frames = [object(), object()]
+        display._timer_markers = [object()]
+        display._timer_accents = [object()]
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        evicted_while_active = display.evict_inactive_scenes(
+            [], pinned_kinds=("alexa_timer",)
+        )
+
+        self.assertNotIn("alexa_timer", evicted_while_active)
+        self.assertIs(display._timer_group, timer_group)
+        self.assertIs(display._timer_clock_bitmap, timer_bitmap)
+        self.assertEqual(len(display._timer_actor_frames), 2)
+
+        evicted_after_completion = display.evict_inactive_scenes([])
+
+        self.assertIn("alexa_timer", evicted_after_completion)
+        self.assertIsNone(display._timer_group)
+        self.assertIsNone(display._timer_scene_key)
+        self.assertIsNone(display._timer_clock_bitmap)
+        self.assertEqual(display._timer_actor_frames, [])
+        self.assertEqual(display._timer_markers, [])
+        self.assertEqual(display._timer_accents, [])
+
     def test_scene_eviction_keeps_visible_static_root(self):
         display = object.__new__(led_display.MatrixDisplay)
         visible = object()
