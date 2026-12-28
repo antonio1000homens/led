@@ -2037,7 +2037,10 @@ class MatrixDisplay:
             return None
         kind = screen.get("kind")
         if kind == "alexa_timer":
-            return "timer_car" if screen.get("state") in ("running", "complete") else None
+            state = screen.get("state")
+            if state == "preheating" and screen.get("preheat_active", False):
+                return "oven_heat"
+            return "timer_car" if state in ("running", "complete") else None
         if kind == "football_event":
             return "football_goal"
         if kind == "football_score":
@@ -2107,7 +2110,11 @@ class MatrixDisplay:
     def animation_cadence(self, screen, phase):
         """Return the desired update cadence for the active partial scene."""
         if screen.get("kind") == "alexa_timer":
-            return MATRIX_REFRESH_FPS if screen.get("state") in ("running", "complete") else 0
+            state = screen.get("state")
+            return MATRIX_REFRESH_FPS if (
+                state in ("running", "complete")
+                or (state == "preheating" and screen.get("preheat_active", False))
+            ) else 0
         if screen.get("kind") == "today":
             return min(TODAY_DATE_ANIMATION_FPS, MATRIX_REFRESH_FPS)
         if screen.get("kind") == "christmas_tracker":
@@ -2154,7 +2161,9 @@ class MatrixDisplay:
         kind = screen.get("kind")
         if kind == "alexa_timer":
             return (1.0 / max(1, MATRIX_REFRESH_FPS)
-                    if screen.get("state") in ("running", "complete") else 1.0)
+                    if (screen.get("state") in ("running", "complete")
+                        or (screen.get("state") == "preheating"
+                            and screen.get("preheat_active", False))) else 1.0)
         if screen.get("bus_layout") == "new_malden_j_l":
             pause = screen.get("upcoming_bus_pause_seconds", 2)
             nearest = 1.0  # Keep the clock and countdown current between slides.
@@ -4162,7 +4171,7 @@ class MatrixDisplay:
         if self.display.root_group is not self._timer_group:
             self._present(self._timer_group)
         elif changed:
-            self._refresh("timer_car")
+            self._refresh("oven_heat")
 
     def _show_alexa_timer(self, screen, phase):
         """Only complete timers allocate animated scenery; no per-frame bitmaps."""

@@ -21,6 +21,23 @@ from timer_visuals import (
 
 
 class TimerVisualTests(unittest.TestCase):
+    def test_preheat_only_is_a_frame_paced_oven_heat_animation(self):
+        import display
+
+        renderer = display.MatrixDisplay.__new__(display.MatrixDisplay)
+        screen = {
+            "kind": "alexa_timer", "state": "preheating",
+            "preheat_active": True, "preheat_current": 85, "preheat_target": 180,
+        }
+        self.assertEqual(renderer.animation_cadence(screen, 0), display.MATRIX_REFRESH_FPS)
+        self.assertTrue(renderer.animation_active(screen, 0))
+        self.assertEqual(renderer._animation_class(screen, 0), "oven_heat")
+        self.assertEqual(renderer.animation_sleep_seconds(screen, 0),
+                         1.0 / display.MATRIX_REFRESH_FPS)
+        inactive = dict(screen, preheat_active=False)
+        self.assertEqual(renderer.animation_cadence(inactive, 0), 0)
+        self.assertFalse(renderer.animation_active(inactive, 0))
+
     def test_unnamed_timers_always_use_racing_car_theme(self):
         for timer_id in ("alexa-1", "timer/3", "morning", "a-longer-test-id"):
             self.assertEqual(theme_for_timer(timer_id), "race")

@@ -1,3 +1,6 @@
+import ast
+from pathlib import Path
+import types
 import unittest
 from timer_state import (TimerState, OvenTimerState, TimerRotation, iso_epoch,
                          accept_timer_message)
@@ -10,6 +13,36 @@ from flash_events import FlashState
 import settings
 
 class OvenTests(unittest.TestCase):
+    def test_preheat_only_uses_the_frame_paced_matrix_scheduler(self):
+        tree = ast.parse((Path(__file__).parents[1] / "code.py").read_text())
+        helper = next(node for node in tree.body
+                      if isinstance(node, ast.FunctionDef)
+                      and node.name == "_smooth_oven_timer")
+        assignment = next(node for node in ast.walk(tree)
+                          if isinstance(node, ast.Assign)
+                          and any(isinstance(target, ast.Name)
+                                  and target.id == "smooth_animation"
+                                  for target in node.targets))
+        self.assertTrue(any(isinstance(node, ast.Call)
+                            and isinstance(node.func, ast.Name)
+                            and node.func.id == "_smooth_oven_timer"
+                            for node in ast.walk(assignment.value)))
+        scope = {"settings": types.SimpleNamespace(DISPLAY_BACKEND="matrix")}
+        exec(compile(ast.Module(body=[helper], type_ignores=[]), "code.py", "exec"), scope)
+        is_smooth = scope["_smooth_oven_timer"]
+        self.assertTrue(is_smooth({"kind": "alexa_timer", "state": "running"}))
+        self.assertTrue(is_smooth({"kind": "alexa_timer", "state": "complete"}))
+        self.assertTrue(is_smooth({
+            "kind": "alexa_timer", "state": "preheating", "preheat_active": True,
+        }))
+        self.assertFalse(is_smooth({
+            "kind": "alexa_timer", "state": "preheating", "preheat_active": False,
+        }))
+        scope["settings"].DISPLAY_BACKEND = "simulator"
+        self.assertFalse(is_smooth({
+            "kind": "alexa_timer", "state": "preheating", "preheat_active": True,
+        }))
+
     def test_unified_snapshot_combinations_and_legacy_payloads(self):
         now = 1800000000
         oven = OvenTimerState()

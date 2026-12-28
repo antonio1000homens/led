@@ -871,6 +871,17 @@ def _smooth_christmas(screen):
     )
 
 
+def _smooth_oven_timer(screen):
+    return (
+        settings.DISPLAY_BACKEND == "matrix"
+        and screen.get("kind") == "alexa_timer"
+        and (
+            screen.get("state") in ("running", "complete")
+            or (screen.get("state") == "preheating" and screen.get("preheat_active", False))
+        )
+    )
+
+
 def _report_pace(now):
     if not pace_active or elapsed_seconds(pace_last_report, now) < MATRIX_STATS_INTERVAL_SECONDS:
         return False
@@ -2078,7 +2089,7 @@ while True:
         or _smooth_today(screen)
         or _smooth_bin_collection(screen)
         or _smooth_christmas(screen)
-        or (screen.get("kind") == "alexa_timer" and screen.get("state") in ("running", "complete"))
+        or _smooth_oven_timer(screen)
     )
     if smooth_animation:
         desired_cadence = display.animation_cadence(screen, phase)
