@@ -177,6 +177,51 @@ corrected 2-bit candidate and reported that colours and brightness looked
 correct with no flicker. This is the visual observation for this run; it does
 not replace the long mixed-screen soak.
 
+### Follow-up candidate observation (not a matched A/B)
+
+A later five-minute read-only capture on 2026-12-28, while the corrected
+candidate was still using the production API, has SHA-256
+`38f2305f212fb6fd9ba9c341d34b755b7cb8895e1318cd3809d1926d16eefcd5`.
+It recorded four lifecycle summaries, nine successful screen presentations,
+eight fetch completions, and no traceback, `ERROR`, or `FAIL` line. The
+presentations included Today, calendar, bus intro/departures, steam train, and
+rail. Five MQTT poll summaries reported zero connection failures.
+
+- The cold rail scene build took 1.730 seconds and reported a 123,216-byte
+  free-heap drop. Its first refresh took 30 ms at 1,784 ms after scene build
+  start.
+- Fourteen rail frame gaps exceeded 200 ms, ranging from 201 to 2,280 ms.
+  The 2,280 ms gap reported 2,149 ms outside preframe, update, and refresh
+  work. During motion, a critical-heap collection began at 194,064 bytes free,
+  took 1.152 seconds, and reclaimed to 1,420,144 bytes. A 1,367 ms frame gap
+  was recorded in that collection interval.
+- HTTP fetches completed in 1.840–1.961 seconds. The capture does not provide
+  a post-GC retained-heap measurement.
+
+This later observation shows rail-motion collection and longer frame gaps on
+the candidate. It does not establish a candidate regression because the
+current-master run below could not fetch its fixture payload, and the earlier
+production control had a different payload and timing. The motion collection
+and cold-build latency remain priority items for a valid matched comparison.
+
+### Attempted matched fixture comparison (invalid run)
+
+To create the same-payload control/candidate pair, the owner authorized a
+temporary board-local `SCREEN_API_URL` change. A frozen 3,335-byte fixture
+response with SHA-256
+`9714db69f79f2d69f84e9cabdb3da9f3f0f19653e3d861b423e5a5ba20e34a71` was served
+from the workstation. The board remained `SCREEN_SOURCE="api"` and
+`MATRIX_BIT_DEPTH=2`; the pinned baseline `7341d17` was uploaded, and the
+uploader verified all 38 application files.
+
+The baseline printed `SCREEN FETCH REQUEST` but no response. No request reached
+the workstation fixture listener, and the Web Workflow serial capture later
+disconnected. That run has no valid workload or performance measurements and
+is not an A/B result. The original board URL, `http://led.alf-broadcast.co.uk`,
+was restored and read back. The corrected candidate was then re-uploaded with
+all 38 files verified; it fetched the production API successfully with HTTP
+200 and 16 screens. The board is currently running that candidate at 2-bit.
+
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
@@ -185,6 +230,7 @@ not replace the long mixed-screen soak.
 - Full repository tests passed (891 tests), along with CircuitPython
   compilation and firmware staging.
 - 2-bit current-master control and corrected-candidate observations are
-  recorded above. A controlled identical-payload A/B, owner-observed visual
-  review, post-GC retained-heap comparison, mixed-screen soak, and 24-hour soak
-  remain pending.
+  recorded above. A controlled identical-payload A/B, post-GC retained-heap
+  comparison, candidate follow-up visual review, mixed-screen soak, and
+  24-hour soak remain pending. The original corrected-candidate visual review
+  was positive; it does not cover the follow-up capture or long soak.
