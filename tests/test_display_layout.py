@@ -542,6 +542,20 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIs(display._football_group, football_root)
         self.assertIs(display._football_slots, football_slots)
 
+    def test_scene_eviction_keeps_visible_static_root(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        visible = object()
+        display.display = types.SimpleNamespace(root_group=visible)
+        display._static_group = visible
+        display._static_key = ("today", "visible")
+        display._static_kind = "today"
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        display.evict_inactive_scenes([])
+
+        self.assertIs(display._static_group, visible)
+        self.assertEqual(display._static_key, ("today", "visible"))
+
     def test_energy_budget_thresholds_use_displayed_pence_and_neutral_amber(self):
         now = 1791392400
         stamp = "2026-10-07T17:00:00Z"

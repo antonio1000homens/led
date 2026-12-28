@@ -5158,8 +5158,12 @@ class MatrixDisplay:
                 attribute = attribute_name(name)
                 if attribute.endswith("_group"):
                     group_names.append(attribute)
-            group = next((getattr(self, name, None) for name in group_names
-                          if getattr(self, name, None) is root), None)
+            group = None
+            for name in group_names:
+                candidate = getattr(self, name, None)
+                if candidate is root:
+                    group = candidate
+                    break
             if root is not None and group is root:
                 return False
             was_allocated = any(getattr(self, name, None) is not None for name in group_names)
