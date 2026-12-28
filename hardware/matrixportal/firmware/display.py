@@ -34,6 +34,7 @@ from timer_visuals import (
     OVEN_ROWS, OVEN_SYMBOLS, OVEN_COLORS, OVEN_COLORS_2BIT,
     OVEN_HEAT_ROWS, oven_heat_positions, KITCHEN_TIMER_ROWS,
     OVEN_LABEL_ROWS, OVEN_LABEL_SCALE, oven_label_position,
+    oven_preheat_label_text, oven_preheat_label_position,
 )
 from timer_state import (caterpillar_position, timer_apples_eaten,
                          timer_apple_center, TIMER_APPLE_COUNT, format_countdown,
@@ -2036,7 +2037,10 @@ class MatrixDisplay:
             return None
         kind = screen.get("kind")
         if kind == "alexa_timer":
-            return "timer_car" if screen.get("state") in ("running", "complete") else None
+            state = screen.get("state")
+            if state == "preheating" and screen.get("preheat_active", False):
+                return "oven_heat"
+            return "timer_car" if state in ("running", "complete") else None
         if kind == "football_event":
             return "football_goal"
         if kind == "football_score":
@@ -2106,7 +2110,11 @@ class MatrixDisplay:
     def animation_cadence(self, screen, phase):
         """Return the desired update cadence for the active partial scene."""
         if screen.get("kind") == "alexa_timer":
-            return MATRIX_REFRESH_FPS if screen.get("state") in ("running", "complete") else 0
+            state = screen.get("state")
+            return MATRIX_REFRESH_FPS if (
+                state in ("running", "complete")
+                or (state == "preheating" and screen.get("preheat_active", False))
+            ) else 0
         if screen.get("kind") == "today":
             return min(TODAY_DATE_ANIMATION_FPS, MATRIX_REFRESH_FPS)
         if screen.get("kind") == "christmas_tracker":
@@ -2153,7 +2161,9 @@ class MatrixDisplay:
         kind = screen.get("kind")
         if kind == "alexa_timer":
             return (1.0 / max(1, MATRIX_REFRESH_FPS)
-                    if screen.get("state") in ("running", "complete") else 1.0)
+                    if (screen.get("state") in ("running", "complete")
+                        or (screen.get("state") == "preheating"
+                            and screen.get("preheat_active", False))) else 1.0)
         if screen.get("bus_layout") == "new_malden_j_l":
             pause = screen.get("upcoming_bus_pause_seconds", 2)
             nearest = 1.0  # Keep the clock and countdown current between slides.
@@ -4074,10 +4084,12 @@ class MatrixDisplay:
 
     def _show_oven_timer(self, screen, phase):
         import displayio
-        text = format_minute_countdown(screen.get("remaining_seconds", 0))
-        clock_x, clock_y, scale, width = clock_layout(text)
+        remaining = screen.get("remaining_seconds")
+        text = format_minute_countdown(remaining) if remaining is not None else ""
+        clock_x, clock_y, scale, width = clock_layout(text) if text else (256, 0, 1, 0)
         kitchen = screen.get("theme") == "kitchen"
-        key = ("kitchen" if kitchen else "oven", scale, width)
+        preheat = (not kitchen and screen.get("preheat_active", False))
+        key = ("kitchen" if kitchen else "oven", scale, width, preheat)
         changed = False
         if getattr(self, "_timer_scene_key", None) != key:
             group = displayio.Group()
@@ -4087,10 +4099,22 @@ class MatrixDisplay:
             if kitchen:
                 self._label(group, "Kitchen Timer", colors[2], 42, 11)
             else:
-                label_x, label_y = oven_label_position(clock_x)
-                group.append(self._timer_sprite(
-                    OVEN_LABEL_ROWS, colors, OVEN_SYMBOLS,
-                    x=label_x, y=label_y, scale=OVEN_LABEL_SCALE))
+                if preheat:
+                    preheat_current = screen.get("preheat_current")
+                    preheat_target = screen.get("preheat_target")
+                    preheat_stale = screen.get("preheat_stale", False)
+                    temp_text = oven_preheat_label_text(
+                        preheat_current, preheat_target, preheat_stale)
+                    self._oven_preheat_current = preheat_current
+                    self._oven_preheat_target = preheat_target
+                    self._oven_preheat_stale = preheat_stale
+                    label_x = oven_preheat_label_position(temp_text, clock_x)
+                    self._oven_preheat_label = self._label(group, temp_text, colors[2], label_x, 12)
+                else:
+                    label_x, label_y = oven_label_position(clock_x)
+                    group.append(self._timer_sprite(
+                        OVEN_LABEL_ROWS, colors, OVEN_SYMBOLS,
+                        x=label_x, y=label_y, scale=OVEN_LABEL_SCALE))
             waves = []
             if not kitchen:
                 heat = self._timer_sprite(OVEN_HEAT_ROWS, colors, OVEN_SYMBOLS, scale=2)
@@ -4103,10 +4127,12 @@ class MatrixDisplay:
             palette = displayio.Palette(2)
             palette[0], palette[1] = 0, 0xFFFFFF
             palette.make_transparent(0)
-            self._timer_clock_bitmap = displayio.Bitmap(width, 7 * scale, 2)
+            self._timer_clock_bitmap = None
             self._timer_clock_scale = scale
-            group.append(displayio.TileGrid(self._timer_clock_bitmap,
-                pixel_shader=palette, x=clock_x, y=clock_y))
+            if text:
+                self._timer_clock_bitmap = displayio.Bitmap(width, 7 * scale, 2)
+                group.append(displayio.TileGrid(self._timer_clock_bitmap,
+                    pixel_shader=palette, x=clock_x, y=clock_y))
             self._timer_group = group
             self._timer_scene_key = key
             self._timer_clock_text = None
@@ -4117,10 +4143,27 @@ class MatrixDisplay:
             self._timer_accents = []
             self._timer_pending_label = None
             changed = True
-        if text != self._timer_clock_text:
+        if text and text != self._timer_clock_text:
             self._timer_clock_bitmap_fill(text)
             self._timer_clock_text = text
             changed = True
+        if preheat:
+            preheat_current = screen.get("preheat_current")
+            preheat_target = screen.get("preheat_target")
+            preheat_stale = screen.get("preheat_stale", False)
+            if (preheat_current != self._oven_preheat_current or
+                    preheat_target != self._oven_preheat_target or
+                    preheat_stale != self._oven_preheat_stale):
+                temp_text = oven_preheat_label_text(
+                    preheat_current, preheat_target, preheat_stale)
+                self._oven_preheat_current = preheat_current
+                self._oven_preheat_target = preheat_target
+                self._oven_preheat_stale = preheat_stale
+                if self._oven_preheat_label.text != temp_text:
+                    self._oven_preheat_label.text = temp_text
+                    changed = True
+            self._oven_preheat_label.x = oven_preheat_label_position(
+                self._oven_preheat_label.text, clock_x)
         for tile, pos in zip(self._oven_waves, oven_heat_positions(phase)):
             if (tile.x, tile.y) != pos:
                 tile.x, tile.y = pos
@@ -4128,7 +4171,7 @@ class MatrixDisplay:
         if self.display.root_group is not self._timer_group:
             self._present(self._timer_group)
         elif changed:
-            self._refresh("timer_car")
+            self._refresh("oven_heat")
 
     def _show_alexa_timer(self, screen, phase):
         """Only complete timers allocate animated scenery; no per-frame bitmaps."""
@@ -6171,16 +6214,25 @@ class FixtureDisplay:
         kind = screen.get("kind")
         if kind == "alexa_timer":
             if screen.get("theme") in ("cooking", "kitchen"):
-                text = format_minute_countdown(screen.get("remaining_seconds", 0))
-                clock_x, clock_y, scale, _ = clock_layout(text)
+                remaining = screen.get("remaining_seconds")
+                text = format_minute_countdown(remaining) if remaining is not None else ""
+                clock_x, clock_y, scale, _ = clock_layout(text) if text else (256, 0, 1, 0)
                 colors = OVEN_COLORS_2BIT if MATRIX_BIT_DEPTH == 2 else OVEN_COLORS
                 kitchen = screen.get("theme") == "kitchen"
                 sprites = [(KITCHEN_TIMER_ROWS if kitchen else OVEN_ROWS, 5, 4, 2)]
                 if kitchen:
                     self._text("Kitchen Timer", 42, 11, _rgb_tuple(colors[2]))
+                elif screen.get("preheat_active", False):
+                    temp_text = oven_preheat_label_text(
+                        screen.get("preheat_current"), screen.get("preheat_target"),
+                        screen.get("preheat_stale", False))
+                    label_x = oven_preheat_label_position(temp_text, clock_x)
+                    self._text(temp_text, label_x, 12, _rgb_tuple(colors[2]))
                 else:
                     label_x, label_y = oven_label_position(clock_x)
                     sprites.append((OVEN_LABEL_ROWS, label_x, label_y, OVEN_LABEL_SCALE))
+                    sprites.extend((OVEN_HEAT_ROWS, x, y, 2) for x, y in oven_heat_positions(phase))
+                if not kitchen and screen.get("preheat_active", False):
                     sprites.extend((OVEN_HEAT_ROWS, x, y, 2) for x, y in oven_heat_positions(phase))
                 for rows, x0, y0, sprite_scale in sprites:
                     for y, row in enumerate(rows):

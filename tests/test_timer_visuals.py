@@ -21,6 +21,23 @@ from timer_visuals import (
 
 
 class TimerVisualTests(unittest.TestCase):
+    def test_preheat_only_is_a_frame_paced_oven_heat_animation(self):
+        import display
+
+        renderer = display.MatrixDisplay.__new__(display.MatrixDisplay)
+        screen = {
+            "kind": "alexa_timer", "state": "preheating",
+            "preheat_active": True, "preheat_current": 85, "preheat_target": 180,
+        }
+        self.assertEqual(renderer.animation_cadence(screen, 0), display.MATRIX_REFRESH_FPS)
+        self.assertTrue(renderer.animation_active(screen, 0))
+        self.assertEqual(renderer._animation_class(screen, 0), "oven_heat")
+        self.assertEqual(renderer.animation_sleep_seconds(screen, 0),
+                         1.0 / display.MATRIX_REFRESH_FPS)
+        inactive = dict(screen, preheat_active=False)
+        self.assertEqual(renderer.animation_cadence(inactive, 0), 0)
+        self.assertFalse(renderer.animation_active(inactive, 0))
+
     def test_unnamed_timers_always_use_racing_car_theme(self):
         for timer_id in ("alexa-1", "timer/3", "morning", "a-longer-test-id"):
             self.assertEqual(theme_for_timer(timer_id), "race")
@@ -386,6 +403,59 @@ class TimerVisualTests(unittest.TestCase):
             }, 1.5)
             self.assertIs(renderer.display.root_group, oven_group)
             self.assertIn(wordmark, oven_group)
+
+            renderer._show_alexa_timer({
+                "kind": "alexa_timer", "theme": "cooking",
+                "remaining_seconds": 119, "state": "running",
+                "preheat_active": True, "preheat_current": 85,
+                "preheat_target": 180,
+            }, 2)
+            both_group = renderer.display.root_group
+            labels = [item for item in both_group if hasattr(item, "text")]
+            self.assertEqual([item.text for item in labels], ["85/180C"])
+            self.assertTrue(renderer._timer_clock_bitmap.data)
+            self.assertEqual(len(renderer._oven_waves), 3)
+
+            from timer_state import format_minute_countdown
+            from timer_visuals import oven_preheat_label_position, oven_preheat_label_text
+            for current, target, remaining in (
+                (9, 180, 119), (100, 180, 119), (180, 180, 3540),
+                (180, 180, 3600), (180, 180, 99*3600), (180, 180, 100*3600),
+            ):
+                renderer._show_alexa_timer({
+                    "kind": "alexa_timer", "theme": "cooking",
+                    "remaining_seconds": remaining, "state": "running",
+                    "preheat_active": True, "preheat_current": current,
+                    "preheat_target": target,
+                }, 2.5)
+                labels = [item for item in renderer.display.root_group if hasattr(item, "text")]
+                text = oven_preheat_label_text(current, target)
+                clock_x = clock_layout(format_minute_countdown(remaining))[0]
+                self.assertEqual(labels[0].text, text)
+                self.assertEqual(labels[0].x, oven_preheat_label_position(text, clock_x))
+                self.assertLessEqual(labels[0].x + len(text) * 6 + 8, clock_x)
+
+            renderer._show_alexa_timer({
+                "kind": "alexa_timer", "theme": "cooking",
+                "remaining_seconds": None, "state": "preheating",
+                "preheat_active": True, "preheat_current": 90,
+                "preheat_target": 200, "preheat_stale": True,
+            }, 3)
+            labels = [item for item in renderer.display.root_group if hasattr(item, "text")]
+            self.assertEqual([item.text for item in labels], ["~90/200C"])
+            self.assertEqual(labels[0].x, oven_preheat_label_position("~90/200C", 256))
+            self.assertIsNone(renderer._timer_clock_bitmap)
+            preheat_group = renderer.display.root_group
+            positions_before = tuple((tile.x, tile.y) for tile in renderer._oven_waves)
+            renderer._show_alexa_timer({
+                "kind": "alexa_timer", "theme": "cooking",
+                "remaining_seconds": None, "state": "preheating",
+                "preheat_active": True, "preheat_current": 90,
+                "preheat_target": 200, "preheat_stale": True,
+            }, 3.2)
+            self.assertIs(renderer.display.root_group, preheat_group)
+            self.assertNotEqual(positions_before,
+                                tuple((tile.x, tile.y) for tile in renderer._oven_waves))
 
     @unittest.skipUnless(shutil.which("node"), "Node.js needed for simulator parity")
     def test_simulator_and_firmware_geometry_agree(self):

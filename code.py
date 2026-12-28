@@ -363,7 +363,7 @@ timer_states = {
     "hall-alexa": TimerState("hall-alexa"),
 }
 oven_timer = OvenTimerState()
-kitchen_timer = OvenTimerState("oven-kitchen", "kitchen", "Kitchen Timer", "kitchen")
+kitchen_timer = OvenTimerState("oven-kitchen", "kitchen", "Kitchen Timer", "kitchen", allow_preheat=False)
 timer_rotation = TimerRotation()
 timer_rotation_resume = None
 timer_visible_id = None
@@ -871,6 +871,17 @@ def _smooth_christmas(screen):
     )
 
 
+def _smooth_oven_timer(screen):
+    return (
+        settings.DISPLAY_BACKEND == "matrix"
+        and screen.get("kind") == "alexa_timer"
+        and (
+            screen.get("state") in ("running", "complete")
+            or (screen.get("state") == "preheating" and screen.get("preheat_active", False))
+        )
+    )
+
+
 def _report_pace(now):
     if not pace_active or elapsed_seconds(pace_last_report, now) < MATRIX_STATS_INTERVAL_SECONDS:
         return False
@@ -1300,7 +1311,8 @@ while True:
             "kind": "alexa_timer",
             "state": active_timer["state"],
         }
-        candidate_phase = float(now) if active_timer["state"] == "running" else 0.0
+        candidate_phase = (float(now) if active_timer["state"] in ("running", "preheating")
+                           else 0.0)
     elif active_football_screen is not None and not flash.active(now):
         candidate = active_football_screen
         candidate_phase = elapsed_seconds(active_football_started)
@@ -1704,8 +1716,12 @@ while True:
                 "theme": active_timer.get("theme"),
                 "theme_status": active_timer.get("theme_status"),
                 "completion_elapsed_seconds": active_timer.get("completion_elapsed_seconds", 0),
+                "preheat_active": active_timer.get("preheat_active", False),
+                "preheat_current": active_timer.get("preheat_current"),
+                "preheat_target": active_timer.get("preheat_target"),
+                "preheat_stale": active_timer.get("preheat_stale", False),
             }
-            phase = (float(now) if active_timer["state"] == "running"
+            phase = (float(now) if active_timer["state"] in ("running", "preheating")
                      else active_timer.get("completion_elapsed_seconds", 0))
         elif timer_rotation_resume is not None:
             if football_rotation_resume is None:
@@ -2073,7 +2089,7 @@ while True:
         or _smooth_today(screen)
         or _smooth_bin_collection(screen)
         or _smooth_christmas(screen)
-        or (screen.get("kind") == "alexa_timer" and screen.get("state") in ("running", "complete"))
+        or _smooth_oven_timer(screen)
     )
     if smooth_animation:
         desired_cadence = display.animation_cadence(screen, phase)
