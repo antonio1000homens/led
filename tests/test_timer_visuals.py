@@ -411,13 +411,24 @@ class TimerVisualTests(unittest.TestCase):
                 "preheat_target": 180,
             }, 2)
             both_group = renderer.display.root_group
-            labels = [item for item in both_group if hasattr(item, "text")]
-            self.assertEqual([item.text for item in labels], ["85/180C"])
+            from timer_visuals import (
+                oven_preheat_label_scale, oven_preheat_label_position,
+                oven_preheat_label_y,
+            )
+            preheat_label = renderer._oven_preheat_label
+            label_scale = oven_preheat_label_scale("85/180C", clock_layout("01")[0])
+            self.assertEqual((preheat_label.bitmap.width, preheat_label.bitmap.height),
+                             (len("85/180C") * 4 * label_scale, 5 * label_scale))
+            self.assertEqual(preheat_label.y, oven_preheat_label_y(label_scale))
+            self.assertEqual(preheat_label.x, oven_preheat_label_position(
+                "85/180C", clock_layout("01")[0], label_scale))
             self.assertTrue(renderer._timer_clock_bitmap.data)
             self.assertEqual(len(renderer._oven_waves), 3)
 
             from timer_state import format_minute_countdown
-            from timer_visuals import oven_preheat_label_position, oven_preheat_label_text
+            from timer_visuals import (
+                oven_preheat_label_position, oven_preheat_label_text,
+            )
             for current, target, remaining in (
                 (9, 180, 119), (100, 180, 119), (180, 180, 3540),
                 (180, 180, 3600), (180, 180, 99*3600), (180, 180, 100*3600),
@@ -428,12 +439,17 @@ class TimerVisualTests(unittest.TestCase):
                     "preheat_active": True, "preheat_current": current,
                     "preheat_target": target,
                 }, 2.5)
-                labels = [item for item in renderer.display.root_group if hasattr(item, "text")]
                 text = oven_preheat_label_text(current, target)
                 clock_x = clock_layout(format_minute_countdown(remaining))[0]
-                self.assertEqual(labels[0].text, text)
-                self.assertEqual(labels[0].x, oven_preheat_label_position(text, clock_x))
-                self.assertLessEqual(labels[0].x + len(text) * 6 + 8, clock_x)
+                label_scale = oven_preheat_label_scale(text, clock_x)
+                label = renderer._oven_preheat_label
+                self.assertEqual((label.bitmap.width, label.bitmap.height),
+                                 (len(text) * 4 * label_scale, 5 * label_scale))
+                self.assertEqual(label.x, oven_preheat_label_position(
+                    text, clock_x, label_scale))
+                self.assertEqual(label.y, oven_preheat_label_y(label_scale))
+                self.assertLessEqual(label.x + len(text) * 4 * label_scale + 8,
+                                     clock_x)
 
             renderer._show_alexa_timer({
                 "kind": "alexa_timer", "theme": "cooking",
@@ -441,9 +457,13 @@ class TimerVisualTests(unittest.TestCase):
                 "preheat_active": True, "preheat_current": 90,
                 "preheat_target": 200, "preheat_stale": True,
             }, 3)
-            labels = [item for item in renderer.display.root_group if hasattr(item, "text")]
-            self.assertEqual([item.text for item in labels], ["~90/200C"])
-            self.assertEqual(labels[0].x, oven_preheat_label_position("~90/200C", 256))
+            label = renderer._oven_preheat_label
+            label_scale = oven_preheat_label_scale("~90/200C", 256)
+            self.assertEqual((label.bitmap.width, label.bitmap.height),
+                             (len("~90/200C") * 4 * label_scale, 5 * label_scale))
+            self.assertEqual(label.x, oven_preheat_label_position(
+                "~90/200C", 256, label_scale))
+            self.assertEqual(label.y, oven_preheat_label_y(label_scale))
             self.assertIsNone(renderer._timer_clock_bitmap)
             preheat_group = renderer.display.root_group
             positions_before = tuple((tile.x, tile.y) for tile in renderer._oven_waves)

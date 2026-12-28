@@ -6,7 +6,8 @@ from timer_state import (TimerState, OvenTimerState, TimerRotation, iso_epoch,
                          accept_timer_message)
 from timer_visuals import (
     OVEN_ROWS, OVEN_SYMBOLS, oven_heat_positions, clock_layout,
-    oven_preheat_label_text, oven_preheat_label_position,
+    oven_preheat_label_text, oven_preheat_label_scale,
+    oven_preheat_label_position, oven_preheat_label_y,
 )
 from timer_state import PREHEAT_STALE_AFTER_SECONDS, format_minute_countdown
 from flash_events import FlashState
@@ -186,13 +187,16 @@ class OvenTests(unittest.TestCase):
         for current, target in ((9, 180), (100, 180), (180, 180)):
             for stale in (False, True):
                 text = oven_preheat_label_text(current, target, stale)
-                width = len(text) * 6
                 for countdown in (None, 59*60, 60*60, 99*3600, 100*3600, 168*3600):
                     clock_left = (256 if countdown is None else
                                   clock_layout(format_minute_countdown(countdown))[0])
-                    x = oven_preheat_label_position(text, clock_left)
+                    scale = oven_preheat_label_scale(text, clock_left)
+                    width = len(text) * 4 * scale
+                    x = oven_preheat_label_position(text, clock_left, scale)
                     self.assertGreaterEqual(x, 60)
                     self.assertLessEqual(x + width + 8, clock_left)
+                    self.assertEqual(oven_preheat_label_y(scale), (32 - 5 * scale) // 2)
+                    self.assertIn(scale, (2, 3, 4))
 
     def test_preheat_validation_size_clock_gate_and_kitchen_isolation(self):
         now = 1800000000

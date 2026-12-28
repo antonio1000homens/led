@@ -34,7 +34,8 @@ from timer_visuals import (
     OVEN_ROWS, OVEN_SYMBOLS, OVEN_COLORS, OVEN_COLORS_2BIT,
     OVEN_HEAT_ROWS, oven_heat_positions, KITCHEN_TIMER_ROWS,
     OVEN_LABEL_ROWS, OVEN_LABEL_SCALE, oven_label_position,
-    oven_preheat_label_text, oven_preheat_label_position,
+    oven_preheat_label_text, oven_preheat_label_scale,
+    oven_preheat_label_position, oven_preheat_label_y,
 )
 from timer_state import (caterpillar_position, timer_apples_eaten,
                          timer_apple_center, TIMER_APPLE_COUNT, format_countdown,
@@ -511,6 +512,7 @@ WEEKLY_WEATHER_GLYPHS = {
     "N": (5, 7, 7, 7, 5), "R": (6, 5, 6, 5, 5),
     "I": (7, 2, 2, 2, 7), "E": (7, 4, 6, 4, 7),
     "T": (7, 2, 2, 2, 2), ":": (0, 4, 0, 4, 0),
+    "/": (1, 1, 2, 4, 4), "~": (0, 2, 5, 0, 0),
     "C": (3, 4, 4, 4, 3), "-": (0, 0, 7, 0, 0),
 }
 WEATHER_FONT_WIDTH = 5
@@ -1650,10 +1652,10 @@ class MatrixDisplay:
         group.append(item)
         return item
 
-    def _temperature_label(self, group, text, color, x, y):
+    def _temperature_label(self, group, text, color, x, y, scale=None):
         import displayio
 
-        scale = WEEKLY_WEATHER_TEXT_SCALE
+        scale = WEEKLY_WEATHER_TEXT_SCALE if scale is None else int(scale)
         bitmap = displayio.Bitmap(len(text) * (WEEKLY_WEATHER_GLYPH_WIDTH + 1) * scale, 5 * scale, 2)
         palette = displayio.Palette(2)
         palette[0] = 0x000000
@@ -1668,7 +1670,10 @@ class MatrixDisplay:
                             for dy in range(scale):
                                 bitmap[index * (WEEKLY_WEATHER_GLYPH_WIDTH + 1) * scale + column * scale + dx,
                                        row_index * scale + dy] = 1
-        group.append(displayio.TileGrid(bitmap, pixel_shader=palette, x=int(x), y=int(y)))
+        tile = displayio.TileGrid(bitmap, pixel_shader=palette, x=int(x), y=int(y))
+        if group is not None:
+            group.append(tile)
+        return tile
 
     def _scaled_label(self, group, text, color, x, y, scale=3):
         """Draw font glyphs into a scaled bitmap for the compact train intro."""
@@ -4089,7 +4094,11 @@ class MatrixDisplay:
         clock_x, clock_y, scale, width = clock_layout(text) if text else (256, 0, 1, 0)
         kitchen = screen.get("theme") == "kitchen"
         preheat = (not kitchen and screen.get("preheat_active", False))
-        key = ("kitchen" if kitchen else "oven", scale, width, preheat)
+        temp_text = (oven_preheat_label_text(
+            screen.get("preheat_current"), screen.get("preheat_target"),
+            screen.get("preheat_stale", False)) if preheat else None)
+        temp_scale = oven_preheat_label_scale(temp_text, clock_x) if preheat else 0
+        key = ("kitchen" if kitchen else "oven", scale, width, preheat, temp_scale)
         changed = False
         if getattr(self, "_timer_scene_key", None) != key:
             group = displayio.Group()
@@ -4103,13 +4112,14 @@ class MatrixDisplay:
                     preheat_current = screen.get("preheat_current")
                     preheat_target = screen.get("preheat_target")
                     preheat_stale = screen.get("preheat_stale", False)
-                    temp_text = oven_preheat_label_text(
-                        preheat_current, preheat_target, preheat_stale)
                     self._oven_preheat_current = preheat_current
                     self._oven_preheat_target = preheat_target
                     self._oven_preheat_stale = preheat_stale
-                    label_x = oven_preheat_label_position(temp_text, clock_x)
-                    self._oven_preheat_label = self._label(group, temp_text, colors[2], label_x, 12)
+                    self._oven_preheat_text = temp_text
+                    label_x = oven_preheat_label_position(temp_text, clock_x, temp_scale)
+                    label_y = oven_preheat_label_y(temp_scale)
+                    self._oven_preheat_label = self._temperature_label(
+                        group, temp_text, colors[2], label_x, label_y, temp_scale)
                 else:
                     label_x, label_y = oven_label_position(clock_x)
                     group.append(self._timer_sprite(
@@ -4159,11 +4169,25 @@ class MatrixDisplay:
                 self._oven_preheat_current = preheat_current
                 self._oven_preheat_target = preheat_target
                 self._oven_preheat_stale = preheat_stale
-                if self._oven_preheat_label.text != temp_text:
-                    self._oven_preheat_label.text = temp_text
+                if self._oven_preheat_text != temp_text:
+                    label_x = oven_preheat_label_position(
+                        temp_text, clock_x, temp_scale)
+                    label_y = oven_preheat_label_y(temp_scale)
+                    new_label = self._temperature_label(
+                        None, temp_text,
+                        OVEN_COLORS_2BIT[2] if MATRIX_BIT_DEPTH == 2 else OVEN_COLORS[2],
+                        label_x, label_y, temp_scale)
+                    for index in range(len(self._timer_group)):
+                        if self._timer_group[index] is self._oven_preheat_label:
+                            self._timer_group.pop(index)
+                            self._timer_group.insert(index, new_label)
+                            break
+                    self._oven_preheat_label = new_label
+                    self._oven_preheat_text = temp_text
                     changed = True
             self._oven_preheat_label.x = oven_preheat_label_position(
-                self._oven_preheat_label.text, clock_x)
+                self._oven_preheat_text, clock_x, temp_scale)
+            self._oven_preheat_label.y = oven_preheat_label_y(temp_scale)
         for tile, pos in zip(self._oven_waves, oven_heat_positions(phase)):
             if (tile.x, tile.y) != pos:
                 tile.x, tile.y = pos
@@ -6226,8 +6250,12 @@ class FixtureDisplay:
                     temp_text = oven_preheat_label_text(
                         screen.get("preheat_current"), screen.get("preheat_target"),
                         screen.get("preheat_stale", False))
-                    label_x = oven_preheat_label_position(temp_text, clock_x)
-                    self._text(temp_text, label_x, 12, _rgb_tuple(colors[2]))
+                    label_scale = oven_preheat_label_scale(temp_text, clock_x)
+                    label_x = oven_preheat_label_position(
+                        temp_text, clock_x, label_scale)
+                    label_y = oven_preheat_label_y(label_scale)
+                    self._text_scaled(temp_text, label_x, label_y,
+                                      _rgb_tuple(colors[2]), scale=label_scale)
                 else:
                     label_x, label_y = oven_label_position(clock_x)
                     sprites.append((OVEN_LABEL_ROWS, label_x, label_y, OVEN_LABEL_SCALE))

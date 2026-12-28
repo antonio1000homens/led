@@ -341,7 +341,8 @@ OVEN_LABEL_ROWS = (
 )
 
 
-OVEN_PREHEAT_LABEL_CHAR_WIDTH = 6
+OVEN_PREHEAT_LABEL_CHAR_WIDTH = 4
+OVEN_PREHEAT_LABEL_HEIGHT = 5
 OVEN_PREHEAT_LEFT_EDGE = 5 + len(OVEN_ROWS[0]) * 2 + 3
 OVEN_PREHEAT_CLOCK_GAP = 8
 
@@ -351,9 +352,18 @@ def oven_preheat_label_text(current, target, stale=False):
     return ("~" if stale else "") + "{:.0f}/{:.0f}C".format(current, target)
 
 
-def oven_preheat_label_position(text, clock_left):
-    """Centre a temperature pair in the space between the oven and clock."""
-    width = len(text) * OVEN_PREHEAT_LABEL_CHAR_WIDTH
+def oven_preheat_label_scale(text, clock_left):
+    """Use the largest legible 3x5 scale that fits before the countdown."""
+    available = int(clock_left) - OVEN_PREHEAT_LEFT_EDGE - OVEN_PREHEAT_CLOCK_GAP
+    for scale in (4, 3, 2, 1):
+        if len(text) * OVEN_PREHEAT_LABEL_CHAR_WIDTH * scale <= available:
+            return scale
+    raise ValueError("oven preheat label does not fit beside the countdown")
+
+
+def oven_preheat_label_position(text, clock_left, scale=1):
+    """Centre a scaled temperature pair between the oven and clock."""
+    width = len(text) * OVEN_PREHEAT_LABEL_CHAR_WIDTH * int(scale)
     right_edge = int(clock_left)
     right_limit = right_edge - width - OVEN_PREHEAT_CLOCK_GAP
     if right_limit < OVEN_PREHEAT_LEFT_EDGE:
@@ -361,6 +371,11 @@ def oven_preheat_label_position(text, clock_left):
     oven_right = 5 + len(OVEN_ROWS[0]) * 2
     centred = (oven_right + right_edge - width) // 2
     return max(OVEN_PREHEAT_LEFT_EDGE, min(right_limit, centred))
+
+
+def oven_preheat_label_y(scale):
+    """Vertically centre the temperature text in the 32-pixel display row."""
+    return (32 - OVEN_PREHEAT_LABEL_HEIGHT * int(scale)) // 2
 
 
 def oven_label_position(clock_left):
