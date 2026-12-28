@@ -6,6 +6,7 @@ MAX_LABEL_LENGTH = 40
 MAX_ID_LENGTH = 80
 MAX_DURATION_SECONDS = 7 * 24 * 60 * 60
 MAX_OVEN_PAYLOAD_CHARACTERS = 256
+PREHEAT_STALE_AFTER_SECONDS = 24 * 60 * 60
 COMPLETION_HOLD_SECONDS = 5
 UPSTREAM_STALE_AFTER_SECONDS = 600
 THEME_PENDING_TIMEOUT_SECONDS = 5
@@ -467,6 +468,7 @@ class OvenTimerState:
         self.preheat_active = False
         self.preheat_current = None
         self.preheat_target = None
+        self.preheat_observed_at = None
         self.selection = {}
 
     def accept(self, payload, now_epoch, now_monotonic=None):
@@ -496,11 +498,16 @@ class OvenTimerState:
                 raise ValueError("invalid oven state")
 
             preheat = payload.get("preheat", {"active": False, "current": None, "target": None})
-            if (not isinstance(preheat, dict) or set(preheat) != {"active", "current", "target"}
+            if (not isinstance(preheat, dict)
+                    or not set(preheat).issubset({"active", "current", "target", "observed_at"})
+                    or not {"active", "current", "target"}.issubset(preheat)
                     or type(preheat["active"]) is not bool):
                 raise ValueError("invalid oven preheat snapshot")
             preheat_active = preheat["active"]
             current, target = preheat["current"], preheat["target"]
+            observed_at = preheat.get("observed_at")
+            if observed_at is not None and (type(observed_at) is not int or observed_at < 1000000000):
+                raise ValueError("invalid preheat observation timestamp")
             if preheat_active:
                 if current is None or target is None:
                     raise ValueError("active preheat requires current and target temperatures")
@@ -525,6 +532,7 @@ class OvenTimerState:
             self.preheat_active = preheat_active
             self.preheat_current = current
             self.preheat_target = target
+            self.preheat_observed_at = observed_at if preheat_active else None
             self.selected(now_epoch, now_monotonic)
             return True, "accepted"
         except (ValueError, TypeError, UnicodeError, OverflowError) as error:
@@ -573,6 +581,17 @@ class OvenTimerState:
         result["preheat_active"] = self.preheat_active
         result["preheat_current"] = self.preheat_current
         result["preheat_target"] = self.preheat_target
+        result["preheat_observed_at"] = self.preheat_observed_at
+        if self.preheat_active:
+            if self.preheat_observed_at is None or now_epoch is None:
+                preheat_stale = True
+            else:
+                preheat_age = int(now_epoch) - self.preheat_observed_at
+                preheat_stale = (preheat_age < -300 or
+                                 preheat_age > PREHEAT_STALE_AFTER_SECONDS)
+        else:
+            preheat_stale = False
+        result["preheat_stale"] = preheat_stale
         return result
 
 

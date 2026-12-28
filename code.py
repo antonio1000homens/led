@@ -1708,6 +1708,7 @@ while True:
                 "preheat_active": active_timer.get("preheat_active", False),
                 "preheat_current": active_timer.get("preheat_current"),
                 "preheat_target": active_timer.get("preheat_target"),
+                "preheat_stale": active_timer.get("preheat_stale", False),
             }
             phase = (float(now) if active_timer["state"] in ("running", "preheating")
                      else active_timer.get("completion_elapsed_seconds", 0))

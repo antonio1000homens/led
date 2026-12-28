@@ -341,6 +341,28 @@ OVEN_LABEL_ROWS = (
 )
 
 
+OVEN_PREHEAT_LABEL_CHAR_WIDTH = 6
+OVEN_PREHEAT_LEFT_EDGE = 5 + len(OVEN_ROWS[0]) * 2 + 3
+OVEN_PREHEAT_CLOCK_GAP = 8
+
+
+def oven_preheat_label_text(current, target, stale=False):
+    """Format the temperature pair, marking values whose source is stale."""
+    return ("~" if stale else "") + "{:.0f}/{:.0f}C".format(current, target)
+
+
+def oven_preheat_label_position(text, clock_left):
+    """Centre a temperature pair in the space between the oven and clock."""
+    width = len(text) * OVEN_PREHEAT_LABEL_CHAR_WIDTH
+    right_edge = int(clock_left)
+    right_limit = right_edge - width - OVEN_PREHEAT_CLOCK_GAP
+    if right_limit < OVEN_PREHEAT_LEFT_EDGE:
+        raise ValueError("oven preheat label does not fit beside the countdown")
+    oven_right = 5 + len(OVEN_ROWS[0]) * 2
+    centred = (oven_right + right_edge - width) // 2
+    return max(OVEN_PREHEAT_LEFT_EDGE, min(right_limit, centred))
+
+
 def oven_label_position(clock_left):
     """Centre the wordmark between the 52px oven and the countdown."""
     oven_right = 5 + len(OVEN_ROWS[0]) * 2

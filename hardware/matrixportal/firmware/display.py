@@ -34,6 +34,7 @@ from timer_visuals import (
     OVEN_ROWS, OVEN_SYMBOLS, OVEN_COLORS, OVEN_COLORS_2BIT,
     OVEN_HEAT_ROWS, oven_heat_positions, KITCHEN_TIMER_ROWS,
     OVEN_LABEL_ROWS, OVEN_LABEL_SCALE, oven_label_position,
+    oven_preheat_label_text, oven_preheat_label_position,
 )
 from timer_state import (caterpillar_position, timer_apples_eaten,
                          timer_apple_center, TIMER_APPLE_COUNT, format_countdown,
@@ -4092,13 +4093,13 @@ class MatrixDisplay:
                 if preheat:
                     preheat_current = screen.get("preheat_current")
                     preheat_target = screen.get("preheat_target")
-                    temp_text = "{:.0f}/{:.0f}C".format(preheat_current, preheat_target)
+                    preheat_stale = screen.get("preheat_stale", False)
+                    temp_text = oven_preheat_label_text(
+                        preheat_current, preheat_target, preheat_stale)
                     self._oven_preheat_current = preheat_current
                     self._oven_preheat_target = preheat_target
-                    self._oven_preheat_label_width = len(temp_text) * 6
-                    label_width = self._oven_preheat_label_width
-                    label_x = max(60, min(256 - label_width - (width or 0) - 8,
-                                          (256 - (width or 0) - label_width) // 2))
+                    self._oven_preheat_stale = preheat_stale
+                    label_x = oven_preheat_label_position(temp_text, clock_x)
                     self._oven_preheat_label = self._label(group, temp_text, colors[2], label_x, 12)
                 else:
                     label_x, label_y = oven_label_position(clock_x)
@@ -4140,19 +4141,20 @@ class MatrixDisplay:
         if preheat:
             preheat_current = screen.get("preheat_current")
             preheat_target = screen.get("preheat_target")
+            preheat_stale = screen.get("preheat_stale", False)
             if (preheat_current != self._oven_preheat_current or
-                    preheat_target != self._oven_preheat_target):
-                temp_text = "{:.0f}/{:.0f}C".format(preheat_current, preheat_target)
+                    preheat_target != self._oven_preheat_target or
+                    preheat_stale != self._oven_preheat_stale):
+                temp_text = oven_preheat_label_text(
+                    preheat_current, preheat_target, preheat_stale)
                 self._oven_preheat_current = preheat_current
                 self._oven_preheat_target = preheat_target
-                self._oven_preheat_label_width = len(temp_text) * 6
+                self._oven_preheat_stale = preheat_stale
                 if self._oven_preheat_label.text != temp_text:
                     self._oven_preheat_label.text = temp_text
                     changed = True
-            label_width = self._oven_preheat_label_width
-            label_x = max(60, min(clock_x - label_width - 8,
-                                  (57 + clock_x - label_width) // 2))
-            self._oven_preheat_label.x = label_x
+            self._oven_preheat_label.x = oven_preheat_label_position(
+                self._oven_preheat_label.text, clock_x)
         for tile, pos in zip(self._oven_waves, oven_heat_positions(phase)):
             if (tile.x, tile.y) != pos:
                 tile.x, tile.y = pos
@@ -6205,18 +6207,17 @@ class FixtureDisplay:
             if screen.get("theme") in ("cooking", "kitchen"):
                 remaining = screen.get("remaining_seconds")
                 text = format_minute_countdown(remaining) if remaining is not None else ""
-                clock_x, clock_y, scale, clock_width = clock_layout(text) if text else (256, 0, 1, 0)
+                clock_x, clock_y, scale, _ = clock_layout(text) if text else (256, 0, 1, 0)
                 colors = OVEN_COLORS_2BIT if MATRIX_BIT_DEPTH == 2 else OVEN_COLORS
                 kitchen = screen.get("theme") == "kitchen"
                 sprites = [(KITCHEN_TIMER_ROWS if kitchen else OVEN_ROWS, 5, 4, 2)]
                 if kitchen:
                     self._text("Kitchen Timer", 42, 11, _rgb_tuple(colors[2]))
                 elif screen.get("preheat_active", False):
-                    temp_text = "{:.0f}/{:.0f}C".format(
-                        screen.get("preheat_current"), screen.get("preheat_target"))
-                    label_width = len(temp_text) * 6
-                    label_x = max(60, min(clock_x - label_width - 8,
-                                          (57 + clock_x - label_width) // 2))
+                    temp_text = oven_preheat_label_text(
+                        screen.get("preheat_current"), screen.get("preheat_target"),
+                        screen.get("preheat_stale", False))
+                    label_x = oven_preheat_label_position(temp_text, clock_x)
                     self._text(temp_text, label_x, 12, _rgb_tuple(colors[2]))
                 else:
                     label_x, label_y = oven_label_position(clock_x)

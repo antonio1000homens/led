@@ -5,18 +5,25 @@ QoS 1. Every message is a complete authoritative snapshot. The two-field legacy
 countdown payloads remain accepted and mean preheat inactive.
 
 ```json
-{"state":"active","ends_at":1800000000,"preheat":{"active":true,"current":85,"target":180}}
+{"state":"active","ends_at":1800000000,"preheat":{"active":true,"current":85,"target":180,"observed_at":1799999940}}
 ```
 
 `state` and `ends_at` describe only the cooking countdown. Active countdowns
 use integer UTC Unix seconds, future and no more than seven days ahead. Preheat
 is independent: `active` is a boolean and `current`/`target` are finite Celsius
 numbers in the supported sensor range (-100 to 1000) while active, or both null
-while inactive. An idle countdown requires `ends_at: null`. Invalid snapshots
-are rejected atomically. A structurally valid retained countdown that has
-already expired is discarded while valid
-preheat is restored. Before clock sync the deadline is cached and shown only
-after sync; preheat needs no wall clock. The countdown switches to a monotonic
+while inactive. New active-preheat snapshots include `observed_at`, the integer
+UTC Unix second of the latest valid source observation. An idle countdown
+requires `ends_at: null`. Invalid snapshots are rejected atomically. A
+structurally valid retained countdown that has already expired is discarded
+while valid preheat is restored. Before clock sync the countdown deadline is
+cached and shown only after sync; preheat temperatures remain visible with a
+stale marker until the clock is ready. Once synchronized, observations older
+than 24 hours or more than five minutes in the future are marked stale with a
+`~` prefix. Stale temperatures remain visible and are not treated as confirmed
+off; no periodic refresh is required. HA must publish a full current snapshot
+on startup/recovery after source state is known, and must not publish inactive
+preheat merely because telemetry is unavailable. The countdown switches to a monotonic
 deadline once synchronized and expires without clearing preheat. No per-second
 MQTT traffic or invented countdown during preheat. The LED readout rounds up to
 whole minutes (HH:MM above an hour). Reconnect subscribes again to the retained

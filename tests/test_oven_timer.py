@@ -1,7 +1,11 @@
 import unittest
 from timer_state import (TimerState, OvenTimerState, TimerRotation, iso_epoch,
                          accept_timer_message)
-from timer_visuals import OVEN_ROWS, OVEN_SYMBOLS, oven_heat_positions, clock_layout
+from timer_visuals import (
+    OVEN_ROWS, OVEN_SYMBOLS, oven_heat_positions, clock_layout,
+    oven_preheat_label_text, oven_preheat_label_position,
+)
+from timer_state import PREHEAT_STALE_AFTER_SECONDS, format_minute_countdown
 from flash_events import FlashState
 import settings
 
@@ -13,11 +17,11 @@ class OvenTests(unittest.TestCase):
             ({"state":"idle", "ends_at":None,
               "preheat":{"active":False,"current":None,"target":None}}, False, None),
             ({"state":"idle", "ends_at":None,
-              "preheat":{"active":True,"current":85,"target":180}}, True, None),
+              "preheat":{"active":True,"current":85,"target":180,"observed_at":now}}, True, None),
             ({"state":"active", "ends_at":now+120,
               "preheat":{"active":False,"current":None,"target":None}}, False, 120),
             ({"state":"active", "ends_at":now+120,
-              "preheat":{"active":True,"current":85.5,"target":180}}, True, 120),
+              "preheat":{"active":True,"current":85.5,"target":180,"observed_at":now}}, True, 120),
         )
         for payload, preheating, remaining in snapshots:
             self.assertTrue(oven.accept(payload, now, 10)[0])
@@ -26,6 +30,7 @@ class OvenTests(unittest.TestCase):
             if selected is not None:
                 self.assertEqual(selected["preheat_active"], preheating)
                 self.assertEqual(selected["remaining_seconds"], remaining)
+                self.assertFalse(selected["preheat_stale"])
         self.assertTrue(oven.accept({"state":"active", "ends_at":now+90}, now, 20)[0])
         self.assertFalse(oven.selected(now, 20)["preheat_active"])
         self.assertTrue(oven.accept({"state":"idle", "ends_at":None}, now, 21)[0])
@@ -35,16 +40,21 @@ class OvenTests(unittest.TestCase):
         now = 1800000000
         oven = OvenTimerState()
         first = {"state":"active", "ends_at":now+300,
-                 "preheat":{"active":True,"current":80,"target":180}}
+                 "preheat":{"active":True,"current":80,"target":180,"observed_at":now}}
         self.assertTrue(oven.accept(first, now, 10)[0])
         self.assertEqual(oven.selected(now, 10)["remaining_seconds"], 300)
-        second = dict(first, preheat={"active":True,"current":85,"target":180})
+        rotation = TimerRotation()
+        rotation.select({}, oven, now, 10, now)
+        rotation_until = rotation.until
+        second = dict(first, preheat={"active":True,"current":85,"target":180,"observed_at":now+30})
         self.assertTrue(oven.accept(second, now+30, 40)[0])
         selected = oven.selected(now+30, 40)
         self.assertEqual(selected["remaining_seconds"], 270)
         self.assertEqual(selected["preheat_current"], 85.0)
+        rotation.select({}, oven, now+30, 11, now+30)
+        self.assertEqual(rotation.until, rotation_until)
         self.assertTrue(oven.accept({"state":"idle", "ends_at":None,
-            "preheat":{"active":True,"current":95,"target":180}}, now+31, 41)[0])
+            "preheat":{"active":True,"current":95,"target":180,"observed_at":now+31}}, now+31, 41)[0])
         self.assertEqual(oven.selected(None, 42)["preheat_target"], 180.0)
         self.assertTrue(oven.accept({"state":"idle", "ends_at":None,
             "preheat":{"active":False,"current":None,"target":None}}, now+32, 42)[0])
@@ -68,12 +78,84 @@ class OvenTests(unittest.TestCase):
             "preheat":{"active":False,"current":None,"target":None}}, now, 3)[0])
         self.assertIsNone(oven.selected(now, 3))
 
+    def test_expired_retained_deadline_before_clock_sync_keeps_preheat(self):
+        now = 1800000000
+        oven = OvenTimerState()
+        payload = {"state":"active", "ends_at":now-5,
+                   "preheat":{"active":True,"current":90,"target":180,
+                              "observed_at":now-1}}
+        self.assertTrue(oven.accept(payload, None, 0)[0])
+        before_sync = oven.selected(None, 1)
+        self.assertEqual(before_sync["state"], "preheating")
+        self.assertEqual(before_sync["preheat_current"], 90.0)
+        self.assertTrue(before_sync["preheat_stale"])
+        self.assertEqual(oven.ends_epoch, now-5)
+        after_sync = oven.selected(now, 2)
+        self.assertEqual(after_sync["state"], "preheating")
+        self.assertIsNone(after_sync["remaining_seconds"])
+        self.assertIsNone(oven.ends_epoch)
+        self.assertEqual(after_sync["preheat_current"], 90.0)
+        self.assertFalse(after_sync["preheat_stale"])
+        self.assertEqual(after_sync["preheat_observed_at"], now-1)
+
+    def test_retained_preheat_is_marked_stale_after_grace_but_is_not_cleared(self):
+        now = 1800000000
+        oven = OvenTimerState()
+        self.assertTrue(oven.accept({"state":"idle", "ends_at":None,
+            "preheat":{"active":True,"current":100,"target":200,"observed_at":now}}, now, 0)[0])
+        self.assertFalse(oven.selected(now, 1)["preheat_stale"])
+        self.assertFalse(oven.selected(now+3600, 3601)["preheat_stale"])
+        stale = oven.selected(now+PREHEAT_STALE_AFTER_SECONDS+1,
+                              PREHEAT_STALE_AFTER_SECONDS+2)
+        self.assertTrue(stale["preheat_stale"])
+        self.assertEqual(stale["preheat_current"], 100.0)
+        self.assertEqual(stale["preheat_target"], 200.0)
+        self.assertEqual(oven_preheat_label_text(100, 200, stale["preheat_stale"]), "~100/200C")
+
+    def test_retained_preheat_reconnect_reboot_and_fresh_recovery(self):
+        now = 1800000000
+        retained = {"state":"idle", "ends_at":None,
+                    "preheat":{"active":True,"current":85,"target":180,"observed_at":now}}
+        live = OvenTimerState()
+        self.assertTrue(live.accept(retained, now, 10)[0])
+        # MQTT disconnect does not clear the last retained values.
+        self.assertEqual(live.selected(now+600, 610)["preheat_current"], 85.0)
+
+        # A board reboot starts with an empty store and restores from the
+        # broker's retained complete snapshot, including an old/stale one.
+        rebooted = OvenTimerState()
+        self.assertTrue(rebooted.accept(retained, now+PREHEAT_STALE_AFTER_SECONDS+1, 0)[0])
+        restored = rebooted.selected(now+PREHEAT_STALE_AFTER_SECONDS+1, 1)
+        self.assertTrue(restored["preheat_stale"])
+        self.assertEqual(restored["preheat_current"], 85.0)
+
+        recovered = {"state":"idle", "ends_at":None,
+                     "preheat":{"active":True,"current":92,"target":180,
+                                "observed_at":now+PREHEAT_STALE_AFTER_SECONDS+2}}
+        self.assertTrue(rebooted.accept(recovered, now+PREHEAT_STALE_AFTER_SECONDS+2, 2)[0])
+        refreshed = rebooted.selected(now+PREHEAT_STALE_AFTER_SECONDS+2, 2)
+        self.assertFalse(refreshed["preheat_stale"])
+        self.assertEqual(refreshed["preheat_current"], 92.0)
+
+    def test_temperature_label_geometry_at_supported_values_and_clock_widths(self):
+        for current, target in ((9, 180), (100, 180), (180, 180)):
+            for stale in (False, True):
+                text = oven_preheat_label_text(current, target, stale)
+                width = len(text) * 6
+                for countdown in (None, 59*60, 60*60, 99*3600, 100*3600, 168*3600):
+                    clock_left = (256 if countdown is None else
+                                  clock_layout(format_minute_countdown(countdown))[0])
+                    x = oven_preheat_label_position(text, clock_left)
+                    self.assertGreaterEqual(x, 60)
+                    self.assertLessEqual(x + width + 8, clock_left)
+
     def test_preheat_validation_size_clock_gate_and_kitchen_isolation(self):
         now = 1800000000
         oven = OvenTimerState()
         payload = '{"state":"active","ends_at":%d,"preheat":{"active":true,"current":85,"target":180}}' % (now+60)
         self.assertTrue(oven.accept(payload, None, 0)[0])
         self.assertEqual(oven.selected(None, 1)["state"], "preheating")
+        self.assertTrue(oven.selected(None, 1)["preheat_stale"])
         self.assertEqual(oven.selected(now, 2)["remaining_seconds"], 60)
         self.assertFalse(oven.accept(" " * 257, now, 3)[0])
         for bad in (
@@ -81,6 +163,7 @@ class OvenTests(unittest.TestCase):
             {"state":"active","ends_at":True,"preheat":{"active":False,"current":None,"target":None}},
             {"state":"idle","ends_at":None,"preheat":{"active":False,"current":85,"target":None}},
             {"state":"idle","ends_at":None,"preheat":{"active":True,"current":float("inf"),"target":180}},
+            {"state":"idle","ends_at":None,"preheat":{"active":True,"current":85,"target":180,"observed_at":True}},
         ):
             self.assertFalse(oven.accept(bad, now, 3)[0])
         kitchen = OvenTimerState("oven-kitchen", "kitchen", "Kitchen Timer", "kitchen", allow_preheat=False)
