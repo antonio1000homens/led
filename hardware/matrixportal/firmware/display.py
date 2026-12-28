@@ -4436,6 +4436,125 @@ class MatrixDisplay:
             and self._todoist_weather_stale == weather_stale
         )
 
+    def _todoist_title_bitmap(self, group, text):
+        """Rasterise a title with the PCF glyph advances used by Label.
+
+        Long titles used to retain one Label per 24-character chunk. A compact
+        one-bit bitmap keeps the same glyph positions while reducing each row
+        to one small bitmap and one tile. The Label path remains available for
+        lightweight test fonts and runtimes without glyph access.
+        """
+        if not hasattr(self.font, "get_glyph"):
+            for chunk_start in range(0, max(1, len(text)), 24):
+                self._label(
+                    group, text[chunk_start:chunk_start + 24], 0xFFFFFF,
+                    chunk_start * WEATHER_FONT_WIDTH, 0,
+                )
+            return None
+
+        import displayio
+
+        text = str(text or "")
+        if hasattr(self.font, "load_glyphs"):
+            self.font.load_glyphs(set(ord(character) for character in text))
+        ascent = getattr(self.font, "ascent", None)
+        if ascent is None:
+            ascent = self.font.get_bounding_box()[1]
+
+        glyphs = []
+        min_x = min_y = 0
+        max_x = max_y = 0
+        chunk_cursor = 0
+        for index, character in enumerate(text):
+            # Labels are deliberately split every 24 characters. Preserve the
+            # exact origin of each chunk, including the prior fixed 6px step.
+            chunk_start = (index // 24) * 24
+            if index % 24 == 0:
+                chunk_cursor = 0
+            chunk_x = chunk_start * WEATHER_FONT_WIDTH
+            glyph = self.font.get_glyph(ord(character))
+            if glyph is None:
+                continue
+            glyph_x = chunk_x + chunk_cursor + glyph.dx
+            glyph_y = -glyph.height - glyph.dy + ascent // 2
+            glyphs.append((glyph, glyph_x, glyph_y))
+            min_x = min(min_x, glyph_x)
+            max_x = max(max_x, glyph_x + glyph.width)
+            min_y = min(min_y, glyph_y)
+            max_y = max(max_y, glyph_y + glyph.height)
+            chunk_cursor += glyph.shift_x
+
+        if not glyphs:
+            return None
+        bitmap = displayio.Bitmap(max(1, max_x - min_x), max(1, max_y - min_y), 2)
+        palette = displayio.Palette(2)
+        palette[0] = 0x000000
+        palette.make_transparent(0)
+        palette[1] = 0xFFFFFF
+        for glyph, glyph_x, glyph_y in glyphs:
+            for gy in range(glyph.height):
+                for gx in range(glyph.width):
+                    if glyph.bitmap[gx, gy]:
+                        bitmap[glyph_x - min_x + gx, glyph_y - min_y + gy] = 1
+        tile = displayio.TileGrid(bitmap, pixel_shader=palette, x=min_x, y=min_y)
+        group.append(tile)
+        return tile
+
+    def _todoist_row_fields_bitmap(self, group, when, due, due_x):
+        """Keep the stationary date and due fields in one compact bitmap."""
+        if not hasattr(self.font, "get_glyph"):
+            self._label(group, when, 0xFFFFFF, 0, 0)
+            if due:
+                self._label(
+                    group, due, 0xFF3300 if due == "OVERDUE" else 0xFFFFFF,
+                    due_x, 0,
+                )
+            return False
+
+        import displayio
+
+        fields = ((when, 0, 1), (due, due_x, 2 if due == "OVERDUE" else 1))
+        characters = set(ord(character) for text, _, _ in fields for character in text)
+        if hasattr(self.font, "load_glyphs"):
+            self.font.load_glyphs(characters)
+        ascent = getattr(self.font, "ascent", None)
+        if ascent is None:
+            ascent = self.font.get_bounding_box()[1]
+
+        glyphs = []
+        min_x = min_y = 0
+        max_x = max_y = 0
+        for text, field_x, color_index in fields:
+            cursor_x = 0
+            for character in text:
+                glyph = self.font.get_glyph(ord(character))
+                if glyph is None:
+                    continue
+                glyph_x = field_x + cursor_x + glyph.dx
+                glyph_y = -glyph.height - glyph.dy + ascent // 2
+                glyphs.append((glyph, glyph_x, glyph_y, color_index))
+                min_x = min(min_x, glyph_x)
+                max_x = max(max_x, glyph_x + glyph.width)
+                min_y = min(min_y, glyph_y)
+                max_y = max(max_y, glyph_y + glyph.height)
+                cursor_x += glyph.shift_x
+
+        if not glyphs:
+            return False
+        bitmap = displayio.Bitmap(max(1, max_x - min_x), max(1, max_y - min_y), 3)
+        palette = displayio.Palette(3)
+        palette[0] = 0x000000
+        palette.make_transparent(0)
+        palette[1] = 0xFFFFFF
+        palette[2] = 0xFF3300
+        for glyph, glyph_x, glyph_y, color_index in glyphs:
+            for gy in range(glyph.height):
+                for gx in range(glyph.width):
+                    if glyph.bitmap[gx, gy]:
+                        bitmap[glyph_x - min_x + gx, glyph_y - min_y + gy] = color_index
+        group.append(displayio.TileGrid(bitmap, pixel_shader=palette, x=min_x, y=min_y))
+        return True
+
     def tasks_ready(self, screen, clock_date=""):
         return self._todoist_cache_matches(screen, clock_date)
 
@@ -4470,14 +4589,7 @@ class MatrixDisplay:
                 title_width = max(0, due_x - HEADER_GAP - AGENDA_TITLE_X) if due else DISPLAY_WIDTH - AGENDA_TITLE_X
                 visible_chars = max(1, title_width // WEATHER_FONT_WIDTH)
 
-                for chunk_start in range(0, max(1, len(title)), 24):
-                    self._label(
-                        title_group,
-                        title[chunk_start:chunk_start + 24],
-                        0xFFFFFF,
-                        chunk_start * WEATHER_FONT_WIDTH,
-                        0,
-                    )
+                self._todoist_title_bitmap(title_group, title)
                 row_group.append(title_group)
 
                 # Masks are fixed children of the row. Only title_group.x and
@@ -4492,10 +4604,7 @@ class MatrixDisplay:
                         AGENDA_ROW_HEIGHT,
                     )
                 self._mask(row_group, 0, -3, AGENDA_TITLE_X, AGENDA_ROW_HEIGHT)
-                self._label(row_group, when, 0xFFFFFF, 0, 0)
-                if due:
-                    due_color = 0xFF3300 if due == "OVERDUE" else 0xFFFFFF
-                    self._label(row_group, due, due_color, due_x, 0)
+                self._todoist_row_fields_bitmap(row_group, when, due, due_x)
 
                 row_group.y = 64
                 root.append(row_group)

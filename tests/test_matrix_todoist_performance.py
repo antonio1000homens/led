@@ -891,6 +891,79 @@ class MatrixTodoistPerformanceTests(unittest.TestCase):
             self.assertLess(title_group.x, initial_x)
             self.assertEqual(tuple(label.text for label in title_group), labels)
 
+    def test_todoist_long_titles_use_compact_one_bit_bitmap_when_glyphs_are_available(self):
+        class GlyphBitmap:
+            def __getitem__(self, key):
+                x, y = key
+                return (x + y) % 2 == 0
+
+        class Glyph:
+            width = 3
+            height = 4
+            dx = 0
+            dy = 0
+            shift_x = 6
+            bitmap = GlyphBitmap()
+
+        class Font:
+            ascent = 8
+
+            def load_glyphs(self, _characters):
+                pass
+
+            def get_glyph(self, _codepoint):
+                return Glyph()
+
+        with patch.dict(sys.modules, fake_modules()):
+            display = led_display.MatrixDisplay()
+            display.font = Font()
+            screen = todoist_screen(1)
+            screen["events"][0]["title"] = "A" * 140
+            screen["events"][0]["start"] = "2026-09-19"
+
+            display.show(screen, clock_time="19:40", clock_date="2026-09-20", phase=0)
+            _, title_group, _, _ = display._todoist_rows[0]
+
+            self.assertEqual(len(title_group), 1)
+            title_tile = title_group[0]
+            self.assertIsInstance(title_tile, FakeTileGrid)
+            self.assertEqual(title_tile.bitmap.colors, 2)
+            self.assertEqual(
+                title_tile.bitmap.width,
+                120 * led_display.WEATHER_FONT_WIDTH + 19 * 6 + 3,
+            )
+            self.assertEqual(title_tile.bitmap.height, 4)
+            self.assertEqual(title_tile.pixel_shader[1], 0xFFFFFF)
+            self.assertIn(0, title_tile.pixel_shader.transparent)
+            self.assertGreater(len(title_tile.bitmap.values), 0)
+            expected_pixels = set()
+            for index in range(140):
+                x = ((index // 24) * 24 * led_display.WEATHER_FONT_WIDTH
+                     + (index % 24) * 6)
+                for y in range(4):
+                    for glyph_x in range(3):
+                        if (glyph_x + y) % 2 == 0:
+                            expected_pixels.add((x + glyph_x, y))
+            self.assertEqual(set(title_tile.bitmap.values), expected_pixels)
+            row_group = display._todoist_rows[0][0]
+            row_fields = next(
+                child for child in row_group
+                if isinstance(child, FakeTileGrid) and child.bitmap.colors == 3
+            )
+            self.assertEqual(row_fields.pixel_shader[1], 0xFFFFFF)
+            self.assertEqual(row_fields.pixel_shader[2], 0xFF3300)
+            self.assertIn(1, row_fields.bitmap.values.values())
+            self.assertIn(2, row_fields.bitmap.values.values())
+            red_pixels = [
+                x + row_fields.x
+                for (x, _y), value in row_fields.bitmap.values.items()
+                if value == 2
+            ]
+            self.assertEqual(
+                min(red_pixels),
+                led_display._right_aligned_x("OVERDUE", led_display.DISPLAY_WIDTH),
+            )
+
     def test_boundary_sleep_uses_earliest_header_event(self):
         with patch.dict(sys.modules, fake_modules()):
             display = led_display.MatrixDisplay()
