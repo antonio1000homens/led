@@ -168,6 +168,9 @@ repeat and review. They cannot be attributed to the candidate because the
 input payload and active screen mix differ from the control. The successful
 lifecycle logs verify that the corrected hooks ran, but don't establish a
 memory or pacing improvement.
+The maximum gap appeared immediately after an MQTT reconnect override during
+the initial connection outage; that correlation is suggestive, not proof of
+cause.
 
 At 2026-12-28 22:39 UTC, the owner visually checked the board running the
 corrected 2-bit candidate and reported that colours and brightness looked
