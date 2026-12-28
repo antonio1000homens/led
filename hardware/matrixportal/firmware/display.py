@@ -1277,8 +1277,8 @@ def _hp_printer_layout(screen):
     days = screen.get("days_to_cycle")
     delta = screen.get("delta_pages")
     daily = reason == "daily" or screen.get("kind") == "hp_printer"
-    detail = ("{} DAYS LEFT".format(days) if type(days) is int and days >= 0
-              else "DAILY STATUS") if daily else (
+    detail = (("RENEW TODAY" if days == 0 else "RENEW IN {}D".format(days))
+              if type(days) is int and days >= 0 else "RENEW ?") if daily else (
         "+{} PRINTED".format(delta) if reason == "printed" and type(delta) is int else
         {"low_balance": "LOW ALLOWANCE", "exhausted": "PAGES EXHAUSTED",
          "overprint": "OVERPRINT", "renewed": "ALLOWANCE RENEWED",

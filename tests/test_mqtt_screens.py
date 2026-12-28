@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from mqtt_screens import MqttScreenState, _epoch, electricity_metric_status
+from mqtt_screens import MqttScreenState, _days_until_date, _epoch, electricity_metric_status
 from screen_client import ScreenRotation
 
 
@@ -282,8 +282,7 @@ class MqttScreenStateTests(unittest.TestCase):
             "low_threshold": 40, "overprint_pages": None, "status": "exhausted", "stale": True,
         }
         value = {"schema_version": 1, "event": "upsert",
-                 "published_at": "2099-01-01T12:00:00Z",
-                 "expires_at": "2099-01-01T15:00:00Z", "source": "homeassistant",
+                 "published_at": "2099-01-01T12:00:00Z", "source": "homeassistant",
                  "screen": screen}
         self.assertTrue(self.state.accept("led/screens/hp-printer", value, self.now))
         unknown = dict(screen, monthly_remaining=None, total_remaining=None)
@@ -309,10 +308,82 @@ class MqttScreenStateTests(unittest.TestCase):
         }
         self.assertTrue(self.state.accept("led/screens/hp-printer", {
             "schema_version": 1, "event": "upsert", "published_at": "2099-01-01T12:00:00Z",
-            "expires_at": "2099-01-01T15:00:00Z", "source": "homeassistant", "screen": screen,
+            "source": "homeassistant", "screen": screen,
         }, self.now))
         self.assertEqual(len(self.state.screens(self.now)), 1)
-        self.assertEqual(self.state.effective_screens(self.now, "2099-01-01")[0]["kind"], "hp_printer")
+        effective = self.state.effective_screens(self.now, "2099-01-01")[0]
+        self.assertEqual(effective["kind"], "hp_printer")
+        self.assertEqual(effective["days_to_cycle"], 1)
+        self.assertEqual(self.state.screens(self.now)[0]["days_to_cycle"], 1)
+
+    def test_hp_countdown_uses_synchronized_london_calendar_date(self):
+        screen = {
+            "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
+            "duration_seconds": 10, "source": "homeassistant",
+            "status_at": "2028-02-26T12:00:00Z", "counter_read_at": None,
+            "period_start": "2028-01-30", "renewal_date": "2028-02-29",
+            "monthly_allowance": 50, "monthly_remaining": 48,
+            "rollover_remaining": 2, "total_remaining": 50,
+            "low_threshold": 40, "overprint_pages": None, "days_to_cycle": 99,
+            "status": "ok", "stale": False,
+        }
+        self.assertTrue(self.state.accept("led/screens/hp-printer", {
+            "schema_version": 1, "event": "upsert", "published_at": screen["status_at"],
+            "source": "homeassistant", "screen": screen,
+        }, self.now))
+        for today, expected in (("2028-02-26", 3), ("2028-02-27", 2),
+                                ("2028-02-28", 1), ("2028-02-29", 0)):
+            effective = self.state.effective_screens(self.now, today)[0]
+            self.assertEqual(effective["days_to_cycle"], expected, today)
+            self.assertEqual(effective["renewal_date"], "2028-02-29")
+        # Presentation copies carry the recalculated value; stored MQTT data
+        # retains the source value and is never rewritten by the display path.
+        self.assertEqual(self.state.screens(self.now)[0]["days_to_cycle"], 99)
+
+    def test_hp_countdown_handles_month_ends_dst_and_invalid_or_past_dates(self):
+        cases = (
+            ("2026-02-01", "2026-01-31", 1),
+            ("2028-03-01", "2028-02-28", 2),
+            ("2026-03-30", "2026-03-28", 2),  # UK spring clock change.
+            ("2026-10-26", "2026-10-24", 2),  # UK autumn clock change.
+            ("2026-03-30", "2026-03-31", None),
+            ("not-a-date", "2026-03-30", None),
+            ("2026-04-31", "2026-03-30", None),
+            ("2026-03-30", "unknown", None),
+            (None, "2026-03-30", None),
+        )
+        for target, today, expected in cases:
+            with self.subTest(target=target, today=today):
+                self.assertEqual(_days_until_date(target, today), expected)
+
+    def test_hp_countdown_is_unknown_without_a_valid_cached_date_or_clock(self):
+        screen = {
+            "id": "hp-printer", "kind": "hp_printer", "title": "HP INSTANT INK",
+            "duration_seconds": 10, "source": "homeassistant",
+            "status_at": "2099-01-01T12:00:00Z", "counter_read_at": None,
+            "period_start": None, "monthly_allowance": 50,
+            "monthly_remaining": 48, "rollover_remaining": 2, "total_remaining": 50,
+            "low_threshold": 40, "overprint_pages": None, "days_to_cycle": 3,
+            "status": "ok", "stale": False,
+        }
+        for change, today in (({"renewal_date": None}, "2099-01-01"),
+                              ({}, "not-a-date")):
+            state = MqttScreenState()
+            payload_screen = dict(screen, **change)
+            self.assertTrue(state.accept("led/screens/hp-printer", {
+                "schema_version": 1, "event": "upsert",
+                "published_at": "2099-01-01T12:00:00Z", "source": "homeassistant",
+                "screen": payload_screen,
+            }, self.now))
+            effective = state.effective_screens(self.now, today)[0]
+            self.assertIsNone(effective["days_to_cycle"])
+
+        state = MqttScreenState()
+        malformed = dict(screen, renewal_date="2099-02-30")
+        self.assertFalse(state.accept("led/screens/hp-printer", {
+            "schema_version": 1, "event": "upsert", "published_at": screen["status_at"],
+            "source": "homeassistant", "screen": malformed,
+        }, self.now))
 
 
 if __name__ == "__main__":
