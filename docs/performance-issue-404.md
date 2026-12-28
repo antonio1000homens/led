@@ -315,18 +315,40 @@ not a matched A/B or proof of improvement. The capture did not exercise an
 inactive HP printer eviction because the HP screen remained among the eligible
 screens. The HP release path is covered by the deterministic lifecycle test.
 
+### Visible Today state follow-up (`68372d7`)
+
+A field audit found that evicting an inactive Today scene could clear the date
+palette and column sweep state while the same Today root remained visible as
+the maintenance screen. Commit `68372d7` preserves those references while the
+Today group is the display root, and clears them after another root replaces
+it. A deterministic regression test covers both transitions.
+
+The updated head was uploaded to the board after CI passed. All 38 application
+files passed SHA-256 readback, and the uploader resumed `code.py`. A 30-second
+serial capture has SHA-256
+`45ebb26358f2ca6e367716157acd37ff1de2c2d6812867a1c4c18c25b60d9a87`. It
+recorded a visible Today maintenance presentation, an `SCENE HEAP` collection
+that evicted Todoist and rail, followed by a successful Electricity
+presentation. No error marker appeared. This confirms normal screen
+presentations after the update; it does not prove that the visible Today date
+animation continues correctly. A fresh owner visual check is pending.
+
+The board-local bit-depth setting was not part of the upload and remained at
+the previously verified 2-bit value. The matched A/B, mixed-screen soak, and
+24-hour soak remain pending.
+
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
   shared object identity, cache bounds, lifecycle pins/pairs, and football
   clock/score updates.
-- Full repository tests passed (894 tests), including 59 display-layout tests
+- Full repository tests passed (895 tests), including 60 display-layout tests
   and 11 matrix-runtime tests. CircuitPython compilation and staging passed;
-  CI passed on `370f844`.
+  CI passed on `68372d7`.
 - 2-bit current-master control and corrected-candidate observations are
   recorded above. Candidate-only post-GC heap values are now logged, but the
   matched post-GC comparison remains pending. The controlled identical-payload
   A/B, candidate follow-up visual review, mixed-screen soak, and 24-hour soak
-  also remain pending. The original corrected-candidate visual review was
-  positive; it predates `370f844` and does not cover the latest firmware or a
-  long soak.
+  also remain pending. The earlier corrected-candidate visual review was
+  positive but predates `68372d7`; a fresh check of the Today animation and
+  current visuals is pending.
