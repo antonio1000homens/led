@@ -363,7 +363,7 @@ timer_states = {
     "hall-alexa": TimerState("hall-alexa"),
 }
 oven_timer = OvenTimerState()
-kitchen_timer = OvenTimerState("oven-kitchen", "kitchen", "Kitchen Timer", "kitchen")
+kitchen_timer = OvenTimerState("oven-kitchen", "kitchen", "Kitchen Timer", "kitchen", allow_preheat=False)
 timer_rotation = TimerRotation()
 timer_rotation_resume = None
 timer_visible_id = None
@@ -1300,7 +1300,8 @@ while True:
             "kind": "alexa_timer",
             "state": active_timer["state"],
         }
-        candidate_phase = float(now) if active_timer["state"] == "running" else 0.0
+        candidate_phase = (float(now) if active_timer["state"] in ("running", "preheating")
+                           else 0.0)
     elif active_football_screen is not None and not flash.active(now):
         candidate = active_football_screen
         candidate_phase = elapsed_seconds(active_football_started)
@@ -1704,8 +1705,11 @@ while True:
                 "theme": active_timer.get("theme"),
                 "theme_status": active_timer.get("theme_status"),
                 "completion_elapsed_seconds": active_timer.get("completion_elapsed_seconds", 0),
+                "preheat_active": active_timer.get("preheat_active", False),
+                "preheat_current": active_timer.get("preheat_current"),
+                "preheat_target": active_timer.get("preheat_target"),
             }
-            phase = (float(now) if active_timer["state"] == "running"
+            phase = (float(now) if active_timer["state"] in ("running", "preheating")
                      else active_timer.get("completion_elapsed_seconds", 0))
         elif timer_rotation_resume is not None:
             if football_rotation_resume is None:

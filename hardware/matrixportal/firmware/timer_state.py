@@ -5,6 +5,7 @@ MAX_TIMERS = 8
 MAX_LABEL_LENGTH = 40
 MAX_ID_LENGTH = 80
 MAX_DURATION_SECONDS = 7 * 24 * 60 * 60
+MAX_OVEN_PAYLOAD_CHARACTERS = 256
 COMPLETION_HOLD_SECONDS = 5
 UPSTREAM_STALE_AFTER_SECONDS = 600
 THEME_PENDING_TIMEOUT_SECONDS = 5
@@ -454,72 +455,124 @@ def select_timer(timer_states, now_epoch, now_monotonic=None):
 
 
 class OvenTimerState:
-    """Independent retained deadline; no guessed duration."""
-    def __init__(self, device="oven", timer_id="primary", label="Oven", theme="cooking"):
+    """Retained oven countdown and independent, persistent preheat snapshot."""
+    def __init__(self, device="oven", timer_id="primary", label="Oven", theme="cooking", allow_preheat=None):
         self.device = device
         self.timer_id = timer_id
         self.label = label
         self.theme = theme
+        self.allow_preheat = timer_id != "kitchen" if allow_preheat is None else allow_preheat
         self.ends_epoch = None
         self.ends_monotonic = None
+        self.preheat_active = False
+        self.preheat_current = None
+        self.preheat_target = None
         self.selection = {}
 
     def accept(self, payload, now_epoch, now_monotonic=None):
         import json
         try:
             if isinstance(payload, (str, bytes, bytearray)):
-                if len(payload) > 128:
+                if len(payload) > MAX_OVEN_PAYLOAD_CHARACTERS:
                     raise ValueError("oven payload too large")
                 if not isinstance(payload, str):
                     payload = payload.decode("utf-8")
                 payload = json.loads(payload)
-            if not isinstance(payload, dict) or set(payload) != {"state", "ends_at"}:
+            if not isinstance(payload, dict):
                 raise ValueError("invalid oven snapshot")
-            end = payload["ends_at"]
-            if payload["state"] == "idle" and end is None:
-                self.ends_epoch = self.ends_monotonic = None
-                return True, "accepted"
-            if payload["state"] != "active" or type(end) is not int or end < 1000000000:
-                raise ValueError("invalid oven deadline")
-            if now_epoch is not None and (end <= now_epoch or
-                                          end - now_epoch > MAX_DURATION_SECONDS):
+            allowed = {"state", "ends_at"}
+            if self.allow_preheat:
+                allowed.add("preheat")
+            if not set(payload).issubset(allowed) or not {"state", "ends_at"}.issubset(payload):
+                raise ValueError("invalid oven snapshot")
+            state, end = payload["state"], payload["ends_at"]
+            if state == "idle":
+                if end is not None:
+                    raise ValueError("idle oven snapshot requires null ends_at")
+            elif state == "active":
+                if type(end) is not int or end < 1000000000:
+                    raise ValueError("invalid oven deadline")
+            else:
+                raise ValueError("invalid oven state")
+
+            preheat = payload.get("preheat", {"active": False, "current": None, "target": None})
+            if (not isinstance(preheat, dict) or set(preheat) != {"active", "current", "target"}
+                    or type(preheat["active"]) is not bool):
+                raise ValueError("invalid oven preheat snapshot")
+            preheat_active = preheat["active"]
+            current, target = preheat["current"], preheat["target"]
+            if preheat_active:
+                if current is None or target is None:
+                    raise ValueError("active preheat requires current and target temperatures")
+                current = self._temperature(current, "current")
+                target = self._temperature(target, "target")
+            elif current is not None or target is not None:
+                raise ValueError("inactive preheat requires null temperatures")
+
+            # Validate the full structure first. An expired retained countdown
+            # is independently discarded, while valid preheat still restores.
+            if state == "active" and now_epoch is not None and end > now_epoch and end - now_epoch > MAX_DURATION_SECONDS:
                 return False, "expired_or_out_of_bounds"
-            if self.ends_epoch != end:
-                self.ends_epoch = end
-                self.ends_monotonic = None
+            if (state == "active" and now_epoch is not None and end <= now_epoch
+                    and "preheat" not in payload):
+                return False, "expired_or_out_of_bounds"
+            if state == "active" and (now_epoch is None or end > now_epoch):
+                if self.ends_epoch != end:
+                    self.ends_epoch = end
+                    self.ends_monotonic = None
+            else:
+                self.ends_epoch = self.ends_monotonic = None
+            self.preheat_active = preheat_active
+            self.preheat_current = current
+            self.preheat_target = target
             self.selected(now_epoch, now_monotonic)
             return True, "accepted"
-        except (ValueError, TypeError, UnicodeError) as error:
+        except (ValueError, TypeError, UnicodeError, OverflowError) as error:
             return False, str(error)
 
+    @staticmethod
+    def _temperature(value, name):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("{} temperature must be numeric".format(name))
+        value = float(value)
+        if value != value or value < -100 or value > 1000:
+            raise ValueError("{} temperature outside bounds".format(name))
+        return value
+
     def selected(self, now_epoch, now_monotonic=None):
-        if self.ends_epoch is None:
-            return None
-        if self.ends_monotonic is None:
-            if now_epoch is None:
-                return None
-            remaining = self.ends_epoch - int(now_epoch)
-            if remaining <= 0 or remaining > MAX_DURATION_SECONDS:
-                self.ends_epoch = None
-                return None
-            if now_monotonic is not None:
-                self.ends_monotonic = now_monotonic + remaining
-        else:
-            remaining = (self.ends_monotonic - now_monotonic
-                         if now_monotonic is not None else
-                         self.ends_epoch - int(now_epoch) if now_epoch is not None else 0)
-        if remaining <= 0:
-            self.ends_epoch = self.ends_monotonic = None
+        remaining = None
+        if self.ends_epoch is not None:
+            if self.ends_monotonic is None:
+                if now_epoch is None:
+                    remaining = None
+                else:
+                    remaining = self.ends_epoch - int(now_epoch)
+                    if remaining <= 0 or remaining > MAX_DURATION_SECONDS:
+                        self.ends_epoch = self.ends_monotonic = None
+                        remaining = None
+                    elif now_monotonic is not None:
+                        self.ends_monotonic = now_monotonic + remaining
+            else:
+                remaining = (self.ends_monotonic - now_monotonic
+                             if now_monotonic is not None else
+                             self.ends_epoch - int(now_epoch) if now_epoch is not None else None)
+            if remaining is not None and remaining <= 0:
+                self.ends_epoch = self.ends_monotonic = None
+                remaining = None
+        if remaining is None and not self.preheat_active:
             return None
         result = self.selection
         result["timer_id"] = self.timer_id
         result["device"] = self.device
-        result["state"] = "running"
+        result["state"] = "running" if remaining is not None else "preheating"
         result["remaining_seconds"] = remaining
         result["label"] = self.label
         result["theme"] = self.theme
         result["theme_status"] = "ready"
         result["progress"] = 0
+        result["preheat_active"] = self.preheat_active
+        result["preheat_current"] = self.preheat_current
+        result["preheat_target"] = self.preheat_target
         return result
 
 

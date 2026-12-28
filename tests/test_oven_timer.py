@@ -6,6 +6,87 @@ from flash_events import FlashState
 import settings
 
 class OvenTests(unittest.TestCase):
+    def test_unified_snapshot_combinations_and_legacy_payloads(self):
+        now = 1800000000
+        oven = OvenTimerState()
+        snapshots = (
+            ({"state":"idle", "ends_at":None,
+              "preheat":{"active":False,"current":None,"target":None}}, False, None),
+            ({"state":"idle", "ends_at":None,
+              "preheat":{"active":True,"current":85,"target":180}}, True, None),
+            ({"state":"active", "ends_at":now+120,
+              "preheat":{"active":False,"current":None,"target":None}}, False, 120),
+            ({"state":"active", "ends_at":now+120,
+              "preheat":{"active":True,"current":85.5,"target":180}}, True, 120),
+        )
+        for payload, preheating, remaining in snapshots:
+            self.assertTrue(oven.accept(payload, now, 10)[0])
+            selected = oven.selected(now, 10)
+            self.assertEqual(selected is not None, preheating or remaining is not None)
+            if selected is not None:
+                self.assertEqual(selected["preheat_active"], preheating)
+                self.assertEqual(selected["remaining_seconds"], remaining)
+        self.assertTrue(oven.accept({"state":"active", "ends_at":now+90}, now, 20)[0])
+        self.assertFalse(oven.selected(now, 20)["preheat_active"])
+        self.assertTrue(oven.accept({"state":"idle", "ends_at":None}, now, 21)[0])
+        self.assertIsNone(oven.selected(now, 21))
+
+    def test_preheat_persists_independently_and_updates_do_not_reset_countdown(self):
+        now = 1800000000
+        oven = OvenTimerState()
+        first = {"state":"active", "ends_at":now+300,
+                 "preheat":{"active":True,"current":80,"target":180}}
+        self.assertTrue(oven.accept(first, now, 10)[0])
+        self.assertEqual(oven.selected(now, 10)["remaining_seconds"], 300)
+        second = dict(first, preheat={"active":True,"current":85,"target":180})
+        self.assertTrue(oven.accept(second, now+30, 40)[0])
+        selected = oven.selected(now+30, 40)
+        self.assertEqual(selected["remaining_seconds"], 270)
+        self.assertEqual(selected["preheat_current"], 85.0)
+        self.assertTrue(oven.accept({"state":"idle", "ends_at":None,
+            "preheat":{"active":True,"current":95,"target":180}}, now+31, 41)[0])
+        self.assertEqual(oven.selected(None, 42)["preheat_target"], 180.0)
+        self.assertTrue(oven.accept({"state":"idle", "ends_at":None,
+            "preheat":{"active":False,"current":None,"target":None}}, now+32, 42)[0])
+        self.assertIsNone(oven.selected(now+32, 42))
+
+    def test_expired_retained_countdown_does_not_block_preheat_and_invalid_keeps_state(self):
+        now = 1800000000
+        oven = OvenTimerState()
+        self.assertTrue(oven.accept({"state":"active", "ends_at":now+60,
+            "preheat":{"active":True,"current":80,"target":180}}, now, 0)[0])
+        expired = {"state":"active", "ends_at":now-1,
+                   "preheat":{"active":True,"current":90,"target":180}}
+        self.assertTrue(oven.accept(expired, now, 1)[0])
+        self.assertIsNone(oven.ends_epoch)
+        self.assertEqual(oven.selected(None, 1)["preheat_current"], 90.0)
+        invalid = {"state":"idle", "ends_at":None,
+                   "preheat":{"active":True,"current":True,"target":180}}
+        self.assertFalse(oven.accept(invalid, now, 2)[0])
+        self.assertEqual(oven.selected(None, 2)["preheat_current"], 90.0)
+        self.assertTrue(oven.accept({"state":"active","ends_at":now-1,
+            "preheat":{"active":False,"current":None,"target":None}}, now, 3)[0])
+        self.assertIsNone(oven.selected(now, 3))
+
+    def test_preheat_validation_size_clock_gate_and_kitchen_isolation(self):
+        now = 1800000000
+        oven = OvenTimerState()
+        payload = '{"state":"active","ends_at":%d,"preheat":{"active":true,"current":85,"target":180}}' % (now+60)
+        self.assertTrue(oven.accept(payload, None, 0)[0])
+        self.assertEqual(oven.selected(None, 1)["state"], "preheating")
+        self.assertEqual(oven.selected(now, 2)["remaining_seconds"], 60)
+        self.assertFalse(oven.accept(" " * 257, now, 3)[0])
+        for bad in (
+            {"state":"idle","ends_at":now},
+            {"state":"active","ends_at":True,"preheat":{"active":False,"current":None,"target":None}},
+            {"state":"idle","ends_at":None,"preheat":{"active":False,"current":85,"target":None}},
+            {"state":"idle","ends_at":None,"preheat":{"active":True,"current":float("inf"),"target":180}},
+        ):
+            self.assertFalse(oven.accept(bad, now, 3)[0])
+        kitchen = OvenTimerState("oven-kitchen", "kitchen", "Kitchen Timer", "kitchen", allow_preheat=False)
+        self.assertFalse(kitchen.accept({"state":"idle","ends_at":None,
+            "preheat":{"active":True,"current":85,"target":180}}, now, 0)[0])
+
     def test_default_oven_topic_is_explicit_and_separate_from_alexa(self):
         self.assertEqual(settings.MQTT_TIMER_TOPIC, "led/timer/+")
         self.assertEqual(settings.MQTT_OVEN_TIMER_TOPIC, "led/timers/oven")
@@ -114,6 +195,22 @@ class OvenTests(unittest.TestCase):
         self.assertEqual(pick(6), "b")
         self.assertEqual(pick(12), "primary")
         self.assertEqual(pick(18), "a")
+
+    def test_preheat_only_uses_fair_primary_oven_rotation_slot(self):
+        now = 1800000000
+        alexa = TimerState("living-room-alexa")
+        alexa.accept({"schema_version":1,"event":"upsert","source":"homeassistant",
+                      "device":"living-room-alexa","published_at":"2027-01-15T08:00:00Z",
+                      "timers":[{"timer_id":"a","state":"paused","remaining_seconds":90}]}, now, 0)
+        oven = OvenTimerState()
+        self.assertTrue(oven.accept({"state":"idle","ends_at":None,
+            "preheat":{"active":True,"current":80,"target":180}}, None, 0)[0])
+        rotation = TimerRotation()
+        pick = lambda sec: rotation.select({"living-room-alexa":alexa}, oven,
+            now+sec, sec, now+sec)
+        self.assertEqual(pick(0)["timer_id"], "a")
+        self.assertEqual(pick(6)["state"], "preheating")
+        self.assertEqual(pick(12)["timer_id"], "a")
 
     def test_sprite_fits(self):
         self.assertTrue(all(c in OVEN_SYMBOLS for row in OVEN_ROWS for c in row))

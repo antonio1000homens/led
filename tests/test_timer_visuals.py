@@ -387,6 +387,27 @@ class TimerVisualTests(unittest.TestCase):
             self.assertIs(renderer.display.root_group, oven_group)
             self.assertIn(wordmark, oven_group)
 
+            renderer._show_alexa_timer({
+                "kind": "alexa_timer", "theme": "cooking",
+                "remaining_seconds": 119, "state": "running",
+                "preheat_active": True, "preheat_current": 85,
+                "preheat_target": 180,
+            }, 2)
+            both_group = renderer.display.root_group
+            labels = [item for item in both_group if hasattr(item, "text")]
+            self.assertEqual([item.text for item in labels], ["85/180C"])
+            self.assertTrue(renderer._timer_clock_bitmap.data)
+            self.assertEqual(len(renderer._oven_waves), 3)
+            renderer._show_alexa_timer({
+                "kind": "alexa_timer", "theme": "cooking",
+                "remaining_seconds": None, "state": "preheating",
+                "preheat_active": True, "preheat_current": 90,
+                "preheat_target": 200,
+            }, 3)
+            labels = [item for item in renderer.display.root_group if hasattr(item, "text")]
+            self.assertEqual([item.text for item in labels], ["90/200C"])
+            self.assertIsNone(renderer._timer_clock_bitmap)
+
     @unittest.skipUnless(shutil.which("node"), "Node.js needed for simulator parity")
     def test_simulator_and_firmware_geometry_agree(self):
         html = (ROOT / "simulator/index.html").read_text()
