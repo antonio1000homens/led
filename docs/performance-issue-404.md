@@ -281,18 +281,52 @@ disconnected. That run has no valid workload or performance measurements and
 is not an A/B result. The original board URL, `http://led.alf-broadcast.co.uk`,
 was restored and read back. The corrected candidate was then re-uploaded with
 all 38 files verified; it fetched the production API successfully with HTTP
-200 and 16 screens. The board is currently running that candidate at 2-bit.
+200 and 16 screens. The board is currently running the latest candidate at
+2-bit; see the latest capture below.
+
+### Latest candidate capture (`370f844`, candidate-only)
+
+After the HP printer scene lifecycle fix, commit `370f844` was staged and
+uploaded to the same board. The uploader verified all 38 application files by
+SHA-256 readback, resumed `code.py`, and a 30-second startup/runtime serial
+check showed an HTTP 200 response with 16 screens, lifecycle eviction, a
+post-GC heap record, and successful Today and Electricity presentations. The
+board-local bit-depth setting was not part of the upload and remained at the
+previously verified 2-bit value.
+
+A subsequent five-minute candidate-only serial capture has SHA-256
+`d915fdfaf4346e4bcbede0f21c496f1329a4d2af7e9b302e3a86d03a2c642ff3`. It
+recorded eleven successful presentations, including HP printer, Today, train,
+rail, calendar, football, Scouts, and maintenance; seven HTTP 200 fetches in
+0.779–0.927 seconds; and four MQTT poll summaries with zero connection
+failures. No traceback, `ERROR`, or `FAIL` line appeared.
+
+- Nine `SCENE HEAP` records each reported 15 eligible screens and no evictions.
+  Reclaimed bytes ranged from 18,080 to 1,203,024, with collections lasting
+  96–142 ms.
+- Sampled heap low-water was 153,824 bytes. The cold rail build took 438 ms,
+  dropped free heap by 136,480 bytes, and reached first refresh 473 ms after
+  build start; that refresh took 31 ms.
+- Eight rail frame gaps exceeded 200 ms; the maximum was 767 ms.
+
+This checks that the latest code starts, presents the sampled production
+screens, and emits lifecycle telemetry. It is a candidate-only observation,
+not a matched A/B or proof of improvement. The capture did not exercise an
+inactive HP printer eviction because the HP screen remained among the eligible
+screens. The HP release path is covered by the deterministic lifecycle test.
 
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
   shared object identity, cache bounds, lifecycle pins/pairs, and football
   clock/score updates.
-- Full repository tests passed (891 tests), along with CircuitPython
-  compilation and firmware staging.
+- Full repository tests passed (894 tests), including 59 display-layout tests
+  and 11 matrix-runtime tests. CircuitPython compilation and staging passed;
+  CI passed on `370f844`.
 - 2-bit current-master control and corrected-candidate observations are
   recorded above. Candidate-only post-GC heap values are now logged, but the
   matched post-GC comparison remains pending. The controlled identical-payload
   A/B, candidate follow-up visual review, mixed-screen soak, and 24-hour soak
   also remain pending. The original corrected-candidate visual review was
-  positive; it does not cover the follow-up capture or long soak.
+  positive; it predates `370f844` and does not cover the latest firmware or a
+  long soak.
