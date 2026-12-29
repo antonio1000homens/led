@@ -914,3 +914,13 @@ with a 317 ms gap. Rail pacing totals 169 gaps above 200 ms, twenty-one above
 500 ms, and sixteen above 1,000 ms; maximum remains 1,400 ms. No error markers
 were present. These candidate-only events reinforce that matched control is
 needed to attribute regressions; the physical A/B remains pending.
+
+Follow-up at 07:06:14 UTC: the capture remained live with 672 successful
+presentations, 410 successful fetches, and 317 MQTT poll summaries. A seventh
+critical-heap collection during rail motion occurred at 07:05:31; it took
+127 ms, raised free heap from 196,208 to 1,156,096 bytes, and was followed by
+a 256 ms frame gap at 07:05:38. The 07:06:03 maintenance collection had 15
+eligible screens and no evictions; free heap rose from 403,408 to 1,150,032
+bytes (746,624 reclaimed in 153 ms). Rail pacing totals 175 gaps above
+200 ms, twenty-one above 500 ms, and sixteen above 1,000 ms; maximum remains
+1,400 ms. No error markers were present; this is candidate-only evidence.
