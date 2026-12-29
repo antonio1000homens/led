@@ -308,13 +308,14 @@ def resume_application(
         serial.close()
     if expected_identity is not None:
         identity_lines = [
-            line for line in "".join(startup_output).splitlines()
-            if line.startswith("MATRIX BUILD ID ")
+            line.partition("MATRIX BUILD ID ")[2]
+            for line in "".join(startup_output).splitlines()
+            if "MATRIX BUILD ID " in line
         ]
         commit, manifest_hash = expected_identity
         if not any(
-            "commit={}".format(commit) in line
-            and "source_manifest_sha256={}".format(manifest_hash) in line
+            "commit={} ".format(commit) in line
+            and "source_manifest_sha256={} ".format(manifest_hash) in line
             for line in identity_lines
         ):
             raise RuntimeError("startup build identity did not match the staged firmware")

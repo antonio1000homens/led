@@ -87,6 +87,30 @@ class UploadFirmwareTests(unittest.TestCase):
                     expected_identity=("abc123", "wrong"),
                 )
 
+    def test_resume_accepts_runtime_identity_after_terminal_control_prefix(self):
+        class Serial:
+            def __init__(self, host, password):
+                del host, password
+
+            def send_text(self, value):
+                del value
+
+            def read_text(self, timeout):
+                del timeout
+                return [
+                    "\x1b[2K\x1b[0G\nMATRIX BUILD ID commit=abc123 dirty=False "
+                    "source_manifest_sha256=def456 bit_depth=2"
+                ]
+
+            def close(self):
+                pass
+
+        with patch.object(MODULE, "WebWorkflowSerial", Serial):
+            MODULE.resume_application(
+                "http://board.local", "secret", capture_seconds=0,
+                expected_identity=("abc123", "def456"),
+            )
+
     def test_upload_and_readback_hash(self):
         with tempfile.TemporaryDirectory() as directory:
             stage = Path(directory)
