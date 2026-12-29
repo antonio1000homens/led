@@ -987,3 +987,14 @@ gap. No `Traceback`, `ERROR`, or `FAIL` markers appeared. Rail pacing now
 totals 197 gaps above 200 ms, twenty-four above 500 ms, and nineteen above
 1,000 ms (1,400 ms maximum). This remains candidate-only evidence pending
 matched physical control.
+
+At 07:39:45 UTC, the capture had 740 successful presentations, 453
+successful fetches, and 350 MQTT poll summaries. Two consecutive maintenance
+collections at 07:38:45 and 07:39:04 reclaimed 878,848 and 682,528 bytes in
+153 ms each, with no scene evictions. Free heap after collection was 1,158,336
+and 1,158,448 bytes; both values remain within the full soak's observed
+post-GC range of 1,051,504–1,198,352 bytes across 504 records. The latest
+inventory returned to 1,196 display objects and 41,292 bytes of bitmap
+payload, consistent with earlier candidate inventories. This distinguishes
+large transient allocations from retained heap for these samples; it is still
+candidate-only evidence and does not provide the matched baseline comparison.
