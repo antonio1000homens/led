@@ -577,3 +577,18 @@ portion's cause. This pacing evidence needs matched control data and further
 review before attributing it to the candidate. No additional serial timestamp
 gap, traceback, `ERROR`, or `FAIL` marker appeared through 04:15:15 UTC. The
 24-hour run continues; matched A/B remains pending per owner instruction.
+
+### Review note on the MQTT-correlated telemetry gap
+
+The 182-second gap is close to the firmware's configured 180-second
+`MQTT_KEEP_ALIVE_SECONDS`. The final serial marker is
+`MQTT disconnected type=MMQTTException`, followed by a successful MQTT
+reconnect and normal rotation. This timing makes a keepalive/PINGRESP timeout a
+plausible explanation for the long pause, but it is not proven: the logger
+records only the exception class, the installed MiniMQTT library version and
+exception message were not captured, and the normal `max_poll_ms` summary
+excludes a poll that exits through the exception path. Do not treat the
+post-gap `max_poll_ms=79` as evidence that the failing poll was short. The
+current run has not repeated the gap through 04:15 UTC. A future reproduction
+needs exception text and elapsed time on the failing MQTT poll to distinguish
+broker/network timeout from other application or serial-capture causes.
