@@ -482,17 +482,20 @@ UTC in `/tmp/led-404-candidate-24h-serial.log` and is still running. The prior
 `1f9d75b` capture remains a 63-minute partial run, not the current candidate's
 soak. Matched A/B and owner visual confirmation remain pending.
 
-At the 01:58:42 UTC checkpoint (about thirteen minutes into the current-candidate
+At the 02:01:56 UTC checkpoint (about sixteen minutes into the current-candidate
 soak), maintenance records reported 15 eligible screens and `evicted=none`;
 fetches continued to return HTTP 200 and the MQTT poll summaries reported zero
 connection failures. The object inventory rose from 1,131 to
 1,149 during scene warm-up, then held at 1,149 objects (109 Groups, 69 Labels,
 709 TileGrids, 133 Bitmaps, 129 Palettes) with 38,076 Bitmap payload bytes for
-eight consecutive post-GC records from 01:54:14 through 01:58:42 UTC. Collection
-took 143–145 ms in those eight records; post-GC free heap was 1,193,584–1,194,192
-bytes. No `Traceback`, `ERROR`, or `FAIL` marker has appeared in this capture.
-This is a short warm-up checkpoint, not evidence of 24-hour stability or a
-matched heap improvement; the soak remains in progress.
+eleven consecutive post-GC records from 01:54:14 through 02:01:56 UTC. Collection
+took 143–145 ms in those records; post-GC free heap ranged from 1,178,816 to
+1,195,392 bytes. During a weather screen, the heap trace briefly reported 269,456
+free bytes and the screen ended at 540,352 bytes free; the next maintenance GC
+reclaimed 103,296 bytes and returned free heap to 1,192,224 bytes without an
+inventory change. No `Traceback`, `ERROR`, or `FAIL` marker has appeared in this
+capture. This is a short warm-up checkpoint, not evidence of 24-hour stability
+or a matched heap improvement; the soak remains in progress.
 
 ## Verification state
 
