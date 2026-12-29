@@ -1057,6 +1057,17 @@ sample was 1,144,432 bytes. The latest display inventory was 1,228 objects
 and 42,396 bitmap payload bytes. No error markers appeared. The recurring
 motion-GC stalls remain candidate-only observations pending matched control.
 
+At 08:21:45 UTC, the capture had 824 successful screen presentations, 507
+successful fetches, and 392 MQTT poll summaries. The display inventory had
+565 snapshots with 1,125–1,275 unique objects (median 1,192); hourly median
+object counts rose from 1,149 in the first hour to 1,226 in the latest
+partial hour. Median bitmap payload by hour was 38,132, 39,824, 41,040,
+41,236, 41,936, 42,272, and 41,628 bytes. Lifecycle diagnostics currently
+report 15 retained owners, 12 cumulative evictions, and one or two builds per
+report interval. Object count and bitmap payload vary with screen mix and do
+not measure total heap; the upward object-count trend merits continued
+observation and is not enough to establish a leak. No error markers appeared.
+
 At 08:11:12 UTC, the same capture had 801 successful screen presentations,
 493 successful fetches, and 382 MQTT poll summaries. The post-GC heap sample
 grew to 549 collections; its overall median was 1,161,072 bytes. Hourly
