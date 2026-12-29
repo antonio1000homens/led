@@ -354,11 +354,13 @@ later summaries.
   not include a cold rail build.
 
 This workload differed from the earlier `370f844` candidate capture, which
-showed 11 presentations and 96–142 ms maintenance collections. The difference
-is not a matched comparison: the screen mix, retained scene count, and timing
-differed, and the new capture included more eligible screens and an HP flash
-screen. It is a candidate-only observation and does not establish a regression
-or improvement. The matched A/B remains pending per owner instruction.
+showed nine distinct presentation IDs, a maximum of 11 retained scene owners,
+and 96–142 ms maintenance collections. The new capture showed twelve distinct
+presentation IDs and 15 retained scene owners. Its greater retained-owner
+count is a plausible contributor to the longer collections, but the screen
+mix and timing differ, so this is not a matched comparison and does not
+establish a cause, regression, or improvement. The matched A/B remains pending
+per owner instruction.
 
 ## Verification state
 
