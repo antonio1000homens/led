@@ -125,7 +125,7 @@ class RuntimeModeTests(unittest.TestCase):
         self.assertLess(heap_after, heap_record)
         self.assertIn("free_after_gc={}", code[heap_record:])
         self.assertLess(heap_record, memory_inventory)
-        self.assertIn("SCENE DISPLAY MEMORY groups={}", code[memory_inventory:])
+        self.assertIn("SCENE DISPLAY MEMORY objects={} groups={}", code[memory_inventory:])
 
         fetch_update = code.rindex("rotation.update_sources(")
         fetch_evict = code.index("evict_scenes(scheduled_screens, pinned_scene_kinds)", fetch_update)

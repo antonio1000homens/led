@@ -1459,8 +1459,9 @@ while True:
                     try:
                         display_memory = memory_reporter()
                         print(
-                            "SCENE DISPLAY MEMORY groups={} labels={} tilegrids={} "
+                            "SCENE DISPLAY MEMORY objects={} groups={} labels={} tilegrids={} "
                             "bitmaps={} palettes={} bitmap_payload_bytes={}".format(
+                                display_memory.get("display_objects"),
                                 display_memory.get("groups"),
                                 display_memory.get("labels"),
                                 display_memory.get("tilegrids"),
