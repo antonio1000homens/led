@@ -617,3 +617,33 @@ cold builds. Across these seven builds, build duration was 308–544 ms and
 scene-ready-to-first-refresh was 356–593 ms. This is a transition-time pattern,
 but matched control remains necessary to assess regression. The 24-hour run is
 still in progress.
+
+### Three-hour current-candidate checkpoint (04:45:47 UTC)
+
+The owner-authorized current-candidate soak passed three hours at 04:45:46 UTC.
+The live serial capture remains active. Through 04:45:47 UTC it recorded 388
+successful presentations across all 16 screen kinds, 231 successful HTTP
+fetches, and 177 MQTT poll summaries. Every recorded `SCREEN OK` reported
+`refresh=True` and `root_set=True`. The only serial timestamp gap remains
+04:04:39–04:07:41 UTC, which contained one `MMQTTException` disconnect;
+rotation resumed and MQTT resubscribed. No further disconnect, traceback,
+`ERROR`, or `FAIL` marker appeared by this checkpoint. The cause of that
+single 182-second gap remains unconfirmed; the configured 180-second MQTT
+keepalive is a plausible correlation, not proof.
+
+Across 123 lifecycle reports, retained owners were 14 in 62 reports and 15
+in 61; cumulative evictions remained 12 in all 123. The 260 post-GC inventory
+records ranged from 1,125 to 1,256 display objects, with the latest at 1,233
+(126 Groups, 72 Labels, 747 TileGrids, 146 Bitmaps, 142 Palettes, and 41,264
+row-aligned Bitmap payload bytes). Across those 260 collections, free heap
+after GC ranged from 1,051,504 to 1,198,352 bytes, reclaimed bytes from
+6,272 to 987,520, and duration from 117 to 158 ms. These are candidate-only
+observations and do not establish the required matched retained-heap change.
+
+The capture has 70 rail frame-gap records above 200 ms, seven above 500 ms,
+and two above 1,000 ms; the maximum is 1,035 ms. All seven above 500 ms
+coincided with first rail frames after cold builds (308–544 ms build duration,
+356–593 ms scene-ready-to-first-refresh, 24–29 ms refresh). Matched control
+is still needed to decide whether cold-transition or active-rail pacing
+regressed. The three-hour candidate soak does not replace the 24-hour gate;
+matched physical A/B remains pending per owner instruction.
