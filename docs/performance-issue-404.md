@@ -647,3 +647,13 @@ coincided with first rail frames after cold builds (308–544 ms build duration,
 is still needed to decide whether cold-transition or active-rail pacing
 regressed. The three-hour candidate soak does not replace the 24-hour gate;
 matched physical A/B remains pending per owner instruction.
+
+At 04:50:59 UTC, the live candidate capture remained active at about 3 hours
+5 minutes. It had 397 successful presentations across all 16 screen kinds,
+238 successful fetches, and 182 MQTT poll summaries. The lone MQTT disconnect
+and 182-second telemetry gap have not recurred. A further 1,053 ms rail frame
+gap occurred at 04:50:39 immediately after a cold rail build (546 ms build,
+595 ms scene-ready-to-first-refresh, 27 ms refresh). Cumulative rail pacing is
+now 72 gaps above 200 ms, eight above 500 ms, and three above 1,000 ms. This
+new long gap also aligns with a cold rail transition; matched control data is
+still required to determine whether that behavior regressed.
