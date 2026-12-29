@@ -1045,6 +1045,18 @@ and 41,740 bitmap payload bytes. No error markers appeared. These candidate
 measurements do not establish a regression or improvement without matched
 physical control.
 
+Follow-up at 08:18:48 UTC: the capture had 817 successful screen
+presentations, 502 successful fetches, and 389 MQTT poll summaries. Two
+critical-heap collections during rail motion occurred 26 seconds apart:
+08:17:26 (126 ms, 192,784 to 1,168,032 bytes free; 319 ms frame gap) and
+08:17:52 (124 ms, 195,712 to 1,167,872 bytes free; 316 ms frame gap). Rail
+totals are 220 gaps above 200 ms, 28 above 500 ms, and 22 above 1,000 ms
+(1,400 ms maximum). Across 559 maintenance collections, post-GC free heap
+ranged from 1,051,504 to 1,198,352 bytes (median 1,160,928); the latest
+sample was 1,144,432 bytes. The latest display inventory was 1,228 objects
+and 42,396 bitmap payload bytes. No error markers appeared. The recurring
+motion-GC stalls remain candidate-only observations pending matched control.
+
 At 08:11:12 UTC, the same capture had 801 successful screen presentations,
 493 successful fetches, and 382 MQTT poll summaries. The post-GC heap sample
 grew to 549 collections; its overall median was 1,161,072 bytes. Hourly
