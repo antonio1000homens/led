@@ -1351,3 +1351,71 @@ following rail frame gap was 1,099 ms. Across 37 cold builds, duration ranged
 collections, post-GC free heap ranged 1,051,504–1,198,352 bytes (median
 1,158,696; latest 1,139,616). No Traceback, ERROR, or FAIL markers appeared.
 Candidate-only; matched A/B remains pending per owner instruction.
+
+## Owner-waived overnight capture conclusion and board handover
+
+The owner waived the 24-hour duration requirement in the PR #407 review
+comment and requested a safe board handover for #408. The read-only serial
+capture started at 01:45:46 UTC and ended at the final maintenance checkpoint
+at 09:57:08 UTC on 2026-12-29 (8 h 11 min 22 s). Only the serial-follow
+process was interrupted; no firmware upload, reset, or board-local setting
+change was performed when handing the board over.
+
+The final log had 1,017 successful presentations across all 16 configured
+screen kinds: Today 180, dad joke 137, football 96, electricity 52, bus
+departures 51, weekly weather 51, bus intro 50, steam-train intro 50, sunrise
+and sunset 50, HP printer 49, rail 49, weather today 49, Scouts next events
+49, calendar 48, Scouts intro 48, and HP printer flash 8. There were 628
+successful fetches and 487 MQTT poll summaries. One MQTT disconnect was
+logged at 04:07:41 and subscriptions were restored at 04:07:44; summary
+records had zero connection failures. Two timer snapshots were rejected as
+out of order. No Traceback, ERROR, or FAIL markers occurred.
+
+Across 699 maintenance collections, post-GC free heap ranged 1,051,504–
+1,198,352 bytes (median 1,158,480; latest 1,152,704). Full-hour post-GC
+medians declined from 1,188,464 bytes in hour 1 to 1,152,024 in hour 8; the
+partial ninth-hour median was 1,153,128. The capture's display inventory
+ranged 1,125–1,277 objects and 33,568–43,168 Bitmap payload bytes (latest
+1,260 objects / 37,760 payload bytes). These candidate-only observations
+show the transient and post-GC ranges; without matched master data they do
+not establish a memory improvement, leak, or regression.
+
+Rail pacing recorded 281 gaps above 200 ms, 37 above 500 ms, and 31 above
+1,000 ms (1,400 ms maximum). Thirty-seven cold builds took 308–908 ms
+(median 546 ms, mean 570 ms); first-refresh latency was 356–956 ms (median
+595 ms). The final >500 ms gap was 1,099 ms at 09:48:35 after a 592 ms cold
+build. These recurring candidate-only cold-build and motion-GC stalls remain
+unresolved against matched master because the owner has kept the matched A/B
+pending.
+
+The deployed #407 candidate was code commit `16fa2b2`; its deployment
+verified all 38 application files by SHA-256, without uploading the
+board-local `settings_local.py`. Board-local configuration was read as
+`MATRIX_BIT_DEPTH=2` and preset B8; the MatrixPortal source retains
+`doublebuffer=True` and native 256×32 configuration. There is, however, a
+file/runtime discrepancy to resolve before using the board for matched
+measurements: a PR #408 read-only comment at 09:47 reports that on-board
+`display.py`, `queue_display.py`, and `code.py` match `b88158a`, while the
+captured serial log continued to emit `SCENE DISPLAY MEMORY` instrumentation
+after that check; this marker is absent from `b88158a` and present in the
+#407 candidate. The capture stop did not reset or rewrite the board. Re-upload
+and SHA-256 verify #408
+before its matched run; do not infer its baseline from this #407 capture.
+
+After #408 validation, restore #407 from this worktree's branch
+`codex/issue-404-performance-phase2` (docs head `90cfeca`, firmware code
+`16fa2b2`) using the upload script's staged-file SHA-256 verification:
+
+```sh
+cd /home/windsor/github/.worktrees/led-issue-404
+python3 scripts/upload-firmware-wifi.py \
+  --host http://192.168.8.88 \
+  --password-stdin \
+  --pause-before-upload \
+  --resume-after-upload
+```
+
+Supply the Web Workflow password through stdin. The staging allowlist does
+not include `settings_local.py`, so the verified board-local 2-bit/B8 setting
+is preserved. PR #407 remains draft; matched 2-bit memory/performance,
+visual-parity, and combined #408/#407 regression gates remain open.
