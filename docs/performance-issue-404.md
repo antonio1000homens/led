@@ -1055,3 +1055,16 @@ candidate-only decline that needs continued observation; screen mix and
 warm-up variation prevent attributing it to retained-scene growth. The
 matched workload comparison remains pending. Rail totals and maximum were
 unchanged since 08:08:15, and no error markers appeared.
+
+At 08:17:30 UTC, the candidate capture had 815 successful screen
+presentations, 500 successful fetches, and 388 MQTT poll summaries. The
+post-GC sample had 556 collections, a median of 1,160,936 bytes free, and a
+latest value of 1,159,504 bytes. A cold rail rebuild at 08:17:06 took 638 ms
+and dropped free heap by 300,400 bytes; the first refresh began 687 ms after
+build start and took 29 ms. The next rail gap was 1,132 ms at 08:17:08.
+Critical-heap GC during motion at 08:17:26 took 126 ms (192,784 to 1,168,032
+bytes free) and coincided with a 319 ms frame gap; a 286 ms gap followed at
+08:17:30. Rail totals are 218 gaps above 200 ms, 28 above 500 ms, and 22
+above 1,000 ms (1,400 ms maximum). No error markers appeared. These are
+candidate-only events and cannot establish regression without matched
+physical control.
