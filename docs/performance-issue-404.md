@@ -1274,3 +1274,15 @@ Across 653 maintenance collections, post-GC free heap ranged 1,051,504–
 transient allocation interval in the candidate soak; it does not identify a
 cause or substitute for the matched retained-heap comparison. No Traceback,
 ERROR, or FAIL markers appeared. Candidate-only; matched A/B remains pending.
+
+At 09:30:01 UTC, the capture had 960 successful presentations, 595
+successful fetches, and 460 MQTT poll summaries. A maintenance collection at
+09:29:26, while the HP printer screen was active, started at 330,656 bytes
+free and reclaimed 828,432 bytes in 153 ms (1,159,088 bytes free afterward).
+The following inventory was 1,232 display objects and 42,408 Bitmap payload
+bytes. Across 661 maintenance collections, post-GC free heap ranged
+1,051,504–1,198,352 bytes (median 1,158,960; latest 1,157,232). Rail totals
+remain 259 gaps above 200 ms, 34 above 500 ms, and 28 above 1,000 ms; no new
+rail gap was recorded after 09:21:34. No Traceback, ERROR, or FAIL markers
+appeared. This is another candidate-only transient-memory observation, not
+the matched retained-heap comparison; matched A/B remains pending.
