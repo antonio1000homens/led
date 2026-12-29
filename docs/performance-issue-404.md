@@ -334,8 +334,10 @@ presentations after the update; it does not prove that the visible Today date
 animation continues correctly. A fresh owner visual check is pending.
 
 The board-local bit-depth setting was not part of the upload and remained at
-the previously verified 2-bit value. The matched A/B, mixed-screen soak, and
-24-hour soak remain pending.
+the previously verified 2-bit value. A read-only Web Workflow fetch of
+`settings_local.py` on 2026-12-29 returned `MATRIX_BIT_DEPTH=2`; no other
+settings were printed. The matched A/B, mixed-screen soak, and 24-hour soak
+remain pending.
 
 A five-minute candidate-only capture of `68372d7` has SHA-256
 `6b5fe2b51b71d3fb554f578f8ab6c66195c538e223cc89a9429fa0710db40e10`. It
