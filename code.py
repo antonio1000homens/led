@@ -102,7 +102,7 @@ from football_screens import (
 )
 from football_events import FootballEventQueue
 from timer_state import (TimerState, OvenTimerState, TimerRotation,
-                         accept_timer_message, timer_presentation_view)
+                         accept_timer_message)
 from presentation_priority import select_presentation
 from football_screens import next_live_football_team
 from diagnostic_counter import colour_at, collect as diagnostic_collect
@@ -1333,13 +1333,19 @@ while True:
         flash.active(now), active_timer is not None,
         active_football_screen is not None,
     )
+    timer_presentation = timer_rotation.presentation_screen(
+        active_timer, now,
+        visible=(presentation_source == "timer" and event_screen is None),
+    )
     if active_timer is not None:
+        candidate_timer_views = active_timer.get("timers") or [active_timer]
         candidate = {
             "id": "alexa-timer-{}-{}".format(
                 active_timer["device"], active_timer["timer_id"]
             ),
             "kind": "alexa_timer",
             "state": active_timer["state"],
+            "timer_alternating": len(candidate_timer_views) >= 3,
         }
         candidate_phase = (float(now) if active_timer["state"] in ("running", "preheating")
                            else 0.0)
@@ -1805,9 +1811,6 @@ while True:
             if timer_rotation_resume is None:
                 timer_rotation_resume = rotation.freeze(ticks_ms())
             timer_views = active_timer.get("timers") or [active_timer]
-            active_state = ("running" if any(
-                timer.get("state") == "running" for timer in timer_views
-            ) else active_timer["state"])
             active_timer_key = "|".join(
                 "{}:{}".format(timer["device"], timer["timer_id"])
                 for timer in timer_views
@@ -1815,35 +1818,7 @@ while True:
             if timer_visible_id != active_timer_key:
                 timer_visible_id = active_timer_key
                 print("TIMER SELECT id={}".format(timer_visible_id))
-            timer_page, focused_timer = timer_presentation_view(timer_views, now)
-            shown_timer = focused_timer or active_timer
-            remaining = shown_timer.get("remaining_seconds", 0)
-            duration = shown_timer.get("duration_seconds")
-            screen = {
-                "id": "alexa-timer-{}".format(active_timer_key),
-                "kind": "alexa_timer",
-                "timer_id": shown_timer["timer_id"],
-                "device": shown_timer.get("device"),
-                "remaining_seconds": remaining,
-                "duration_seconds": duration,
-                "progress": shown_timer.get("progress"),
-                "state": shown_timer.get("state") if focused_timer else active_state,
-                "upstream_stale": shown_timer.get("stale", False),
-                "label": shown_timer.get("label", ""),
-                "theme": shown_timer.get("theme"),
-                "theme_status": shown_timer.get("theme_status"),
-                "completion_elapsed_seconds": active_timer.get("completion_elapsed_seconds", 0),
-                "timers": [focused_timer] if focused_timer else timer_views,
-                "timer_page": timer_page,
-                "timer_focus": focused_timer is not None,
-                "timer_alternating": len(timer_views) >= 3,
-                "preheat_active": active_timer.get("preheat_active", False),
-                "preheat_current": active_timer.get("preheat_current"),
-                "preheat_target": active_timer.get("preheat_target"),
-                "preheat_stale": active_timer.get("preheat_stale", False),
-            }
-            phase = (float(now) if active_state in ("running", "preheating")
-                     else active_timer.get("completion_elapsed_seconds", 0))
+            screen, phase = timer_presentation
         elif timer_rotation_resume is not None:
             if football_rotation_resume is None:
                 rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
