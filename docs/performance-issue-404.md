@@ -482,11 +482,11 @@ UTC in `/tmp/led-404-candidate-24h-serial.log` and is still running. The prior
 `1f9d75b` capture remains a 63-minute partial run, not the current candidate's
 soak. Matched A/B and owner visual confirmation remain pending.
 
-At the 02:30:26 UTC inventory checkpoint, about forty-five minutes into the
+At the 02:33:30 UTC inventory checkpoint, about forty-eight minutes into the
 current-candidate soak, maintenance records reported 15 eligible screens and
 `evicted=none`. Fetches continued to return HTTP 200 and MQTT poll summaries
-reported zero connection failures. Of 57 post-GC inventories from 01:54:14
-through 02:30:26 UTC, 41 reported 1,149 objects, 14 reported 1,125, one
+reported zero connection failures. Of 60 post-GC inventories from 01:54:14
+through 02:33:30 UTC, 44 reported 1,149 objects, 14 reported 1,125, one
 reported 1,175 at 02:07:06, and one reported 1,151 at 02:16:07. The latest five
 inventories were at 1,149 objects (110 Groups, 70 Labels, 703 TileGrids, 136
 Bitmaps, and 130 Palettes) and 38,160 Bitmap payload bytes. The 1,125 state had
@@ -498,8 +498,8 @@ bytes. Heap traces briefly reported 269,456 and 252,048 free bytes during
 screen activity. Subsequent maintenance collections reclaimed 103,296 and
 730,976 bytes, returning free heap to 1,192,224 and 1,191,888 bytes
 respectively. A football collection also recovered from 164,800 to 1,192,064
-free bytes. By 02:31:17 UTC, the capture had 107 successful screen
-presentations and 62 successful fetches; no `Traceback`, `ERROR`, or `FAIL`
+free bytes. By 02:33:37 UTC, the capture had 112 successful screen
+presentations and 65 successful fetches; no `Traceback`, `ERROR`, or `FAIL`
 marker or rail GC pause/suspension marker had appeared. This remains too short
 to establish 24-hour stability or matched heap improvement; the run continues.
 
