@@ -1262,3 +1262,15 @@ candidate-only soak evidence: it verifies mixed-screen runtime coverage and
 records the recurring cold-build and motion-GC pauses, but does not establish
 improvement or regression without the matched control. Matched A/B remains
 pending per owner instruction.
+
+Follow-up at 09:23:53 UTC: the live capture had 948 successful presentations,
+588 successful HTTP fetches, and 454 MQTT poll summaries, with no additional
+rail frame-gap records since 09:21:34. During this interval, a maintenance
+collection at 09:23:18 started with 243,184 bytes free and reclaimed 915,360
+bytes in 153 ms, ending at 1,158,544 bytes free. A later inventory at
+09:23:19 reported 1,232 display objects and 42,408 Bitmap payload bytes.
+Across 653 maintenance collections, post-GC free heap ranged 1,051,504–
+1,198,352 bytes (median 1,159,008; latest 1,158,048). This records a large
+transient allocation interval in the candidate soak; it does not identify a
+cause or substitute for the matched retained-heap comparison. No Traceback,
+ERROR, or FAIL markers appeared. Candidate-only; matched A/B remains pending.
