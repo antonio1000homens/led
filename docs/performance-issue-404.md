@@ -1124,9 +1124,9 @@ establish regression without matched control.
 
 Across the 29 rail cold builds observed by 08:33 UTC, build duration ranged
 from 308 to 908 ms (median 546 ms; mean 569 ms), and the median
-scene-ready-to-first-refresh latency was 595 ms. For the latest ten cold
+scene-ready-to-first-refresh latency was 595 ms. For the latest twelve cold
 builds, each was followed within about two seconds by a 991–1,149 ms frame
-gap; nine of those ten gaps exceeded 1,000 ms. This repeated candidate
+gap; eleven of those twelve gaps exceeded 1,000 ms. This repeated candidate
 cold-path behavior leaves the no-significant-transition-penalty acceptance
 gate unresolved. Without a matched baseline it is not yet evidence of a
 regression, but it requires comparison before approval.
@@ -1187,6 +1187,19 @@ critical-heap collections during rail motion occurred 25 seconds apart at
 bytes (median 1,159,712; latest 1,153,776). Rail totals remain 241 gaps above
 200 ms, 31 above 500 ms, and 25 above 1,000 ms (1,400 ms maximum). No error
 markers appeared. Candidate-only; matched control remains pending.
+
+At 09:11:23 UTC, the capture had 921 successful screen presentations, 572
+successful fetches, and 442 MQTT poll summaries. A cold rail build at
+09:11:09 took 594 ms and dropped free heap by 269,824 bytes; first refresh
+began after 643 ms and took 27 ms. The following frame gap was 1,085 ms at
+09:11:10. Across 33 cold builds, duration ranged 308–908 ms (median 546 ms,
+mean 570 ms); median scene-ready-to-first-refresh latency was 595 ms. The
+latest twelve builds were followed by 991–1,149 ms gaps, eleven above 1,000
+ms. Rail totals are 250 gaps above 200 ms, 33 above 500 ms, and 27 above
+1,000 ms (1,400 ms maximum). Across 634 maintenance collections, post-GC
+free heap ranged 1,051,504–1,198,352 bytes (median 1,159,464; latest
+1,147,360). No errors appeared. Candidate-only; matched control remains
+pending.
 
 At 09:02:21 UTC, the capture had 901 successful screen presentations, 560
 successful fetches, and 433 MQTT poll summaries. A cold rail build at
