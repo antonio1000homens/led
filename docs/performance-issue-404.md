@@ -43,6 +43,19 @@ The retained owner inventory is explicit in `MatrixDisplay.evict_inactive_scenes
 | Sun, bin, novelty, flash, and HP printer groups | Their screen kind is no longer active at maintenance; the two HP printer kinds share one owner |
 | Brightness overlay parent | Moves with the newly presented root; it does not retain the prior root |
 
+### Fixed divider and group audit
+
+The source has one fixed divider bitmap: the Scouts events scene creates a
+1x32, two-value bitmap and a palette when its content key changes. With
+32-bit row alignment, its bitmap payload is 128 bytes (four bytes for each of
+32 rows); it separates the Beavers and Cubs columns at x=127. The single root
+contains both columns' labels and preserves the existing composition. There
+is no second divider bitmap or duplicate wrapper group to remove from this
+scene without changing its layout. The palette, TileGrid, labels, and group
+object overhead are not included in the 128-byte payload. Their total live
+cost still needs to be measured on the board with the same screen mix as the
+control.
+
 Single-root static scenes and the currently displayed root remain owned until a
 later presentation replaces them. Display snapshots and external payloads are
 not expired by this renderer lifecycle.
