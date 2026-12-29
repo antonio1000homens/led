@@ -51,7 +51,8 @@ from timer_visuals import (
     ACCENT_ROWS, ACCENT_COLORS, accent_positions,
 )
 from timer_semantic import (
-    SEMANTIC_THEMES, PENDING_COLOURS, CHARACTER_ROWS, CHARACTER_COLORS,
+    SEMANTIC_THEMES, CAPTION_GLYPHS, timer_caption,
+    PENDING_COLOURS, CHARACTER_ROWS, CHARACTER_COLORS,
     CHARACTER_COLORS_2BIT, CHARACTER_SYMBOLS,
     DESTINATION_ROWS, DESTINATION_COLORS, DESTINATION_COLORS_2BIT, DESTINATION_SYMBOLS,
     SEMANTIC_BACKGROUND_COLORS, SEMANTIC_BACKGROUND_COLORS_2BIT,
@@ -4615,7 +4616,9 @@ class MatrixDisplay:
 
     def _show_alexa_timer(self, screen, phase):
         """Only complete timers allocate animated scenery; no per-frame bitmaps."""
-        if screen.get("theme") in ("cooking", "kitchen"):
+        if (screen.get("theme") == "kitchen" or
+                (screen.get("theme") == "cooking" and
+                 screen.get("device", "oven") == "oven")):
             self._show_oven_timer(screen, phase)
             return
         import displayio
@@ -4631,11 +4634,13 @@ class MatrixDisplay:
         pending = (screen.get("theme_status") == "pending" and not complete)
         text = format_countdown(screen.get("remaining_seconds", 0))
         clock_x, clock_y, scale, clock_width = clock_layout(text)
+        caption_limit = max(1, min(24, (clock_x - 4) // 4))
+        caption = timer_caption(screen.get("label"), caption_limit)
         progress = screen.get("progress") or 0
         elapsed = max(0.0, float(screen.get("completion_elapsed_seconds", 0) or 0))
         # Hour count changes can alter the text width without changing scale.
         # Rebuild the bitmap and reposition the whole scene on those boundaries.
-        key = (screen.get("id"), screen.get("timer_id"), state, theme, pending, scale, clock_width,
+        key = (screen.get("id"), screen.get("timer_id"), state, theme, pending, caption, scale, clock_width,
                bool(screen.get("upstream_stale")))
         changed = False
         if getattr(self, "_timer_scene_key", None) != key:
@@ -4692,6 +4697,18 @@ class MatrixDisplay:
                     DESTINATION_ROWS[theme], destination_colors,
                     DESTINATION_SYMBOLS[theme], x=bx, y=by, scale=2))
             pending_label = None
+            caption_bitmap = displayio.Bitmap(max(1, len(caption)) * 4, 5, 2)
+            caption_palette = displayio.Palette(2)
+            caption_palette[0] = 0
+            caption_palette.make_transparent(0)
+            caption_palette[1] = 0xFFFFFF
+            for ci, char in enumerate(caption):
+                for cy, row in enumerate(CAPTION_GLYPHS[char]):
+                    for cx, pixel in enumerate(row):
+                        if pixel == "1":
+                            caption_bitmap[ci * 4 + cx, cy] = 1
+            group.append(displayio.TileGrid(caption_bitmap,
+                                            pixel_shader=caption_palette, x=1, y=0))
             if pending:
                 pending_label = self._label(
                     group, "Timer Started:", 0x00FFFF, 5, 17)
@@ -4772,7 +4789,8 @@ class MatrixDisplay:
             self._timer_clock_text = text
             changed = True
         if pending:
-            # Palette-stepped colour animation is legible at 1-bit/channel.
+            # Discrete palette steps keep the pending label readable without
+            # allocating a full-screen animation bitmap.
             color = PENDING_COLOURS[int(max(0.0, float(phase)) * 3) % len(PENDING_COLOURS)]
             if color != self._timer_pending_color:
                 self._timer_pending_label.color = color
@@ -7465,7 +7483,9 @@ class FixtureDisplay:
     def _draw_screen(self, screen, phase, clock_date="", clock_time="--:--", now_epoch=None):
         kind = screen.get("kind")
         if kind == "alexa_timer":
-            if screen.get("theme") in ("cooking", "kitchen"):
+            if (screen.get("theme") == "kitchen" or
+                    (screen.get("theme") == "cooking" and
+                     screen.get("device", "oven") == "oven")):
                 remaining = screen.get("remaining_seconds")
                 text = format_minute_countdown(remaining) if remaining is not None else ""
                 clock_x, clock_y, scale, _ = clock_layout(text) if text else (256, 0, 1, 0)
@@ -7516,6 +7536,12 @@ class FixtureDisplay:
             elapsed = max(0.0, float(screen.get("completion_elapsed_seconds", 0) or 0))
             pending = screen.get("theme_status") == "pending" and not complete
             semantic = theme in SEMANTIC_THEMES
+            caption = timer_caption(screen.get("label"), max(1, min(24, (clock_x - 4) // 4)))
+            for ci, char in enumerate(caption):
+                for yy, row in enumerate(CAPTION_GLYPHS[char]):
+                    for xx, pixel in enumerate(row):
+                        if pixel == "1":
+                            self._pixel(1 + ci * 4 + xx, yy, (255, 255, 255))
             if pending or semantic:
                 if complete and semantic:
                     colors = (SEMANTIC_BACKGROUND_COLORS_2BIT[theme]
