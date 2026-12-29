@@ -731,6 +731,33 @@ latest build's larger heap drop and longer first-present path strengthen the
 need for matched control data; this candidate-only capture does not prove
 regression. The 24-hour soak remains in progress.
 
+### Four-hour current-candidate checkpoint (05:45:58 UTC)
+
+The live 2-bit candidate soak crossed four hours at 05:45:46 UTC and was still
+running at 05:45:58. It had 510 successful presentations across all 16 screen
+kinds, 309 successful fetches, and 237 MQTT poll summaries. The owner-confirmed
+visual check remains colours and brightness correct with no flicker. The one
+MQTT disconnect / telemetry gap at 04:04:39–04:07:41 remains the only one; no
+traceback, `ERROR`, or `FAIL` marker appeared.
+
+Across 346 post-GC inventories from 01:46:05 through 05:45:38, display-object
+counts ranged from 1,125 to 1,256 and bitmap payload bytes from 33,568 to
+43,168. Across 346 post-GC heap records, free heap ranged from 1,051,504 to
+1,198,352 bytes, reclaimed bytes from 6,272 to 987,520, and collection time
+from 117 to 160 ms. The 166 lifecycle reports from 01:46:53 through 05:45:02
+reported 14 retained owners 62 times and 15 owners 104 times; cumulative
+evictions remained 12 in all reports. These are candidate-only observations,
+not a matched retained-heap comparison or proof of 24-hour stability.
+
+Rail pacing totals 113 gaps above 200 ms, 13 above 500 ms, and eight above
+1,000 ms; the maximum is 1,400 ms. The newest maximum at 05:42:21 followed a
+908 ms cold build with a 252,976-byte heap drop; scene-ready-to-first-refresh
+was 956 ms and refresh took 30 ms. All eight one-second-plus gaps recorded so
+far followed cold rail builds. This is a recurring candidate-only transition
+pattern; matched control is required to determine regression. The 24-hour
+soak remains in progress and matched physical A/B remains pending per owner
+instruction.
+
 At 05:32:09 UTC, the live capture had 484 successful presentations across all
 16 screen kinds, 292 successful fetches, and 223 MQTT poll summaries. A seventh
 one-second-plus rail gap set a new maximum of 1,286 ms. It followed a 795 ms
