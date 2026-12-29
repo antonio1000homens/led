@@ -1707,6 +1707,7 @@ while True:
                 "id": "alexa-timer-{}".format(active_timer_key),
                 "kind": "alexa_timer",
                 "timer_id": active_timer["timer_id"],
+                "device": active_timer.get("device"),
                 "remaining_seconds": remaining,
                 "duration_seconds": duration,
                 "progress": active_timer.get("progress"),

@@ -104,7 +104,8 @@ class AlexaTimerStateTests(unittest.TestCase):
     def test_browser_simulator_keeps_last_apple_until_zero(self):
         html = (Path(__file__).resolve().parents[1] / "simulator/index.html").read_text()
         self.assertIn('id="hall-timer-preview"', html)
-        self.assertIn("Hall Alexa · four timer themes", html)
+        self.assertIn("Hall Alexa · ten allowed theme values", html)
+        self.assertIn("function alexaTimerThemePreviewScreens(device)", html)
         functions = html[html.index("function alexaTimerRemaining"):
                          html.index("function drawCalendarDue")]
         harness = functions + """

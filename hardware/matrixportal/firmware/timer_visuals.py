@@ -59,7 +59,8 @@ def clock_layout(text):
 def finish_pose(theme, seconds):
     """Return rotation quarter-turns, x offset, y offset (negative rises)."""
     t = min(1.0, max(0.0, float(seconds or 0) / FINISH_MOTION_SECONDS))
-    if theme in ("bedtime", "leaving", "timeout"):
+    if theme in ("bedtime", "leaving", "timeout", "school", "hygiene",
+                 "meal", "study", "screen_time", "cooking"):
         # These actors reach the fixed bed/door/tablet; remain upright.
         lift = max(0, int(round(3 * sin(pi * t)))) if t < 1 else 0
         return 0, 0, -lift

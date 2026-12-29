@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "event": "upsert",
+  "source": "homeassistant",
+  "device": "living-room-alexa",
+  "published_at": "2030-01-01T12:00:00+00:00",
+  "timers": [
+    {
+      "timer_id": "abc123",
+      "state": "running",
+      "ends_at": "2030-01-01T12:05:00+00:00",
+      "duration_seconds": 300,
+      "label": "Brush your teeth",
+      "theme_status": "pending"
+    },
+    {
+      "timer_id": "def456",
+      "state": "paused",
+      "remaining_seconds": 420,
+      "duration_seconds": 600,
+      "label": "Put shoes on, we're leaving",
+      "theme_status": "pending"
+    }
+  ]
+}

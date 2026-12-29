@@ -1,5 +1,7 @@
 """Validated controller for retained Alexa timer snapshots (contract v1)."""
 
+from timer_semantic import TIMER_THEME_IDS
+
 SCHEMA_VERSION = 1
 MAX_TIMERS = 8
 MAX_LABEL_LENGTH = 40
@@ -10,7 +12,6 @@ PREHEAT_STALE_AFTER_SECONDS = 24 * 60 * 60
 COMPLETION_HOLD_SECONDS = 5
 UPSTREAM_STALE_AFTER_SECONDS = 600
 THEME_PENDING_TIMEOUT_SECONDS = 5
-SEMANTIC_THEMES = ("bedtime", "leaving", "timeout", "generic")
 MAX_PAYLOAD_CHARACTERS = 4096
 TIMER_ID_PUNCTUATION_CODES = (45, 46, 58, 95)  # - . : _
 
@@ -191,7 +192,7 @@ def validate_snapshot(payload, topic_device):
         if theme_status is not None and theme_status not in ("pending", "ready"):
             raise ValueError("invalid theme status")
         if theme is not None and (not isinstance(theme, str) or
-                                  theme not in SEMANTIC_THEMES):
+                                  theme not in TIMER_THEME_IDS):
             raise ValueError("invalid timer theme")
         if theme_status == "pending" and theme is not None:
             raise ValueError("pending timer must not include theme")

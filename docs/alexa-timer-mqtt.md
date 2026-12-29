@@ -146,16 +146,16 @@ the HA repository's `docs/alexa-timer-led-mqtt.md` for the corresponding
 producer timestamps. Pause/resume, duration edit, timer replacement, and a
 live Hall Alexa timer remain unverified against current device selection.
 
-## Semantic bedtime / leaving / timeout themes and loading handoff
+## Named timer themes and loading handoff
 
 This branch adds a **backwards-compatible** optional per-timer v1 extension.
 Do not change the retained MQTT topics or top-level event fields.
 
 - `theme_status: pending`: show **Timer Started:** with stepped, eight-colour
   cycling on the left and the actual countdown on the right; omit `theme`.
-- `theme_status: ready`: require
-  `theme: bedtime|leaving|timeout|generic`. `theme` without status is also
-  allowed for publisher compatibility. Without theme metadata, named timers
+- `theme_status: ready`: require a `theme` from the shared enum
+  `bedtime|leaving|timeout|generic|school|hygiene|meal|study|screen_time|cooking`.
+  `theme` without status is also allowed for publisher compatibility. Without theme metadata, named timers
   keep label-based theme selection and unnamed timers use the racing-car
   default.
 - New explicit semantic destinations are **bed** (bedtime), **door** (leaving)
@@ -168,10 +168,20 @@ Do not change the retained MQTT topics or top-level event fields.
   the Home Assistant AI task is unavailable. Completion always shows the
   `00:00` finish hold. The scenery animates **only after completion**, not
   during the running countdown.
-- Both Semantic and legacy themes use 2× actor sprites; semantic source
-  palettes are restricted to values whose RGB channels are either 0 or 255,
-  matching `MATRIX_BIT_DEPTH = 1` (eight available colour combinations).
-  The browser simulator mirrors the indexed artwork and position helpers.
+- All theme actors use reusable indexed 2× sprites and a bounded caption for
+  the original timer label. The current panel uses `MATRIX_BIT_DEPTH = 2`,
+  with 2 bits per RGB channel and 64 available colour combinations. Loading
+  colour changes use eight discrete palette steps; they do not allocate a
+  full-screen bitmap per frame. The browser simulator embeds the firmware's
+  indexed sprite rows, symbol maps and 2-bit palettes and is parity-tested.
+- The shared wire enum contains ten values. `generic` chooses the existing
+  stable caterpillar/race/rocket/stars variant; `bedtime`, `leaving`,
+  `timeout`, `school`, `hygiene`, `meal`, `study`, `screen_time` and `cooking`
+  select fixed indexed artwork. Older publishers that omit both theme fields
+  continue using their label/ID-based legacy selection.
+- `tests/fixtures/alexa_timer_themes_pending.json` and
+  `tests/fixtures/alexa_timer_themes_ready.json` are the shared two-timer v1
+  producer/consumer fixtures used with Home Assistant #67.
 
 Example pending then ready records in successive **complete** upserts:
 

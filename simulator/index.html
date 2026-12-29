@@ -1886,52 +1886,27 @@
         }
       });
     }
-    // Keep the simulator's tiny 3x7 clock and finish-only scenery in
-    // parity with timer_visuals.py (no downloaded image files).
-    const SEMANTIC_TIMER_THEMES=['bedtime','leaving','timeout'];
-    // Identical 2x indexed-pixel source rows to timer_semantic.py.
-    const SEMANTIC_CHARACTERS={
-      bedtime:['...YY...YY...','..YYYYYYYYY..','.YYYYYYYYYYY.','.YYKYYYYKYY..',
-        '.YYYYYYYYYYY.','..YYYRRYYY...','...YYYYYYY...','...BBBBBBB...',
-        '..BBBBBBBBB..','..BBBBBBBBB..','...BB...BB...','...BB...BB...','..YYY...YYY..'],
-      leaving:['....RRRRR....','...RRRRRRR...','...YYYYYYY...','...YKYKY.....',
-        '...YYYYYYY...','....YYY......','..MMBBBBBB...','..MMBBBBBB...',
-        '..MMBBBBBB...','....BBBB.....','....B..B.....','...WW..WW....','...WW..WW....'],
-      timeout:['..WWWWWWWWW..','...W.....W...','....WCCCW....','.....WCW.....',
-        '......W......','.....WWW.....','....WCCCW....','.....WWW.....',
-        '......W......','.....WCW.....','....WCCCW....','...W.....W...','..WWWWWWWWW..']
-    };
-    const SEMANTIC_DESTINATIONS={
-      bedtime:['........','...WWW..','...WWWW.','YYYYYYYY','YYYYYYYY',
-        'YYYYYYYY','WWWWWWWW','W......W','W......W'],
-      leaving:['.WWWWW.','.W...W.','.W...W.','.W...W.','.W...W.',
-        '.W...W.','.W...Y.','.W...W.','.W...W.','.W...W.','.W...W.','WWWWWWW'],
-      timeout:['.WWWWWW.','WBBBBBBW','WBCCCCBW','WBCCCCBW','WBCCCCBW',
-        'WBCCCCBW','WBCCCCBW','WBCCCCBW','WBBBBBBW','WBBBBBBW','.WWWWWW.']
-    };
-    const SEMANTIC_CHAR_COLORS={
-      bedtime:{Y:'#ffff00',K:'#000000',B:'#0000ff',R:'#ff0000'},
-      leaving:{R:'#ff0000',Y:'#ffff00',K:'#000000',B:'#0000ff',M:'#ff00ff',W:'#ffffff'},
-      timeout:{W:'#ffffff',C:'#00ffff'}
-    };
-    const SEMANTIC_DEST_COLORS={
-      bedtime:{W:'#ffffff',Y:'#ffff00'},
-      leaving:{W:'#ffffff',Y:'#ffff00'},
-      timeout:{W:'#ffffff',B:'#0000ff',C:'#00ffff'}
-    };
+    // Embedded, parity-tested rendering of timer_semantic.TIMER_THEME_ASSETS.
+    // `generic` stays on the deterministic legacy theme selector.
+    const TIMER_THEME_ASSETS={"bedtime":{"character_rows":["...YY...YY...","..YYYYYYYYY..",".YYYYYYYYYYY.",".YYKYYYYKYY..",".YYYYYYYYYYY.","..YYYRRYYY...","...YYYYYYY...","...BBBBBBB...","..BBBBBBBBB..","..BBBBBBBBB..","...BB...BB...","...BB...BB...","..YYY...YYY.."],"character_symbols":{".":0,"Y":1,"K":5,"B":3,"R":4},"character_colors":[0,16776960,16777215,255,16711680,0],"character_colors_2bit":[0,16755200,16777215,170,16733525,0],"destination_rows":["........","...WWW..","...WWWW.","YYYYYYYY","YYYYYYYY","YYYYYYYY","WWWWWWWW","W......W","W......W"],"destination_symbols":{".":0,"W":1,"Y":2},"destination_colors":[0,16777215,16776960],"destination_colors_2bit":[0,16777215,16755200],"background_colors":[0,255,0,255,16776960,16777215,255,0],"background_colors_2bit":[0,85,0,85,16755200,16777215,170,0],"accent_rows":["..S..",".SSS.","SSSSS",".SSS.","..S.."],"accent_color":16777215,"accent_color_2bit":16777215,"marker_color":16776960,"marker_color_2bit":16755200},"leaving":{"character_rows":["....RRRRR....","...RRRRRRR...","...YYYYYYY...","...YKYKY.....","...YYYYYYY...","....YYY......","..MMBBBBBB...","..MMBBBBBB...","..MMBBBBBB...","....BBBB.....","....B..B.....","...WW..WW....","...WW..WW...."],"character_symbols":{".":0,"R":1,"Y":2,"K":6,"B":3,"M":4,"W":5},"character_colors":[0,16711680,16776960,255,16711935,16777215,0],"character_colors_2bit":[0,16733525,16755200,170,11141290,16777215,0],"destination_rows":[".WWWWW.",".W...W.",".W...W.",".W...W.",".W...W.",".W...W.",".W...Y.",".W...W.",".W...W.",".W...W.",".W...W.","WWWWWWW"],"destination_symbols":{".":0,"W":1,"Y":2},"destination_colors":[0,16777215,16776960],"destination_colors_2bit":[0,16777215,16755200],"background_colors":[0,255,65280,65280,16776960,16711680,65535,16777215],"background_colors_2bit":[0,85,21760,43520,16755200,16711680,43775,16777215],"accent_rows":["SSSS","SSSS"],"accent_color":65535,"accent_color_2bit":43775,"marker_color":16776960,"marker_color_2bit":16755200},"timeout":{"character_rows":["..WWWWWWWWW..","...W.....W...","....WCCCW....",".....WCW.....","......W......",".....WWW.....","....WCCCW....",".....WWW.....","......W......",".....WCW.....","....WCCCW....","...W.....W...","..WWWWWWWWW.."],"character_symbols":{".":0,"W":1,"C":2},"character_colors":[0,16777215,65535],"character_colors_2bit":[0,16777215,43775],"destination_rows":[".WWWWWW.","WBBBBBBW","WBCCCCBW","WBCCCCBW","WBCCCCBW","WBCCCCBW","WBCCCCBW","WBCCCCBW","WBBBBBBW","WBBBBBBW",".WWWWWW."],"destination_symbols":{".":0,"W":1,"B":2,"C":3},"destination_colors":[0,16777215,255,65535],"destination_colors_2bit":[0,16777215,170,43775],"background_colors":[0,255,0,255,65535,16777215,255,0],"background_colors_2bit":[0,85,0,85,43775,16777215,170,0],"accent_rows":["..S..",".SSS.","SSSSS",".SSS.","..S.."],"accent_color":65535,"accent_color_2bit":43775,"marker_color":16776960,"marker_color_2bit":16755200},"school":{"character_rows":["....YYYYY....","...YYYYYYY...","...YYKYYK....","...YYYYYYY...","....YYYY.....","..RRBBBBBB...","..RRBBBBBB...","..RRBBBBBB...","....BBBB.....","....BB.BB....","....BB.BB....","...WW...WW...","...WW...WW..."],"character_symbols":{".":0,"Y":1,"R":2,"B":3,"K":4,"W":5},"character_colors":[0,16776960,16711680,255,0,16777215],"character_colors_2bit":[0,16755200,16733525,170,0,16777215],"destination_rows":["...YYYYY...","..Y.....Y..",".Y.......Y.","YYYYYYYYYYY","Y..BBBBB..Y","Y..BBBBB..Y","Y..BBBBB..Y","Y..BBBBB..Y","YYYYYYYYYYY","Y.........Y","Y.........Y","YYYYYYYYYYY"],"destination_symbols":{".":0,"Y":1,"B":2},"destination_colors":[0,16777215,16776960,255],"destination_colors_2bit":[0,16777215,16755200,170],"background_colors":[0,255,65280,255,16776960,16777215,65535,0],"background_colors_2bit":[0,85,21760,170,16755200,16777215,43775,0],"accent_rows":["..S..",".SSS.","SSSSS",".SSS.","..S.."],"accent_color":16776960,"accent_color_2bit":16755200,"marker_color":16776960,"marker_color_2bit":16755200},"hygiene":{"character_rows":["......WW.....","......WW.....","......WW.....","......WW.....","......WW.....","......WW.....","......WW.....","......WW.....","......WW.....","......WW.....","..YYYYWW.....",".YYYYYWW.....","..YYYYWW....."],"character_symbols":{".":0,"W":1,"Y":2},"character_colors":[0,16777215,16776960],"character_colors_2bit":[0,16777215,16755200],"destination_rows":["...WWWWW...","..W.....W..","..W.....W..","..WWWWWWW..","....WWW....","...W...W...","..W.....W..",".W.......W.","WWWWWWWWWWW","..........."],"destination_symbols":{".":0,"W":1},"destination_colors":[0,16777215,65535],"destination_colors_2bit":[0,16777215,43775],"background_colors":[0,255,0,65535,16777215,16776960,255,0],"background_colors_2bit":[0,85,0,43775,16777215,16755200,170,0],"accent_rows":["..S..",".SSS.","SSSSS",".SSS.","..S.."],"accent_color":16777215,"accent_color_2bit":16777215,"marker_color":16776960,"marker_color_2bit":16755200},"meal":{"character_rows":["...RRRRRRR...","..RRRRRRRRR..",".RRRRRRRRRRR.",".RRWWRRRWWRR.",".RRWWRRRWWRR.",".RRRRKKRRRRR.",".RRRRRRRRRRR.","..RRRRRRRRR..","...RRRRRRR...",".............","...YYYYYYY...","....YYYYY....",".....YYY....."],"character_symbols":{".":0,"R":1,"W":2,"K":3,"Y":4},"character_colors":[0,16711680,16777215,0,16776960],"character_colors_2bit":[0,16733525,16777215,0,16755200],"destination_rows":["...WWWWW...","..W.....W..",".W.......W.","W.........W","W.........W","W.........W",".W.......W.","..W.....W..","...WWWWW...","..........."],"destination_symbols":{".":0,"W":1},"destination_colors":[0,16777215,16776960],"destination_colors_2bit":[0,16777215,16755200],"background_colors":[0,255,0,65280,16776960,16777215,16711680,0],"background_colors_2bit":[0,85,0,21760,16755200,16777215,16733525,0],"accent_rows":["..S..",".SSS.","SSSSS",".SSS.","..S.."],"accent_color":16776960,"accent_color_2bit":16755200,"marker_color":16776960,"marker_color_2bit":16755200},"study":{"character_rows":["..YYYY.YYYY..",".YYYYY.YYYYY.","YYYYYY.YYYYYY","YYYYYB.BYYYYY","YYYYYB.BYYYYY","YYYYYY.YYYYYY","YYYYYY.YYYYYY","YYYYYY.YYYYYY","YYYYYY.YYYYYY","YYYYYY.YYYYYY","YYYYYY.YYYYYY","YYYYYY.YYYYYY","YYYYYY.YYYYYY"],"character_symbols":{".":0,"Y":1,"B":2},"character_colors":[0,16776960,255],"character_colors_2bit":[0,16755200,170],"destination_rows":["YYYYYYYYYYY","Y.........Y","Y..BBBBB..Y","Y..BBBBB..Y","Y..BBBBB..Y","Y..BBBBB..Y","Y..BBBBB..Y","Y.........Y","YYYYYYYYYYY","..........."],"destination_symbols":{".":0,"Y":1,"B":2},"destination_colors":[0,16777215,255],"destination_colors_2bit":[0,16777215,170],"background_colors":[0,255,0,255,16776960,16777215,65535,0],"background_colors_2bit":[0,85,0,170,16755200,16777215,43775,0],"accent_rows":["..S..",".SSS.","SSSSS",".SSS.","..S.."],"accent_color":65535,"accent_color_2bit":43775,"marker_color":16776960,"marker_color_2bit":16755200},"screen_time":{"character_rows":[".............",".............","..YYYY.YYYY..","..YYYYYYYYY..","..YRRRYYYGY..","..YRRRYYYGY..","..YYYYYYYYY..","...YY...YY...","....Y...Y....",".............",".............",".............","............."],"character_symbols":{".":0,"Y":1,"R":2,"G":3},"character_colors":[0,16776960,16711680,65280],"character_colors_2bit":[0,16755200,16733525,43520],"destination_rows":[".WWWWWWWWWW.","WBBBBBBBBBBW","WBCCCCCCCCBW","WBCCCCCCCCBW","WBCCCCCCCCBW","WBCCCCCCCCBW","WBCCCCCCCCBW","WBBBBBBBBBBW",".WWWWWWWWWW."],"destination_symbols":{".":0,"W":1,"B":2,"C":3},"destination_colors":[0,16777215,255,65535],"destination_colors_2bit":[0,16777215,170,43775],"background_colors":[0,255,0,255,65535,16777215,16711935,0],"background_colors_2bit":[0,85,0,170,43775,16777215,11141290,0],"accent_rows":["..S..",".SSS.","SSSSS",".SSS.","..S.."],"accent_color":65535,"accent_color_2bit":43775,"marker_color":16776960,"marker_color_2bit":16755200},"cooking":{"character_rows":["....YYYYY....","...YYYYYYY...","..YYYYYYYYY..","..YRRRRRRRY..","..YRRRRRRRY..","..YRRRRRRRY..","..YRRRRRRRY..","..YRRRRRRRY..","...YYYYYYY...","....YYYYY....","....YY.YY....","....YY.YY....","...WW...WW..."],"character_symbols":{".":0,"Y":1,"R":2,"W":3},"character_colors":[0,16776960,16711680,16777215],"character_colors_2bit":[0,16755200,16733525,16777215],"destination_rows":["...WWWWWWW...","..W.......W..",".W.........W.","W...........W","W...........W","W...........W","WWWWWWWWWWWWW","...WW...WW...","...WW...WW..."],"destination_symbols":{".":0,"W":1},"destination_colors":[0,16777215,16776960],"destination_colors_2bit":[0,16777215,16755200],"background_colors":[0,255,0,65280,16776960,16777215,16711680,0],"background_colors_2bit":[0,85,0,21760,16755200,16777215,16733525,0],"accent_rows":["..S..",".SSS.","SSSSS",".SSS.","..S.."],"accent_color":16776960,"accent_color_2bit":16755200,"marker_color":16776960,"marker_color_2bit":16755200}};
+    const SEMANTIC_TIMER_THEMES=Object.keys(TIMER_THEME_ASSETS);
+    const TIMER_CAPTION_GLYPHS={"A":["010","101","111","101","101"],"B":["110","101","110","101","110"],"C":["011","100","100","100","011"],"D":["110","101","101","101","110"],"E":["111","100","110","100","111"],"F":["111","100","110","100","100"],"G":["011","100","101","101","011"],"H":["101","101","111","101","101"],"I":["111","010","010","010","111"],"J":["001","001","001","101","010"],"K":["101","101","110","101","101"],"L":["100","100","100","100","111"],"M":["101","111","111","101","101"],"N":["101","111","111","111","101"],"O":["010","101","101","101","010"],"P":["110","101","110","100","100"],"Q":["010","101","101","111","011"],"R":["110","101","110","101","101"],"S":["011","100","010","001","110"],"T":["111","010","010","010","010"],"U":["101","101","101","101","111"],"V":["101","101","101","101","010"],"W":["101","101","111","111","101"],"X":["101","101","010","101","101"],"Y":["101","101","010","010","010"],"Z":["111","001","010","100","111"],"0":["111","101","101","101","111"],"1":["010","110","010","010","111"],"2":["110","001","010","100","111"],"3":["110","001","010","001","110"],"4":["101","101","111","001","001"],"5":["111","100","110","001","110"],"6":["011","100","110","101","010"],"7":["111","001","010","010","010"],"8":["010","101","010","101","010"],"9":["010","101","011","001","110"],"-":["000","000","111","000","000"],"/":["001","001","010","100","100"],":":["000","010","000","010","000"],"~":["000","010","101","000","000"]," ":["000","000","000","000","000"]};
+    function timerAssetColor(value){return '#'+Number(value).toString(16).padStart(6,'0');}
+    function timerAssetColors(theme,rowsKey,colorsKey,symbolsKey){
+      const asset=TIMER_THEME_ASSETS[theme],palette=asset[colorsKey],symbols=asset[symbolsKey];
+      return Object.fromEntries(Object.entries(symbols).map(([key,index])=>[key,timerAssetColor(palette[index])]));
+    }
     function semanticDestPosition(theme,clockX){
-      const rows=SEMANTIC_DESTINATIONS[theme],width=rows[0].length*2,height=rows.length*2;
+      const rows=TIMER_THEME_ASSETS[theme].destination_rows,width=rows[0].length*2,height=rows.length*2;
       return [Math.max(0,clockX-width-4),Math.floor((32-height)/2)];
     }
-    // CircuitPython uses Python's round-to-even, unlike JavaScript's Math.round.
-    function timerPythonRound(n) {
+    function timerPythonRound(n){
       const lower=Math.floor(n);
-      return n-lower===0.5 ? (lower%2===0?lower:lower+1) : Math.round(n);
+      return n-lower===0.5?(lower%2===0?lower:lower+1):Math.round(n);
     }
     function semanticActorPosition(theme,clockX,progress,completed=false,dy=0){
-      const rows=SEMANTIC_CHARACTERS[theme],width=rows[0].length*2,height=rows.length*2;
-      const dest=semanticDestPosition(theme,clockX)[0];
-      const target=dest-width-3;
+      const rows=TIMER_THEME_ASSETS[theme].character_rows,width=rows[0].length*2,height=rows.length*2;
+      const dest=semanticDestPosition(theme,clockX)[0],target=dest-width-3;
       const x=completed?target:timerPythonRound(-width+(target+width)*Math.max(0,Math.min(1,progress)));
       return [x,Math.max(0,Math.min(32-height,32-height+Math.trunc(dy)))];
     }
@@ -1939,44 +1914,58 @@
       const end=semanticDestPosition(theme,clockX)[0]-6;
       return timerPythonRound(13+(end-13)*(index+1)/10)-3;
     }
+    function semanticBackgroundIndex(theme,x,y){
+      if(theme==='bedtime')return y>=29?6:(x*11+y*17)%113===0?5:1;
+      if(theme==='leaving')return y>=27?2:5<=y&&y<=25&&(x%55===0||x%55===1)?7:y>=22?3:1;
+      if(theme==='timeout')return y>=29?6:(x*17+y*11)%127===0?4:1;
+      if(['school','meal','cooking'].includes(theme))return y>=28?2:(x*13+y*7)%101===0?4:1;
+      return y>=29?3:(x*7+y*19)%109===0?5:1;
+    }
     function semanticBackground(theme,t){
-      const cols={bedtime:['#000000','#0000ff','#000000','#0000ff','#ffff00','#ffffff','#0000ff','#000000'],
-        leaving:['#000000','#0000ff','#00ff00','#00ff00','#ffff00','#ff0000','#00ffff','#ffffff'],
-        timeout:['#000000','#0000ff','#000000','#0000ff','#00ffff','#ffffff','#0000ff','#000000']};
-      const bg=cols[theme];
+      const asset=TIMER_THEME_ASSETS[theme],palette=asset.background_colors_2bit;
       for(let y=0;y<32;y++)for(let x=0;x<194;x++){
-        let idx=0;
-        if(theme==='bedtime')idx=y>=29?6:(x*11+y*17)%113===0?5:1;
-        else if(theme==='leaving')idx=y>=27?2:y>=5&&y<=25&&(x%55===0||x%55===1)?7:y>=22?3:1;
-        else idx=y>=29?6:(x*17+y*11)%127===0?4:1;
-        context.fillStyle=bg[idx];context.fillRect(x*FONT_PIXEL_SCALE,y*FONT_PIXEL_SCALE,FONT_PIXEL_SCALE,FONT_PIXEL_SCALE);
+        context.fillStyle=timerAssetColor(palette[semanticBackgroundIndex(theme,x,y)]);
+        context.fillRect(x*FONT_PIXEL_SCALE,y*FONT_PIXEL_SCALE,FONT_PIXEL_SCALE,FONT_PIXEL_SCALE);
       }
-      const tick=Math.floor(t*4);
-      const positions=theme==='bedtime'?[[19+tick%7,5],[92+tick%5,13]]:
+      const tick=Math.floor(t*4),positions=theme==='bedtime'?[[19+tick%7,5],[92+tick%5,13]]:
         theme==='leaving'?[[26+tick%10,8],[103+tick%10,14]]:
-        [[26+tick%7,10],[107-tick%7,17]];
-      const accents=theme==='leaving'?['SSSS','SSSS']:['..S..','.SSS.','SSSSS','.SSS.','..S..'];
-      for(const [x,y] of positions)drawAlexaTimerSprite(accents,{S:theme==='bedtime'?'#ffffff':'#00ffff'},x,y);
+        theme==='timeout'?[[26+tick%7,10],[107-tick%7,17]]:[[22+tick%8,6],[112-tick%6,16]];
+      const rows=asset.accent_rows,colors={S:timerAssetColor(asset.accent_color_2bit)};
+      for(const [x,y] of positions)drawAlexaTimerSprite(rows,colors,x,y);
     }
     function drawSemanticTimer(theme,progress,done,finishElapsed,clockX){
+      const asset=TIMER_THEME_ASSETS[theme];
       if(done)semanticBackground(theme,finishElapsed);
       const [dx,dy]=semanticDestPosition(theme,clockX);
-      drawAlexaTimerSprite(SEMANTIC_DESTINATIONS[theme],SEMANTIC_DEST_COLORS[theme],dx,dy,2);
+      drawAlexaTimerSprite(asset.destination_rows,
+        timerAssetColors(theme,'destination_rows','destination_colors_2bit','destination_symbols'),dx,dy,2);
       if(!done){
-        const eaten=Math.floor(progress*10);
-        for(let i=eaten;i<10;i++){
-          const x=semanticMarkerX(theme,clockX,i);
-          drawAlexaTimerSprite(['YYYYYYY','YYYYYYY'],{Y:'#ffff00'},x,28);
-        }
+        const eaten=Math.floor(progress*10),mark=timerAssetColor(asset.marker_color_2bit);
+        for(let i=eaten;i<10;i++)drawAlexaTimerSprite(['YYYYYYY','YYYYYYY'],{Y:mark},semanticMarkerX(theme,clockX,i),28);
       }
       const lift=done&&finishElapsed<1.5?-Math.max(0,Math.round(3*Math.sin(Math.PI*finishElapsed/1.5))):0;
       const [x,y]=semanticActorPosition(theme,clockX,progress,done,lift);
-      drawAlexaTimerSprite(SEMANTIC_CHARACTERS[theme],SEMANTIC_CHAR_COLORS[theme],x,y,2);
+      drawAlexaTimerSprite(asset.character_rows,
+        timerAssetColors(theme,'character_rows','character_colors_2bit','character_symbols'),x,y,2);
+    }
+    function timerCaption(label,clockX){
+      const raw=String(label||'').toUpperCase(),cleaned=[...raw].map(c=>Object.hasOwn(TIMER_CAPTION_GLYPHS,c)?c:' ').join('').trim().replace(/\s+/g,' ');
+      const limit=Math.max(1,Math.min(24,Math.floor((clockX-4)/4)));
+      if(!cleaned)return 'TIMER';
+      return cleaned.length>limit?cleaned.slice(0,Math.max(1,limit-1)).trimEnd()+'~':cleaned;
+    }
+    function drawTimerCaption(label,clockX){
+      const caption=timerCaption(label,clockX);
+      for(let ci=0;ci<caption.length;ci++){
+        const rows=TIMER_CAPTION_GLYPHS[caption[ci]];
+        for(let y=0;y<5;y++)for(let x=0;x<3;x++)if(rows[y][x]==='1'){
+          context.fillStyle='#ffffff';context.fillRect((1+ci*4+x)*FONT_PIXEL_SCALE,y*FONT_PIXEL_SCALE,FONT_PIXEL_SCALE,FONT_PIXEL_SCALE);
+        }
+      }
     }
     function drawTimerPending(t){
-      // Black is a valid LED colour but not a readable text colour on black.
-      const steps=['#00ffff','#0000ff','#ff00ff','#ff0000',
-        '#ffff00','#00ff00','#ffffff','#ffffff'];
+      const steps=['#0000aa','#00aaff','#00aa00','#ffaa00',
+        '#ff5555','#aa00aa','#ffffff','#0000ff'];
       context.fillStyle=steps[Math.floor(Math.max(0,t)*3)%steps.length];
       drawLedText('Timer Started:',5*FONT_PIXEL_SCALE,17*FONT_PIXEL_SCALE);
     }
@@ -2306,7 +2295,7 @@
         const done=screen.state==='complete' || (screen.source==='simulator' && rawPhase>=total);
         const finishElapsed=screen.state==='complete' ?
           Math.max(0,Number(screen.completion_elapsed_seconds)||0) : Math.max(0,rawPhase-total);
-        const remaining=done?0:screen.state==='paused' ?
+        const remaining=done?0:(screen.state==='paused'||screen.source!=='simulator') ?
           Math.max(0,Number(screen.remaining_seconds)||0) : alexaTimerRemaining(total,rawPhase);
         const progress=screen.progress!=null && screen.source!=='simulator' ?
           Math.max(0,Math.min(1,Number(screen.progress))) : Math.max(0,Math.min(1,1-remaining/total));
@@ -2321,6 +2310,7 @@
         if(pending||semantic){
           if(pending)drawTimerPending(rawPhase);
           else drawSemanticTimer(theme,progress,done,finishElapsed,alexaTimerClockLayout(label).x);
+          drawTimerCaption(screen.label,alexaTimerClockLayout(label).x);
           drawAlexaTimerClock(label,done,semantic);
           suppressHeader=true;
           status.dataset.detail='Alexa timer · '+(pending?'classifying':theme)+' · '+label;
@@ -2332,6 +2322,7 @@
             {S:ALEXA_ACCENT_COLOR[theme],R:'#f46464',W:ALEXA_ACCENT_COLOR[theme]},x,y);
         }
         const clockX=drawAlexaTimerClock(label,done);
+        drawTimerCaption(screen.label,clockX);
         if(!done){
           const eaten=alexaTimerApplesEaten(remaining,total);
           for(let i=eaten;i<10;i++){
@@ -2937,28 +2928,40 @@
       pauseStarted = performance.now();
       status.dataset.detail = 'Football fixture preview · PRE, UK-local kick-off and pinned ball';
     });
+    function alexaTimerThemePreviewScreens(device) {
+      const labels={bedtime:'Brush teeth',leaving:'Put shoes on',timeout:'Calm down',
+        generic:'Timer',school:'Get ready for school',hygiene:'Brush teeth',
+        meal:'Dinner',study:'Homework',screen_time:'Tablet time',cooking:'Pasta'};
+      const themes=['bedtime','leaving','timeout','generic','school','hygiene',
+        'meal','study','screen_time','cooking'];
+      return themes.flatMap(theme=>{
+        const base={kind:'alexa_timer',source:'preview',device,
+          title:device==='hall-alexa'?'Hall Alexa timer':'Living room Alexa timer',
+          timer_id:'preview-'+theme,label:labels[theme],duration_seconds:300};
+        return [
+          {...base,id:'alexa-'+device+'-'+theme+'-pending',state:'running',
+            theme_status:'pending',remaining_seconds:298,progress:2/300},
+          {...base,id:'alexa-'+device+'-'+theme+'-mid',state:'running',
+            theme_status:'ready',theme,remaining_seconds:150,progress:.5},
+          {...base,id:'alexa-'+device+'-'+theme+'-complete',state:'complete',
+            theme_status:'ready',theme,remaining_seconds:0,progress:1,
+            completion_elapsed_seconds:3}
+        ];
+      });
+    }
     document.getElementById('timer-preview').addEventListener('click', () => {
-      screens=['bedtime','leaving','timeout','generic'].map(theme=>({
-        id:'alexa-'+theme+'-preview',kind:'alexa_timer',source:'simulator',
-        timer_id:'preview-'+theme,device:'living-room-alexa',state:'running',
-        title:'Living room Alexa timer',
-        theme,preview_ai_pending:true,duration_seconds:15,timer_duration_seconds:10
-      }));
+      screens=alexaTimerThemePreviewScreens('living-room-alexa');
       screenOffset=0;
       paused=false;
       pauseStarted=performance.now();
-      status.dataset.detail='Living room Alexa · four timer themes (semantic) · 2s pending, 10s countdown, 5s finish';
+      status.dataset.detail='Living room Alexa · ten allowed theme values · pending, 50% and completed 00:00 previews';
     });
     document.getElementById('hall-timer-preview').addEventListener('click', () => {
-      screens=['bedtime','leaving','timeout','generic'].map(theme=>({
-        id:'alexa-hall-'+theme+'-preview',kind:'alexa_timer',source:'simulator',
-        timer_id:'hall-preview-'+theme,device:'hall-alexa',state:'running',
-        title:'Hall Alexa timer',theme,preview_ai_pending:true,duration_seconds:15,timer_duration_seconds:10
-      }));
+      screens=alexaTimerThemePreviewScreens('hall-alexa');
       screenOffset=0;
       paused=false;
       pauseStarted=performance.now();
-      status.dataset.detail='Hall Alexa · four timer themes (semantic) · 2s pending, 10s countdown, 5s finish';
+      status.dataset.detail='Hall Alexa · ten allowed theme values · pending, 50% and completed 00:00 previews';
     });
     document.getElementById('sl7-preview').addEventListener('click', () => {
       const now = Date.now();
