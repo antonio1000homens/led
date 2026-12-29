@@ -1201,6 +1201,16 @@ free heap ranged 1,051,504–1,198,352 bytes (median 1,159,464; latest
 1,147,360). No errors appeared. Candidate-only; matched control remains
 pending.
 
+Follow-up at 09:14:10 UTC: the capture had 926 successful screen
+presentations, 576 successful fetches, and 444 MQTT poll summaries. Critical-
+heap collections during rail motion at 09:11:28 (130 ms, 194,112 to 1,156,624
+bytes free) and 09:11:54 (129 ms, 192,496 to 1,156,624 bytes free) occurred
+26 seconds apart and coincided with 314 ms and 320 ms frame gaps. Across 640
+maintenance collections, post-GC free heap ranged 1,051,504–1,198,352 bytes
+(median 1,159,304; latest 1,148,688). Rail totals remain 253 gaps above
+200 ms, 33 above 500 ms, and 27 above 1,000 ms (1,400 ms maximum). No errors.
+Candidate-only; matched control remains pending.
+
 At 09:02:21 UTC, the capture had 901 successful screen presentations, 560
 successful fetches, and 433 MQTT poll summaries. A cold rail build at
 09:01:42 took 541 ms and dropped free heap by 233,200 bytes; first refresh
