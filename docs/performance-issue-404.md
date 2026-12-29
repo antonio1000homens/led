@@ -1201,3 +1201,13 @@ are 247 gaps above 200 ms, 32 above 500 ms, and 26 above 1,000 ms (1,400 ms
 maximum). Across 622 maintenance collections, post-GC free heap ranged
 1,051,504–1,198,352 bytes (median 1,159,632; latest 1,135,184). No errors.
 Candidate-only; matched control remains pending.
+
+Follow-up at 09:04:41 UTC: the capture had 906 successful screen
+presentations, 564 successful fetches, and 435 MQTT poll summaries. A
+critical-heap collection during rail motion at 09:02:26 took 126 ms (195,024
+to 1,160,384 bytes free); the following frame gap was 314 ms at 09:02:27.
+This was 24 seconds after the 09:02:02 motion collection. Across 627
+maintenance collections, post-GC free heap ranged 1,051,504–1,198,352 bytes
+(median 1,159,520; latest 1,151,008). Rail totals remain 247 gaps above
+200 ms, 32 above 500 ms, and 26 above 1,000 ms (1,400 ms maximum). No error
+markers appeared. Candidate-only; matched control remains pending.
