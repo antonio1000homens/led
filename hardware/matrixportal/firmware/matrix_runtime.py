@@ -10,6 +10,25 @@ DIAGNOSTIC_COLORS = (
 )
 
 
+def retained_inactive_scene_pins(screens, display):
+    """Pin an unchanged rail scene while its fresh source payload remains.
+
+    A schedule-inactive rail scene can be expensive to rebuild on the next
+    eligible transition. Keep only a renderer-verified matching scene; changed,
+    stale, or removed payloads remain eligible for normal eviction.
+    """
+    rail_scene_ready = getattr(display, "rail_scene_ready", None)
+    if not callable(rail_scene_ready):
+        return ()
+    for screen in screens or ():
+        if (isinstance(screen, dict)
+                and screen.get("kind") == "rail_combined"
+                and not screen.get("stale")
+                and rail_scene_ready(screen)):
+            return ("rail_combined",)
+    return ()
+
+
 def collect_gc_with_state(gc_module, enabled_after=False):
     """Collect once, then restore the requested collector state on every path."""
     collect = getattr(gc_module, "collect", None)

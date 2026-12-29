@@ -9,6 +9,7 @@ from matrix_config import (
     MATRIX_ANIMATION_PROFILES,
     MATRIX_BIT_DEPTH,
     MATRIX_DIAGNOSTIC_COLOR_COUNTER,
+    MATRIX_SCENE_DIAGNOSTICS_ENABLED,
     MATRIX_EXPERIMENT_PRESET,
     MATRIX_RAIL_AUTO_REFRESH_EXPERIMENT,
     MATRIX_RAIL_POST_BUILD_GC_EXPERIMENT,
@@ -1203,6 +1204,153 @@ ENERGY_FUEL_ICONS = (
     (4, 0xFFFF00, (24, 56, 112, 224, 510, 60, 120, 112, 224, 128)),
     (132, 0x00AAFF, (16, 48, 56, 120, 250, 508, 478, 975, 903, 510)),
 )
+_ENERGY_ICON_ASSETS = None
+_BLACK_MASK_ASSETS = {}
+_BLACK_MASK_ASSET_LIMIT = 16
+_TIMER_SPRITE_ASSETS = {}
+_TIMER_SPRITE_ASSET_LIMIT = 32
+_WEATHER_ICON_ASSETS = {}
+_WEATHER_ICON_ASSET_LIMIT = 48
+_CHRISTMAS_SLEIGH_ASSET = None
+
+
+def _christmas_sleigh_asset(displayio):
+    """Return the shared immutable indexed sleigh bitmap and palette."""
+    global _CHRISTMAS_SLEIGH_ASSET
+    if _CHRISTMAS_SLEIGH_ASSET is None:
+        bitmap = displayio.Bitmap(
+            CHRISTMAS_SLEIGH_WIDTH, CHRISTMAS_SLEIGH_HEIGHT,
+            len(CHRISTMAS_SLEIGH_PALETTE_INDEX),
+        )
+        palette = displayio.Palette(len(CHRISTMAS_SLEIGH_PALETTE_INDEX))
+        palette[0] = 0x000000
+        palette.make_transparent(0)
+        for key, index in CHRISTMAS_SLEIGH_PALETTE_INDEX.items():
+            if key != ".":
+                red, green, blue = CHRISTMAS_SLEIGH_PALETTE[key]
+                palette[index] = (red << 16) | (green << 8) | blue
+        draw_christmas_sleigh_indexed(
+            bitmap, 0, 0, CHRISTMAS_SLEIGH_WIDTH, CHRISTMAS_SLEIGH_HEIGHT
+        )
+        _CHRISTMAS_SLEIGH_ASSET = (bitmap, palette)
+    return _CHRISTMAS_SLEIGH_ASSET
+
+
+def _weather_icon_asset(displayio, rows, stale=False, size=None, stale_gray=False):
+    """Return bounded shared indexed art for immutable weather icon variants."""
+    rows = tuple(rows)
+    source_height = len(rows)
+    source_width = len(rows[0]) if rows else 1
+    width = source_width if size is None else int(size)
+    height = source_height if size is None else int(size)
+    stale = bool(stale)
+    stale_gray = bool(stale_gray)
+    key = (rows, stale, width, height, stale_gray)
+    asset = _WEATHER_ICON_ASSETS.get(key)
+    if asset is not None:
+        return asset
+    bitmap = displayio.Bitmap(width, height, 9)
+    palette = displayio.Palette(9)
+    palette[0] = 0x000000
+    palette.make_transparent(0)
+    for symbol, color_index in WEATHER_SPRITE_CHAR_INDEX.items():
+        if symbol != ".":
+            palette[color_index] = (
+                0x777777 if stale and stale_gray
+                else _weather_sprite_color(symbol, stale)
+            )
+    for y in range(height):
+        source_row = rows[y * source_height // height]
+        for x in range(width):
+            bitmap[x, y] = WEATHER_SPRITE_CHAR_INDEX[
+                source_row[x * source_width // width]
+            ]
+    asset = (bitmap, palette)
+    if len(_WEATHER_ICON_ASSETS) < _WEATHER_ICON_ASSET_LIMIT:
+        _WEATHER_ICON_ASSETS[key] = asset
+    return asset
+
+
+def _timer_sprite_asset(displayio, rows, colors, symbols, scale):
+    """Return a bounded shared immutable bitmap/palette pair for timer art."""
+    def freeze(value):
+        if isinstance(value, dict):
+            return tuple(sorted((freeze(key), freeze(item)) for key, item in value.items()))
+        if isinstance(value, (tuple, list)):
+            return tuple(freeze(item) for item in value)
+        return value
+
+    rows = tuple(rows)
+    colors = tuple(colors)
+    symbols = dict(symbols)
+    scale = int(scale)
+    key = (rows, freeze(colors), freeze(symbols), scale)
+    asset = _TIMER_SPRITE_ASSETS.get(key)
+    if asset is not None:
+        return asset
+
+    width = max(len(row) for row in rows) * scale
+    bitmap = displayio.Bitmap(width, len(rows) * scale, len(colors))
+    palette = displayio.Palette(len(colors))
+    for index, color in enumerate(colors):
+        palette[index] = color
+    palette.make_transparent(0)
+    for dy, row in enumerate(rows):
+        for dx, char in enumerate(row):
+            code = symbols[char]
+            if code:
+                for yy in range(scale):
+                    for xx in range(scale):
+                        bitmap[dx * scale + xx, dy * scale + yy] = code
+    asset = (bitmap, palette)
+    if len(_TIMER_SPRITE_ASSETS) < _TIMER_SPRITE_ASSET_LIMIT:
+        _TIMER_SPRITE_ASSETS[key] = asset
+    return asset
+
+
+def _black_mask_asset(displayio, width, height):
+    """Return a shared opaque black bitmap and palette for a known geometry."""
+    key = (int(width), int(height))
+    asset = _BLACK_MASK_ASSETS.get(key)
+    if asset is not None:
+        return asset
+    bitmap = displayio.Bitmap(key[0], key[1], 2)
+    palette = displayio.Palette(2)
+    palette[0] = 0x000000
+    palette[1] = 0x000000
+    asset = (bitmap, palette)
+    if len(_BLACK_MASK_ASSETS) < _BLACK_MASK_ASSET_LIMIT:
+        _BLACK_MASK_ASSETS[key] = asset
+    return asset
+
+
+def _energy_icon_pixels_local(icon_index):
+    """Yield one immutable 20x20 doubled icon using its original palette index."""
+    _, _, rows = ENERGY_FUEL_ICONS[icon_index]
+    for row, bits in enumerate(rows):
+        for column in range(10):
+            if bits & (1 << (9 - column)):
+                for dy in range(2):
+                    for dx in range(2):
+                        yield column * 2 + dx, row * 2 + dy
+
+
+def _energy_icon_assets(displayio):
+    """Return shared, tightly-cropped indexed art for both fixed energy icons."""
+    global _ENERGY_ICON_ASSETS
+    if _ENERGY_ICON_ASSETS is None:
+        assets = []
+        for icon_index, (x, color, _) in enumerate(ENERGY_FUEL_ICONS):
+            bitmap = displayio.Bitmap(20, 20, 2)
+            for pixel_x, pixel_y in _energy_icon_pixels_local(icon_index):
+                bitmap[pixel_x, pixel_y] = 1
+            palette = displayio.Palette(2)
+            palette[0] = 0
+            palette.make_transparent(0)
+            palette[1] = color
+            assets.append((bitmap, palette, x))
+        _ENERGY_ICON_ASSETS = tuple(assets)
+    return _ENERGY_ICON_ASSETS
 
 
 def _electricity_icon_pixels():
@@ -1381,6 +1529,12 @@ class MatrixDisplay:
         )
         self._brightness_overlay_parent = None
         self._render_brightness_overlay()
+        if MATRIX_SCENE_DIAGNOSTICS_ENABLED:
+            self._scene_lifecycle_last_report = ticks_ms()
+            self._scene_lifecycle_owner_ids = ()
+            self._scene_lifecycle_evictions = 0
+            self._scene_lifecycle_builds = 0
+        self._static_kind = None
 
         self.label_type = label.Label
         self.font = bitmap_font.load_font("/font5x7.pcf")
@@ -1523,6 +1677,7 @@ class MatrixDisplay:
         self._rail_pause_seconds_cached = None
         self._rail_static_rows_bitmap_cached = None
         self._rail_prebuilt_pending = False
+        self._rail_last_discard_reason = None
         self._rail_static_row_bitmap_count = 0
         self._rail_retained_heap_cost = None
         self._rail_calling_labels = []
@@ -1981,10 +2136,7 @@ class MatrixDisplay:
 
         width = max(1, int(width))
         height = max(1, int(height))
-        bitmap = displayio.Bitmap(width, height, 2)
-        palette = displayio.Palette(2)
-        palette[0] = 0x000000
-        palette[1] = 0x000000
+        bitmap, palette = _black_mask_asset(displayio, width, height)
         group.append(displayio.TileGrid(bitmap, pixel_shader=palette, x=int(x), y=int(y)))
 
     def _header_mask(self, group):
@@ -2623,8 +2775,18 @@ class MatrixDisplay:
         status = screen.get("status")
         goal_active = screen.get("goal_flash_active") and status == "IN"
         team_color = FOOTBALL_TEAM_COLORS.get(screen.get("team_key"))
-        key = (status, tuple(rows), tuple(colors), team_color)
+        if status in ("IN", "POST"):
+            key = (
+                status, screen.get("team_key"), screen.get("team_name"),
+                screen.get("opponent_long_name"), screen.get("opponent"),
+                screen.get("team_homeaway"), screen.get("homeaway"),
+                screen.get("home_team"), screen.get("away_team"), team_color,
+            )
+        else:
+            key = (status, tuple(rows), tuple(colors), team_color)
         if scene["key"] == key:
+            if status in ("IN", "POST"):
+                return self._update_football_live_values(scene, screen, colors, goal_active)
             return False
         labels = scene["labels"]
         fixture_bitmap = scene["fixture_bitmap"]
@@ -2794,6 +2956,55 @@ class MatrixDisplay:
         scene["key"] = key
         return True
 
+    def _update_football_live_values(self, scene, screen, colors, goal_active):
+        """Update clock, score, and goal colour without touching name pixels."""
+        changed = False
+        status = screen.get("status")
+        clock = ("FULL TIME" if status == "POST" else
+                 _clip(str(screen.get("clock") or "LIVE").upper(), 12))
+        clock_label = scene["clock_label"]
+        clock_x = max(0, DISPLAY_WIDTH - FOOTBALL_LIVE_RIGHT_X - len(clock) * 6)
+        clock_y = 7 if status == "POST" else 5
+        if (clock_label.text, clock_label.x, clock_label.y) != (clock, clock_x, clock_y):
+            clock_label.text = clock
+            clock_label.x = clock_x
+            clock_label.y = clock_y
+            changed = True
+        home_score, away_score = screen.get("home_score"), screen.get("away_score")
+        score = "{}-{}".format(home_score, away_score) if (
+            home_score is not None and away_score is not None
+        ) else "--"
+        next_color = colors[3] if goal_active else 0xFFFFFF
+        if scene["score_palette"][1] != next_color:
+            scene["score_palette"][1] = next_color
+            changed = True
+        if scene["score_text"] != score:
+            score_bitmap = scene["score_bitmap"]
+            score_bitmap.fill(0)
+            load_glyphs = getattr(self.font, "load_glyphs", None)
+            if load_glyphs is not None:
+                load_glyphs(score)
+            score_width = len(score) * 12 - 2
+            start_x = max(0, score_bitmap.width - score_width)
+            for char_index, character in enumerate(score):
+                glyph = self.font.get_glyph(ord(character))
+                if glyph is None:
+                    continue
+                for glyph_y in range(glyph.height):
+                    for glyph_x in range(min(glyph.width, 5)):
+                        if glyph.bitmap[glyph_x, glyph_y] <= 0:
+                            continue
+                        target_x = start_x + char_index * 12 + glyph_x * 2
+                        target_y = 1 + glyph_y * 2
+                        for dy in range(2):
+                            for dx in range(2):
+                                if (target_x + dx < score_bitmap.width
+                                        and target_y + dy < score_bitmap.height):
+                                    score_bitmap[target_x + dx, target_y + dy] = 1
+            scene["score_text"] = score
+            changed = True
+        return changed
+
     def _update_football_live_colors(self, scene, phase):
         states = scene["live_color_states"]
         width = len(states)
@@ -2931,22 +3142,26 @@ class MatrixDisplay:
         # The tracked team name itself carries its club/country colour cycle.
 
         goal_active = screen.get("goal_flash_active") and screen.get("status") == "IN"
-        # A PRE countdown changes independently of the fixture. Avoid
-        # reconstructing the fixture/score strings, row list and colour list
-        # on every 7 FPS animation tick or every 1 Hz countdown wakeup. An
-        # immutable key also handles MQTT snapshots replaced between frames.
-        content_signature = (
-            screen.get("status"), screen.get("team_key"),
-            screen.get("team_name"), screen.get("display_fixture"),
-            screen.get("opponent_long_name"), screen.get("opponent"),
-            screen.get("team_homeaway"), screen.get("homeaway"),
-            screen.get("kickoff"), screen.get("home_team"),
-            screen.get("away_team"), screen.get("home_score"),
-            screen.get("away_score"), screen.get("clock"),
-            screen.get("competition"), bool(screen.get("stale")),
-            bool(goal_active), screen.get("goal_side"),
-            int(phase * 4) % 2 if goal_active else 0,
-        )
+        # Fixture/team text has a longer lifetime than the live clock, score,
+        # and GOAL colour. Split those keys so ordinary match updates never
+        # rerasterize unchanged name glyphs.
+        if screen.get("status") in ("IN", "POST"):
+            content_signature = (
+                "live_names", screen.get("status"), screen.get("team_key"),
+                screen.get("team_name"), screen.get("opponent_long_name"),
+                screen.get("opponent"), screen.get("team_homeaway"),
+                screen.get("homeaway"), screen.get("home_team"),
+                screen.get("away_team"),
+            )
+        else:
+            content_signature = (
+                "fixture", screen.get("status"), screen.get("team_key"),
+                screen.get("team_name"), screen.get("display_fixture"),
+                screen.get("opponent_long_name"), screen.get("opponent"),
+                screen.get("team_homeaway"), screen.get("homeaway"),
+                screen.get("kickoff"), screen.get("competition"),
+                bool(screen.get("stale")),
+            )
         if scene["content_signature"] != content_signature:
             rows = list(football_screen_lines(screen, now_epoch))
             if goal_active:
@@ -2957,6 +3172,12 @@ class MatrixDisplay:
                 colors[3] = 0xFFFFFF if int(phase * 4) % 2 == 0 else 0xFF3300
             changed = self._set_football_content(scene, screen, rows, colors, phase) or changed
             scene["content_signature"] = content_signature
+        elif screen.get("status") in ("IN", "POST"):
+            colors = [0xFFAA00, 0xFFFFFF, 0xFFFFFF,
+                      0xFF5555 if screen.get("stale") else 0xAAAAAA]
+            if goal_active:
+                colors[3] = 0xFFFFFF if int(phase * 4) % 2 == 0 else 0xFF3300
+            changed = self._set_football_content(scene, screen, (), colors, phase) or changed
         if screen.get("status") in ("IN", "POST"):
             changed = self._update_football_live_colors(scene, phase) or changed
 
@@ -3276,30 +3497,69 @@ class MatrixDisplay:
             group.append(fixed_group)
         self._rail_phase = state
 
+    def _rail_cache_mismatch_reason(self, screen):
+        """Return the first content or renderer setting that invalidates rail."""
+        if self._rail_group is None:
+            return "no_cached_scene"
+        if self._rail_services != screen.get("services"):
+            return "departures_changed"
+        if self._rail_title != screen.get("title"):
+            return "title_changed"
+        if self._rail_stale != bool(screen.get("stale")):
+            return "stale_state_changed"
+        if _rail_weather_key(self._rail_weather) != _rail_weather_key(screen.get("weather")):
+            return "weather_render_data_changed"
+        if self._rail_presentation != screen.get("rail_presentation"):
+            return "calling_presentation_changed"
+        if self._rail_calling_seconds_cached != screen.get(
+            "calling_seconds", RAIL_CALLING_SECONDS
+        ):
+            return "calling_duration_changed"
+        if self._rail_summary_seconds_cached != screen.get(
+            "summary_seconds", RAIL_SUMMARY_SECONDS
+        ):
+            return "summary_duration_changed"
+        if self._rail_station_speed_cached != screen.get("station_scroll_speed"):
+            return "station_scroll_speed_changed"
+        if self._rail_station_spacing_cached != screen.get("station_list_spacing"):
+            return "station_spacing_changed"
+        if self._rail_rows_scroll_cached != MATRIX_RAIL_ROWS_SCROLL:
+            return "row_scroll_setting_changed"
+        if self._rail_static_rows_bitmap_cached != MATRIX_RAIL_STATIC_ROW_BITMAP_EXPERIMENT:
+            return "row_renderer_setting_changed"
+        if self._rail_pause_seconds_cached != screen.get(
+            "upcoming_train_pause_seconds", 2
+        ):
+            return "upcoming_train_pause_changed"
+        return None
+
     def _rail_cache_matches(self, screen):
-        return (
-            self._rail_group is not None
-            and self._rail_services == screen.get("services")
-            and self._rail_title == screen.get("title")
-            and self._rail_stale == bool(screen.get("stale"))
-            and _rail_weather_key(self._rail_weather) == _rail_weather_key(screen.get("weather"))
-            and self._rail_presentation == screen.get("rail_presentation")
-            and self._rail_calling_seconds_cached
-            == screen.get("calling_seconds", RAIL_CALLING_SECONDS)
-            and self._rail_summary_seconds_cached
-            == screen.get("summary_seconds", RAIL_SUMMARY_SECONDS)
-            and self._rail_station_speed_cached == screen.get("station_scroll_speed")
-            and self._rail_station_spacing_cached == screen.get("station_list_spacing")
-            and self._rail_rows_scroll_cached == MATRIX_RAIL_ROWS_SCROLL
-            and self._rail_static_rows_bitmap_cached
-            == MATRIX_RAIL_STATIC_ROW_BITMAP_EXPERIMENT
-            and self._rail_pause_seconds_cached
-            == screen.get("upcoming_train_pause_seconds", 2)
+        return self._rail_cache_mismatch_reason(screen) is None
+
+    def _refresh_rail_snapshot_refs(self, screen):
+        """Drop older equal HTTP snapshots while reusing the matching scene."""
+        services = screen.get("services")
+        weather = screen.get("weather")
+        presentation = screen.get("rail_presentation")
+        replaced = (
+            services is not getattr(self, "_rail_services", None)
+            or weather is not getattr(self, "_rail_weather", None)
+            or presentation is not getattr(self, "_rail_presentation", None)
         )
+        self._rail_services = services
+        self._rail_title = screen.get("title")
+        self._rail_stale = bool(screen.get("stale"))
+        self._rail_weather = weather
+        self._rail_presentation = presentation
+        return replaced
 
     def rail_scene_ready(self, screen):
         """Report whether the persistent rail scene already matches this payload."""
         return self._rail_cache_matches(screen)
+
+    def rail_scene_invalidation_reason(self, screen):
+        """Return a low-cost reason when this payload needs a cold rail scene."""
+        return self._rail_cache_mismatch_reason(screen)
 
     def rail_scene_prebuilt(self, screen):
         """Report whether a valid hidden scene is waiting for its paired handoff."""
@@ -3430,6 +3690,7 @@ class MatrixDisplay:
         self._rail_rows_scroll_cached = MATRIX_RAIL_ROWS_SCROLL
         self._rail_static_rows_bitmap_cached = MATRIX_RAIL_STATIC_ROW_BITMAP_EXPERIMENT
         self._rail_pause_seconds_cached = screen.get("upcoming_train_pause_seconds", 2)
+        self._rail_last_discard_reason = None
         heap_after_build = self._heap_free()
         self._rail_build_started_ms = build_started
         self._select_rail_scene(phase, calling_seconds, summary_seconds)
@@ -3567,6 +3828,7 @@ class MatrixDisplay:
         """Release a hidden prepared scene, preserving a currently visible rail root."""
         if self._rail_group is not None and self.display.root_group is self._rail_group:
             return False
+        self._rail_last_discard_reason = reason
         had_scene = self._rail_group is not None
         heap_before = self._heap_free() if had_scene else None
         self._rail_scenes = {}
@@ -3810,10 +4072,21 @@ class MatrixDisplay:
         state = rail_phase(phase, summary_seconds, calling_seconds)
         prebuilt_for_handoff = self.rail_scene_prebuilt(screen)
         scene_built = False
-        if not self._rail_cache_matches(screen):
+        cache_mismatch_reason = self._rail_cache_mismatch_reason(screen)
+        if cache_mismatch_reason is not None:
             # A mismatched prepared payload is an on-demand fallback, never a
             # prepared handoff for a later unchanged cycle.
             self._rail_prebuilt_pending = False
+            if cache_mismatch_reason == "no_cached_scene":
+                cache_mismatch_reason = getattr(
+                    self, "_rail_last_discard_reason", None
+                ) or cache_mismatch_reason
+            print(
+                "RAIL CACHE INVALIDATE reason={} cached_scene={}".format(
+                    cache_mismatch_reason,
+                    getattr(self, "_rail_group", None) is not None,
+                )
+            )
             heap_before_build = self._heap_free()
             build_started = ticks_ms()
             try:
@@ -3831,11 +4104,16 @@ class MatrixDisplay:
             if MATRIX_RAIL_POST_BUILD_GC_EXPERIMENT:
                 self._collect_rail_build_garbage(heap_before_build, build_started)
             phase_changed = False
-        elif self._rail_phase != state:
-            self._select_rail_scene(phase, calling_seconds, summary_seconds)
-            phase_changed = True
         else:
-            phase_changed = False
+            if self._refresh_rail_snapshot_refs(screen):
+                print(
+                    "RAIL CACHE REUSE reason=equal_snapshot_replacement content_changed=false"
+                )
+            if self._rail_phase != state:
+                self._select_rail_scene(phase, calling_seconds, summary_seconds)
+                phase_changed = True
+            else:
+                phase_changed = False
         if self._rail_first_refresh_pending and not scene_built:
             # A prepared scene can sit hidden throughout the static slot.
             # Measure transition-to-present latency separately from its build.
@@ -4205,25 +4483,9 @@ class MatrixDisplay:
             self._refresh(self._animation_class(screen, phase))
 
     def _timer_sprite(self, rows, colors, symbols, x=0, y=0, scale=1):
-        """Rasterize each sprite once at integer LED-pixel size.
-
-        The bitmap is shared by reused TileGrids; moving the sprite never
-        creates new pixels or asks DisplayIO to scale the entire scene.
-        """
+        """Bind a TileGrid to bounded shared immutable timer sprite art."""
         import displayio
-        width = max(len(row) for row in rows) * scale
-        bitmap = displayio.Bitmap(width, len(rows) * scale, len(colors))
-        palette = displayio.Palette(len(colors))
-        for index, color in enumerate(colors):
-            palette[index] = color
-        palette.make_transparent(0)
-        for dy, row in enumerate(rows):
-            for dx, char in enumerate(row):
-                code = symbols[char]
-                if code:
-                    for yy in range(scale):
-                        for xx in range(scale):
-                            bitmap[dx * scale + xx, dy * scale + yy] = code
+        bitmap, palette = _timer_sprite_asset(displayio, rows, colors, symbols, scale)
         return displayio.TileGrid(bitmap, pixel_shader=palette, x=x, y=y)
 
     def _timer_clock_bitmap_fill(self, text):
@@ -5150,6 +5412,396 @@ class MatrixDisplay:
             return True
         return False
 
+    def _retained_scene_groups(self):
+        """Return unique groups currently retained by known scene owners."""
+        owners = []
+        for name in (
+            "_diagnostic_group", "_static_group", "_flash_group", "_todoist_group", "_novelty_group",
+            "_football_group", "_football_event_group", "_rail_group",
+            "_steam_train_group", "_bus_intro_group", "_christmas_group",
+            "_christmas_intro_group", "_scouts_intro_group", "_scouts_events_group",
+            "_sun_group", "_bin_group", "_timer_group", "_hp_printer_group",
+            "_electricity_group",
+        ):
+            owner = getattr(self, name, None)
+            if owner is not None:
+                owners.append(owner)
+        owners.extend(getattr(self, "_weather_groups", {}).values())
+        for forecast in getattr(self, "_weather_scenes", {}).values():
+            if isinstance(forecast, (tuple, list)) and forecast:
+                owners.append(forecast[0])
+        for attr, index in (("_today_scene", 1), ("_queue_scene", 0)):
+            scene = getattr(self, attr, None)
+            if isinstance(scene, (tuple, list)) and len(scene) > index:
+                owners.append(scene[index])
+        for scene in getattr(self, "_rail_scenes", {}).values():
+            if isinstance(scene, dict) and scene.get("group") is not None:
+                owners.append(scene["group"])
+        for scene in getattr(self, "_football_slots", ()) or ():
+            if isinstance(scene, dict) and scene.get("group") is not None:
+                owners.append(scene["group"])
+        scene = getattr(self, "_new_malden_bus_scene", None)
+        if isinstance(scene, (tuple, list)) and len(scene) > 1 and scene[1] is not None:
+            owners.append(scene[1])
+        unique = []
+        seen = set()
+        for owner in owners:
+            token = id(owner)
+            if token not in seen:
+                seen.add(token)
+                unique.append(owner)
+        return unique
+
+    def retained_display_memory(self):
+        """Count retained display objects and unique row-aligned bitmap bytes.
+
+        This is a payload and object-count inventory, not an object-overhead
+        estimate. CircuitPython's heap measurement remains the authority for
+        total retained bytes.
+        """
+        bitmap_ids = set()
+        palette_ids = set()
+        tilegrid_ids = set()
+        group_ids = set()
+        label_ids = set()
+        bitmap_payload_bytes = 0
+        visited = set()
+
+        def visit(value):
+            nonlocal bitmap_payload_bytes
+            if value is None:
+                return
+            token = id(value)
+            if token in visited:
+                return
+            visited.add(token)
+            class_name = type(value).__name__
+            if (hasattr(value, "width") and hasattr(value, "height")
+                    and hasattr(value, "bits_per_value")):
+                if token not in bitmap_ids:
+                    bitmap_ids.add(token)
+                    width = int(value.width)
+                    height = int(value.height)
+                    bits = int(value.bits_per_value)
+                    row_bytes = ((width * bits + 31) // 32) * 4
+                    bitmap_payload_bytes += row_bytes * height
+                return
+            if class_name == "Palette" or hasattr(value, "make_transparent"):
+                palette_ids.add(token)
+                return
+            if hasattr(value, "bitmap") and hasattr(value, "pixel_shader"):
+                tilegrid_ids.add(token)
+                visit(getattr(value, "bitmap", None))
+                visit(getattr(value, "pixel_shader", None))
+                return
+            label_type = getattr(self, "label_type", ())
+            is_label = class_name == "Label" or isinstance(value, label_type)
+            if is_label:
+                label_ids.add(token)
+            if class_name == "Group":
+                group_ids.add(token)
+            if class_name == "Group" or is_label:
+                try:
+                    for child in value:
+                        visit(child)
+                except TypeError:
+                    pass
+
+        for group in self._retained_scene_groups():
+            visit(group)
+        visit(getattr(getattr(self, "display", None), "root_group", None))
+        visit(getattr(self, "_brightness_overlay", None))
+
+        # Include bounded immutable assets while they are retained in module
+        # caches, even when no current scene has a TileGrid for them.
+        for name in (
+            "_ENERGY_ICON_ASSETS", "_BLACK_MASK_ASSETS", "_TIMER_SPRITE_ASSETS",
+            "_WEATHER_ICON_ASSETS", "_CHRISTMAS_SLEIGH_ASSET",
+        ):
+            assets = globals().get(name)
+            if isinstance(assets, dict):
+                for asset in assets.values():
+                    if isinstance(asset, (tuple, list)):
+                        for item in asset:
+                            visit(item)
+            elif isinstance(assets, (tuple, list)):
+                for asset in assets:
+                    if isinstance(asset, (tuple, list)):
+                        for item in asset:
+                            visit(item)
+
+        object_count = (
+            len(group_ids) + len(label_ids) + len(tilegrid_ids)
+            + len(bitmap_ids) + len(palette_ids)
+        )
+        return {
+            "display_objects": object_count,
+            "groups": len(group_ids),
+            "labels": len(label_ids),
+            "tilegrids": len(tilegrid_ids),
+            "bitmaps": len(bitmap_ids),
+            "palettes": len(palette_ids),
+            "bitmap_payload_bytes": bitmap_payload_bytes,
+        }
+
+    def evict_inactive_scenes(self, active_screens, pinned_kinds=()):
+        """Drop inactive scene owners at a scheduler maintenance boundary.
+
+        ``active_screens`` must contain screens that pass schedule eligibility.
+        Paired transition kinds are retained together so a rotation rebuild or
+        resume cannot lose an adjacent intro. The currently displayed root is
+        always pinned even if its source disappeared during the refresh.
+        """
+        active_screens = tuple(
+            screen for screen in (active_screens or ()) if isinstance(screen, dict)
+        )
+
+        if MATRIX_SCENE_DIAGNOSTICS_ENABLED:
+            previous_owners = set(getattr(self, "_scene_lifecycle_owner_ids", ()))
+            current_owners = set(id(owner) for owner in self._retained_scene_groups())
+            self._scene_lifecycle_builds = getattr(
+                self, "_scene_lifecycle_builds", 0
+            ) + len(current_owners - previous_owners)
+        keep = set(pinned_kinds or ())
+        keep.update(screen.get("kind") for screen in active_screens)
+        keep.discard(None)
+        paired = (
+            ("steam_train_intro", "rail_combined"),
+            ("bus_intro", "bus_departures"),
+            ("bus_intro", "bus_departures_combined"),
+            ("christmas_tracker_intro", "christmas_tracker"),
+            ("scouts_intro", "scouts_next_events"),
+        )
+        for first, second in paired:
+            if first in keep or second in keep:
+                keep.add(first)
+                keep.add(second)
+
+        root = getattr(getattr(self, "display", None), "root_group", None)
+        evicted = []
+
+        def attribute_name(name):
+            if name.endswith("[]") or name.endswith("{}") or name.endswith("()"):
+                return name[:-2]
+            if name.endswith("=False"):
+                return name[:-6]
+            return name
+
+        def release(names):
+            group_names = []
+            for name in names:
+                attribute = attribute_name(name)
+                if attribute.endswith("_group"):
+                    group_names.append(attribute)
+            group = None
+            for name in group_names:
+                candidate = getattr(self, name, None)
+                if candidate is root:
+                    group = candidate
+                    break
+            if root is not None and group is root:
+                return False
+            was_allocated = any(getattr(self, name, None) is not None for name in group_names)
+            for name in names:
+                attribute = attribute_name(name)
+                if name.endswith("[]"):
+                    setattr(self, attribute, [])
+                elif name.endswith("{}"):
+                    setattr(self, attribute, {})
+                elif name.endswith("()"):
+                    setattr(self, attribute, ())
+                elif name.endswith("=False"):
+                    setattr(self, attribute, False)
+                else:
+                    setattr(self, attribute, None)
+            return was_allocated
+
+        if release(("_diagnostic_group", "_diagnostic_palette", "_diagnostic_counter_label")):
+            evicted.append("diagnostic")
+
+        if not any(
+            screen.get("kind") == "calendar_agenda"
+            and screen.get("source") in ("todoist", "cubs_ics")
+            for screen in active_screens
+        ):
+            if release(("_todoist_group", "_todoist_rows[]", "_todoist_events",
+                        "_todoist_clock_date", "_todoist_title", "_todoist_stale",
+                        "_todoist_viewport_size", "_todoist_page_step", "_todoist_page_seconds",
+                        "_todoist_page_starts", "_todoist_page_durations", "_todoist_weather_icon",
+                        "_todoist_weather_temp", "_todoist_weather_stale", "_todoist_clock_group",
+                        "_todoist_clock_label", "_todoist_weather_group")):
+                evicted.append("todoist")
+
+        if getattr(self, "_static_kind", None) not in keep and release((
+            "_static_group", "_static_key", "_static_kind",
+        )):
+            evicted.append("static")
+
+        for kind in tuple(getattr(self, "_weather_groups", {})):
+            group = self._weather_groups.get(kind)
+            if kind not in keep and group is not root:
+                self._weather_groups.pop(kind, None)
+                getattr(self, "_weather_keys", {}).pop(kind, None)
+                evicted.append("weather:" + str(kind))
+
+        # Phase-one persistent forecast scenes replace the old weather groups.
+        weather_scenes = getattr(self, "_weather_scenes", {})
+        for kind in tuple(weather_scenes):
+            scene = weather_scenes.get(kind)
+            scene_root = scene[0] if isinstance(scene, (tuple, list)) and scene else None
+            if kind not in keep and scene_root is not root:
+                weather_scenes.pop(kind, None)
+                getattr(self, "_weather_keys", {}).pop(kind, None)
+                evicted.append("forecast:" + str(kind))
+
+        if "electricity" not in keep and release((
+            "_electricity_group", "_electricity_slots()",
+            "_electricity_key", "_electricity_label_scales[]",
+        )):
+            evicted.append("electricity")
+
+        queue_scene = getattr(self, "_queue_scene", None)
+        if ("theme_park_queues" not in keep and queue_scene is not None
+                and (not isinstance(queue_scene, (tuple, list)) or queue_scene[0] is not root)):
+            self._queue_scene = None
+            evicted.append("theme_park_queues")
+
+        if "rail_combined" not in keep and self.discard_prepared_rail_scene(
+            reason="inactive_screen"
+        ):
+            evicted.append("rail_combined")
+
+        if "steam_train_intro" not in keep and release((
+            "_steam_train_group", "_steam_train_motion_group", "_steam_train_words",
+            "_steam_train_speed",
+        )):
+            evicted.append("steam_train_intro")
+        if "bus_intro" not in keep and release((
+            "_bus_intro_group", "_bus_intro_motion_group", "_bus_intro_words",
+            "_bus_intro_speed",
+        )):
+            evicted.append("bus_intro")
+
+        new_malden_active = any(
+            screen.get("kind") == "bus_departures_combined"
+            and screen.get("bus_layout") == "new_malden_j_l"
+            for screen in active_screens
+        )
+        new_malden_scene = getattr(self, "_new_malden_bus_scene", None)
+        new_malden_group = (
+            new_malden_scene[1]
+            if isinstance(new_malden_scene, (tuple, list)) and len(new_malden_scene) > 1
+            else None
+        )
+        if (
+            new_malden_scene is not None
+            and not new_malden_active
+            and (new_malden_group is None or new_malden_group is not root)
+        ):
+            self._new_malden_bus_scene = None
+            evicted.append("new_malden_bus")
+
+        if not keep.intersection(("christmas_tracker", "christmas_tracker_intro")):
+            if release(("_christmas_group", "_christmas_snow_grid", "_christmas_snow_bitmap",
+                        "_christmas_countdown", "_christmas_days", "_christmas_flakes",
+                        "_christmas_snow_visible=False")):
+                evicted.append("christmas")
+            if release(("_christmas_intro_group", "_christmas_intro_motion")):
+                evicted.append("christmas_intro")
+
+        if not keep.intersection(("scouts_intro", "scouts_next_events")):
+            if release(("_scouts_intro_group", "_scouts_intro_motion", "_scouts_intro_text",
+                        "_scouts_intro_palette", "_scouts_intro_gradient_step")):
+                evicted.append("scouts_intro")
+            if release(("_scouts_events_group", "_scouts_events_key")):
+                evicted.append("scouts_next_events")
+
+        if "football_score" not in keep:
+            if release(("_football_group", "_football_labels[]", "_football_pregame_tiles[]",
+                        "_football_pregame_palettes[]", "_football_key", "_football_info_group",
+                        "_football_ball_grid", "_football_slots", "_football_rotation_bitmaps",
+                        "_football_current", "_football_outgoing", "_football_screen_id",
+                        "_football_previous_phase", "_football_previous_animation_speed")):
+                evicted.append("football_score")
+        if "football_event" not in keep and release((
+            "_football_event_group", "_football_event_grid", "_football_event_bitmap",
+            "_football_event_palette", "_football_event_key",
+        )):
+            evicted.append("football_event")
+
+        if "flash" not in keep and release((
+            "_flash_group", "_flash_motion", "_flash_key",
+        )):
+            evicted.append("flash")
+
+        if "alexa_timer" not in keep and release((
+            "_timer_group", "_timer_scene_key", "_timer_clock_bitmap", "_timer_clock_grid",
+            "_timer_clock_text", "_timer_clock_scale", "_timer_actor_frames[]", "_timer_markers[]",
+            "_timer_accents[]", "_timer_markers_eaten", "_timer_pose", "_timer_pending_label",
+            "_timer_pending_color", "_oven_waves", "_oven_preheat_current",
+            "_oven_preheat_target", "_oven_preheat_stale", "_oven_preheat_text",
+            "_oven_preheat_label",
+        )):
+            evicted.append("alexa_timer")
+
+        if not keep.intersection(("hp_printer", "hp_printer_flash")) and release((
+            "_hp_printer_group", "_hp_printer_content", "_hp_printer_bitmap",
+            "_hp_printer_palette", "_hp_printer_icon", "_hp_printer_labels()",
+            "_hp_printer_key", "_hp_printer_paper_height",
+            "_hp_printer_label_scales[]",
+        )):
+            evicted.append("hp_printer")
+
+        if "weather_sun" not in keep and release((
+            "_sun_group", "_sun_key", "_sun_icon_grids()", "_sun_label_grids()",
+        )):
+            evicted.append("weather_sun")
+        if "bin_collection" not in keep and release((
+            "_bin_group", "_bin_key", "_bin_weather", "_bin_header_kind", "_bin_label",
+            "_bin_title", "_bin_date_group", "_bin_date", "_bin_footer_group", "_bin_stale",
+            "_bin_clock_label", "_bin_header_group", "_bin_content_group", "_bin_lorry_group",
+            "_bin_lorry_grid", "_bin_lorry_label", "_bin_lorry_kind",
+        )):
+            evicted.append("bin_collection")
+
+        novelty_kinds = ("dad_joke", "random_fact", "insult_of_hour", "quotes", "today")
+        if not keep.intersection(novelty_kinds) and release((
+            "_novelty_group", "_novelty_key", "_novelty_clock_group", "_novelty_clock_label",
+            "_novelty_weather_group",
+        )):
+            evicted.append("novelty")
+        today_scene = getattr(self, "_today_scene", None)
+        visible_today_root = (
+            (getattr(self, "_static_kind", None) == "today"
+             and getattr(self, "_static_group", None) is root)
+            or (isinstance(today_scene, (tuple, list)) and len(today_scene) > 1
+                and today_scene[1] is root)
+        )
+        if "today" not in keep and not visible_today_root:
+            self._today_scene = None
+            self._today_date_palette = None
+            self._today_date_column_states = []
+        if MATRIX_SCENE_DIAGNOSTICS_ENABLED:
+            retained_owners = set(id(owner) for owner in self._retained_scene_groups())
+            if evicted:
+                self._scene_lifecycle_evictions = (
+                    getattr(self, "_scene_lifecycle_evictions", 0) + len(evicted)
+                )
+            now = ticks_ms()
+            last_report = getattr(self, "_scene_lifecycle_last_report", now)
+            if evicted or elapsed_seconds(last_report, now) >= 60:
+                reason = "inactive_scheduled_scene" if evicted else "periodic"
+                print(
+                    "SCENE LIFECYCLE retained={} builds={} evictions={} reason={}".format(
+                        len(retained_owners), self._scene_lifecycle_builds,
+                        self._scene_lifecycle_evictions, reason,
+                    )
+                )
+                self._scene_lifecycle_builds = 0
+                self._scene_lifecycle_last_report = now
+            self._scene_lifecycle_owner_ids = tuple(retained_owners)
+        return tuple(evicted)
+
 
     def _build_scouts_intro_scene(self, screen):
         """Cache the colourful Scouts fleur-de-lis and tagline once per text change."""
@@ -5269,19 +5921,7 @@ class MatrixDisplay:
 
         root = displayio.Group()
         motion = displayio.Group(x=SLEIGH_START_X, y=4)
-        bitmap = displayio.Bitmap(
-            CHRISTMAS_SLEIGH_WIDTH, CHRISTMAS_SLEIGH_HEIGHT,
-            len(CHRISTMAS_SLEIGH_PALETTE_INDEX),
-        )
-        palette = displayio.Palette(len(CHRISTMAS_SLEIGH_PALETTE_INDEX))
-        palette[0] = 0x000000
-        palette.make_transparent(0)
-        for key, index in CHRISTMAS_SLEIGH_PALETTE_INDEX.items():
-            if key != ".":
-                red, green, blue = CHRISTMAS_SLEIGH_PALETTE[key]
-                palette[index] = (red << 16) | (green << 8) | blue
-        draw_christmas_sleigh_indexed(bitmap, 0, 0,
-                                      CHRISTMAS_SLEIGH_WIDTH, CHRISTMAS_SLEIGH_HEIGHT)
+        bitmap, palette = _christmas_sleigh_asset(displayio)
         motion.append(displayio.TileGrid(bitmap, pixel_shader=palette))
         self._scaled_label(motion, "HO HO HO...", 0xFFAA00, 88, 6)
         root.append(motion)
@@ -5320,19 +5960,7 @@ class MatrixDisplay:
         snow_grid.hidden = False
         root.append(snow_grid)
 
-        sleigh_bitmap = displayio.Bitmap(
-            CHRISTMAS_SLEIGH_WIDTH, CHRISTMAS_SLEIGH_HEIGHT,
-            len(CHRISTMAS_SLEIGH_PALETTE_INDEX),
-        )
-        sleigh_palette = displayio.Palette(len(CHRISTMAS_SLEIGH_PALETTE_INDEX))
-        sleigh_palette[0] = 0x000000
-        sleigh_palette.make_transparent(0)
-        for key, index in CHRISTMAS_SLEIGH_PALETTE_INDEX.items():
-            if key != ".":
-                red, green, blue = CHRISTMAS_SLEIGH_PALETTE[key]
-                sleigh_palette[index] = (red << 16) | (green << 8) | blue
-        draw_christmas_sleigh_indexed(sleigh_bitmap, 0, 0,
-                                      CHRISTMAS_SLEIGH_WIDTH, CHRISTMAS_SLEIGH_HEIGHT)
+        sleigh_bitmap, sleigh_palette = _christmas_sleigh_asset(displayio)
         root.append(displayio.TileGrid(sleigh_bitmap, pixel_shader=sleigh_palette, x=0, y=4))
 
         count_text = "--" if days is None else str(days)
@@ -5503,16 +6131,7 @@ class MatrixDisplay:
         weekday_color = 0x777777 if stale else 0xFFAA00
         for item in layout:
             self._label(group, item["weekday"], weekday_color, item["weekday_x"], WEATHER_HEADING_BASELINE_Y)
-            bitmap = displayio.Bitmap(14, 14, 9)
-            palette = displayio.Palette(9)
-            palette[0] = 0x000000
-            palette.make_transparent(0)
-            for symbol, color_index in WEATHER_SPRITE_CHAR_INDEX.items():
-                if symbol != ".":
-                    palette[color_index] = _weather_sprite_color(symbol, stale)
-            for y, row in enumerate(item["sprite_rows"]):
-                for x, pixel in enumerate(row):
-                    bitmap[x, y] = WEATHER_SPRITE_CHAR_INDEX[pixel]
+            bitmap, palette = _weather_icon_asset(displayio, item["sprite_rows"], stale)
             group.append(displayio.TileGrid(
                 bitmap,
                 pixel_shader=palette,
@@ -5537,16 +6156,7 @@ class MatrixDisplay:
         label_color = 0x777777 if stale else 0xFFAA00
         for item in layout:
             self._label(group, item["label"], label_color, item["label_x"], WEATHER_HEADING_BASELINE_Y)
-            bitmap = displayio.Bitmap(14, 14, 9)
-            palette = displayio.Palette(9)
-            palette[0] = 0x000000
-            palette.make_transparent(0)
-            for symbol, color_index in WEATHER_SPRITE_CHAR_INDEX.items():
-                if symbol != ".":
-                    palette[color_index] = _weather_sprite_color(symbol, stale)
-            for y, row in enumerate(item["sprite_rows"]):
-                for x, pixel in enumerate(row):
-                    bitmap[x, y] = WEATHER_SPRITE_CHAR_INDEX[pixel]
+            bitmap, palette = _weather_icon_asset(displayio, item["sprite_rows"], stale)
             group.append(displayio.TileGrid(
                 bitmap, pixel_shader=palette, x=item["icon_x"], y=TODAY_WEATHER_ICON_Y
             ))
@@ -5708,18 +6318,9 @@ class MatrixDisplay:
                     )
                     label_grids.append(("set", index, label_grid, label_palette))
             rows = _celestial_sprite_rows(icon_name)
-            bitmap = displayio.Bitmap(21, 21, 9)
-            palette = displayio.Palette(9)
-            palette[0] = 0x000000
-            palette.make_transparent(0)
-            for symbol, color_index in WEATHER_SPRITE_CHAR_INDEX.items():
-                if symbol != ".":
-                    palette[color_index] = (
-                        0x777777 if stale else WEATHER_SPRITE_PALETTE[symbol]
-                    )
-            for y, row in enumerate(rows):
-                for x, pixel in enumerate(row):
-                    bitmap[x, y] = WEATHER_SPRITE_CHAR_INDEX[pixel]
+            bitmap, palette = _weather_icon_asset(
+                displayio, rows, stale, stale_gray=True
+            )
             icon_grid = displayio.TileGrid(
                 bitmap,
                 pixel_shader=palette,
@@ -6044,22 +6645,10 @@ class MatrixDisplay:
                     date_x = _today_date_position(date_label, clock_time)
                     date_grid = self._today_date_bitmap(group, date_label, date_x)
                     rows = _weather_sprite_rows(icon_name)
-                    bitmap = displayio.Bitmap(
-                        TODAY_HEADER_ICON_SIZE, TODAY_HEADER_ICON_SIZE, 9,
+                    bitmap, palette = _weather_icon_asset(
+                        displayio, rows, bool(weather.get("stale")),
+                        size=TODAY_HEADER_ICON_SIZE,
                     )
-                    palette = displayio.Palette(9)
-                    palette[0] = 0x000000
-                    palette.make_transparent(0)
-                    for symbol, color_index in WEATHER_SPRITE_CHAR_INDEX.items():
-                        if symbol != ".":
-                            palette[color_index] = _weather_sprite_color(
-                                symbol, bool(weather.get("stale"))
-                            )
-                    for row_index in range(TODAY_HEADER_ICON_SIZE):
-                        source_row = rows[row_index * len(rows) // TODAY_HEADER_ICON_SIZE]
-                        for column in range(TODAY_HEADER_ICON_SIZE):
-                            pixel = source_row[column * len(rows[0]) // TODAY_HEADER_ICON_SIZE]
-                            bitmap[column, row_index] = WEATHER_SPRITE_CHAR_INDEX[pixel]
                     icon_grid = displayio.TileGrid(
                         bitmap, pixel_shader=palette,
                         x=TODAY_HEADER_ICON_X, y=TODAY_HEADER_ICON_Y,
@@ -6170,6 +6759,7 @@ class MatrixDisplay:
                     self._label(group, line, 0xFFFFFF, 0, NOVELTY_FIRST_LINE_Y + index * 8)
                 self._static_group = group
                 self._static_key = key
+                self._static_kind = kind
             if self.display.root_group is not self._static_group:
                 self._present(self._static_group)
             return
@@ -6215,15 +6805,10 @@ class MatrixDisplay:
             if (getattr(self, "_electricity_group", None) is None
                     or getattr(self, "_electricity_key", None) != key):
                 group = displayio.Group(y=1)
-                icons = displayio.Bitmap(256, 20, 3)
-                palette = displayio.Palette(3)
-                palette[0] = 0
-                palette.make_transparent(0)
-                palette[1] = ENERGY_FUEL_ICONS[0][1]
-                palette[2] = ENERGY_FUEL_ICONS[1][1]
-                for x, y, color in _electricity_icon_pixels():
-                    icons[x, y - 9] = 1 if color == palette[1] else 2
-                group.append(displayio.TileGrid(icons, pixel_shader=palette, y=9))
+                for bitmap, palette, x in _energy_icon_assets(displayio):
+                    group.append(displayio.TileGrid(
+                        bitmap, pixel_shader=palette, x=x, y=9
+                    ))
                 labels = []
                 label_scales = []
                 for text, color, x, y, scale in layout:

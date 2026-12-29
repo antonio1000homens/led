@@ -119,6 +119,30 @@ class RotationTests(unittest.TestCase):
             "idle": False,
         })
 
+    def test_scheduled_active_query_matches_enabled_window_and_pair_rules(self):
+        rotation = ScreenRotation()
+        screens = [
+            {"id": "disabled", "kind": "message", "schedule_enabled": False},
+            {"id": "unpaired", "kind": "message"},
+        ]
+        rotation.update(screens, 0)
+        by_id = {screen["id"]: screen for screen in rotation.screens}
+        self.assertFalse(rotation.is_scheduled_active(by_id["disabled"]))
+        self.assertTrue(rotation.is_scheduled_active(by_id["unpaired"]))
+
+    def test_scheduled_active_query_tracks_window_activation_and_expiry(self):
+        rotation = ScreenRotation()
+        screen = {
+            "id": "morning", "kind": "message",
+            "schedule_windows": [{"cron": "0 8 * * *", "duration_minutes": 30}],
+        }
+        rotation.update([screen], 0)
+        current = rotation.screens[0]
+        rotation.set_schedule_epoch(datetime(2026, 12, 28, 8, 15, tzinfo=timezone.utc).timestamp())
+        self.assertTrue(rotation.is_scheduled_active(current))
+        rotation.set_schedule_epoch(datetime(2026, 12, 28, 8, 30, tzinfo=timezone.utc).timestamp())
+        self.assertFalse(rotation.is_scheduled_active(current))
+
     def test_next_paired_rail_screen_finds_future_train_pair(self):
         rotation = ScreenRotation()
         rotation.update([

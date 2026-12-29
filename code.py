@@ -32,6 +32,46 @@ if local:
         if not name.startswith("_"):
             setattr(settings, name, getattr(local, name))
 
+from matrix_config import (
+    MATRIX_BIT_DEPTH,
+    MATRIX_DIAGNOSTIC_COLOR_COUNTER,
+    MATRIX_EXPERIMENT_PRESET,
+    MATRIX_SCENE_DIAGNOSTICS_ENABLED,
+    MATRIX_MQTT_TEMPORARILY_DISABLED,
+    MATRIX_PRESENTATION_MODE,
+    MATRIX_RAIL_PREBUILD_EXPERIMENT,
+    MATRIX_RAIL_PREBUILD_MAX_SCENE_BYTES,
+    MATRIX_RAIL_PREBUILD_MIN_FREE_BYTES,
+    MATRIX_REFRESH_FPS,
+    MATRIX_RAIL_POST_BUILD_GC_EXPERIMENT,
+    MATRIX_STATS_INTERVAL_SECONDS,
+    MATRIX_TELEMETRY_ENABLED,
+)
+try:
+    from build_identity import (
+        MATRIX_BUILD_COMMIT,
+        MATRIX_BUILD_SOURCE_MANIFEST_SHA256,
+        MATRIX_BUILD_TREE_DIRTY,
+    )
+except ImportError:
+    MATRIX_BUILD_COMMIT = "unstaged"
+    MATRIX_BUILD_SOURCE_MANIFEST_SHA256 = "unknown"
+    MATRIX_BUILD_TREE_DIRTY = True
+
+if settings.DISPLAY_BACKEND == "matrix":
+    print(
+        "MATRIX BUILD ID commit={} dirty={} source_manifest_sha256={} "
+        "bit_depth={} width=256 height=32 doublebuffer=True preset={} "
+        "scene_diagnostics={}".format(
+            MATRIX_BUILD_COMMIT,
+            MATRIX_BUILD_TREE_DIRTY,
+            MATRIX_BUILD_SOURCE_MANIFEST_SHA256,
+            MATRIX_BIT_DEPTH,
+            MATRIX_EXPERIMENT_PRESET,
+            MATRIX_SCENE_DIAGNOSTICS_ENABLED,
+        )
+    )
+
 from wifi_startup import start_wifi
 
 start_wifi(settings)
@@ -49,6 +89,7 @@ from matrix_runtime import (
     football_gc_safe_to_collect,
     christmas_gc_action, enter_christmas_gc_window,
     leave_christmas_gc_window, prepare_christmas_scene_gc,
+    retained_inactive_scene_pins,
 )
 from wifi_isolation_window import WifiIsolationWindow
 from screen_client import ClockState, ScreenClient, ScreenRotation, attach_shared_weather
@@ -64,18 +105,6 @@ from timer_state import (TimerState, OvenTimerState, TimerRotation,
                          accept_timer_message)
 from presentation_priority import select_presentation
 from football_screens import next_live_football_team
-from matrix_config import (
-    MATRIX_DIAGNOSTIC_COLOR_COUNTER,
-    MATRIX_MQTT_TEMPORARILY_DISABLED,
-    MATRIX_PRESENTATION_MODE,
-    MATRIX_RAIL_PREBUILD_EXPERIMENT,
-    MATRIX_RAIL_PREBUILD_MAX_SCENE_BYTES,
-    MATRIX_RAIL_PREBUILD_MIN_FREE_BYTES,
-    MATRIX_REFRESH_FPS,
-    MATRIX_RAIL_POST_BUILD_GC_EXPERIMENT,
-    MATRIX_STATS_INTERVAL_SECONDS,
-    MATRIX_TELEMETRY_ENABLED,
-)
 from diagnostic_counter import colour_at, collect as diagnostic_collect
 
 MQTT_RECONNECT_ANIMATION_DEFERRAL_SECONDS = 30
@@ -1416,9 +1445,67 @@ while True:
         if rotation.screens:
             maintenance_resume = rotation.freeze(ticks_ms())
         if slot_key != last_maintenance_slot:
+            scheduled_screens = []
+            evicted_scene_names = ()
+            evict_scenes = getattr(display, "evict_inactive_scenes", None)
+            if callable(evict_scenes):
+                scheduled_screens = [
+                    item for item in rotation.screens
+                    if item.get("id") != "static-maintenance"
+                    and rotation.is_scheduled_active(item)
+                ]
+                try:
+                    evicted_scene_names = evict_scenes(
+                        scheduled_screens,
+                        retained_inactive_scene_pins(rotation.screens, display),
+                    ) or ()
+                except Exception as error:
+                    print("Maintenance scene eviction deferred: {}: {}".format(
+                        type(error).__name__, error
+                    ))
             if gc is not None and hasattr(gc, "collect"):
                 _checkpoint_board_health("gc", candidate, now)
+                scene_heap_before_gc = _memory_free()
+                scene_gc_started = ticks_ms()
                 gc.collect()
+                scene_heap_after_gc = _memory_free()
+                scene_heap_reclaimed = (
+                    scene_heap_after_gc - scene_heap_before_gc
+                    if scene_heap_before_gc is not None and scene_heap_after_gc is not None
+                    else None
+                )
+                print(
+                    "SCENE HEAP eligible_screens={} evicted={} free_before_gc={} "
+                    "free_after_gc={} reclaimed_bytes={} gc_seconds={:.3f}".format(
+                        len(scheduled_screens),
+                        ",".join(evicted_scene_names) if evicted_scene_names else "none",
+                        scene_heap_before_gc,
+                        scene_heap_after_gc,
+                        scene_heap_reclaimed,
+                        elapsed_seconds(scene_gc_started),
+                    )
+                )
+                scene_display = getattr(display, "base", display)
+                memory_reporter = getattr(scene_display, "retained_display_memory", None)
+                if MATRIX_SCENE_DIAGNOSTICS_ENABLED and callable(memory_reporter):
+                    try:
+                        display_memory = memory_reporter()
+                        print(
+                            "SCENE DISPLAY MEMORY objects={} groups={} labels={} tilegrids={} "
+                            "bitmaps={} palettes={} bitmap_payload_bytes={}".format(
+                                display_memory.get("display_objects"),
+                                display_memory.get("groups"),
+                                display_memory.get("labels"),
+                                display_memory.get("tilegrids"),
+                                display_memory.get("bitmaps"),
+                                display_memory.get("palettes"),
+                                display_memory.get("bitmap_payload_bytes"),
+                            )
+                        )
+                    except Exception as error:
+                        print("SCENE DISPLAY MEMORY unavailable: {}".format(
+                            type(error).__name__
+                        ))
     # Screen API refreshes replace payload objects and can require a complete
     # departures-scene rebuild. Keep synchronous fetches out of all live
     # animations; the next static slot is soon enough to apply new data.
@@ -1518,15 +1605,49 @@ while True:
                 fixture_clock_synced = True
             if board_health is not None:
                 board_health.fetch_result(fetch_completed, fetch_duration, screens)
+            rotation.set_schedule_time(clock.date_text(fetch_completed), clock.text(fetch_completed))
+            rotation.set_schedule_epoch(clock.epoch(fetch_completed))
+            mqtt_screens.configure_recycling(recycling_policy(payload))
+            mqtt_screens.configure_hp_printer(hp_printer_policy(payload))
+            mqtt_screens.configure_energy_budgets(energy_budgets_policy(payload))
+            epoch_now = _reminder_epoch(fetch_completed)
+            last_recycling_date = clock.date_text(fetch_completed)
+            rotation.update_sources(
+                screens,
+                _effective_mqtt_screens(epoch_now)
+                if epoch_now is not None else [],
+                ticks_ms(),
+            )
+            scheduled_screens = [
+                item for item in rotation.screens
+                if item.get("id") != "static-maintenance"
+                and rotation.is_scheduled_active(item)
+            ]
+            pinned_scene_kinds = list(
+                retained_inactive_scene_pins(rotation.screens, display)
+            )
+            if active_timer is not None:
+                pinned_scene_kinds.append("alexa_timer")
+            if active_football_screen is not None:
+                pinned_scene_kinds.append("football_score")
+            if event_screen is not None:
+                pinned_scene_kinds.append(event_screen.get("kind"))
+            evict_scenes = getattr(display, "evict_inactive_scenes", None)
+            if callable(evict_scenes):
+                try:
+                    evict_scenes(scheduled_screens, pinned_scene_kinds)
+                except Exception as error:
+                    print("Inactive scene eviction deferred: {}: {}".format(
+                        type(error).__name__, error
+                    ))
             prepare_intro = getattr(display, "prepare_intro", None)
             if callable(prepare_intro):
-                for intro in screens:
-                    if (not isinstance(intro, dict)
-                            or intro.get("kind") not in (
-                                "steam_train_intro", "bus_intro",
-                                "christmas_tracker_intro", "christmas_tracker",
-                                "scouts_intro"
-                            )):
+                for intro in scheduled_screens:
+                    if intro.get("kind") not in (
+                        "steam_train_intro", "bus_intro",
+                        "christmas_tracker_intro", "christmas_tracker",
+                        "scouts_intro"
+                    ):
                         continue
                     try:
                         _checkpoint_board_health("build", intro, fetch_completed)
@@ -1545,19 +1666,6 @@ while True:
                             )
                     except Exception as error:
                         print("Intro scene preparation deferred:", error)
-            rotation.set_schedule_time(clock.date_text(fetch_completed), clock.text(fetch_completed))
-            rotation.set_schedule_epoch(clock.epoch(fetch_completed))
-            mqtt_screens.configure_recycling(recycling_policy(payload))
-            mqtt_screens.configure_hp_printer(hp_printer_policy(payload))
-            mqtt_screens.configure_energy_budgets(energy_budgets_policy(payload))
-            epoch_now = _reminder_epoch(fetch_completed)
-            last_recycling_date = clock.date_text(fetch_completed)
-            rotation.update_sources(
-                screens,
-                _effective_mqtt_screens(epoch_now)
-                if epoch_now is not None else [],
-                ticks_ms(),
-            )
             schedule_state = rotation.schedule_state()
             print(
                 "ROTATION STATE http={} mqtt={} cycle={} active={} disabled={} windowed={} idle={}".format(
@@ -1785,11 +1893,20 @@ while True:
     if gc is not None and rail_screen and not rail_gc_suspended:
         disable = getattr(gc, "disable", None)
         enable = getattr(gc, "enable", None)
-        scene_ready = (
-            hasattr(display, "rail_scene_ready")
-            and display.rail_scene_ready(screen)
+        rail_renderer = getattr(display, "base", display)
+        invalidation_reason = getattr(
+            rail_renderer, "rail_scene_invalidation_reason", None
         )
-        cold_build = not scene_ready
+        if callable(invalidation_reason):
+            cache_mismatch_reason = invalidation_reason(screen)
+            cold_build = cache_mismatch_reason is not None
+        else:
+            scene_ready = (
+                hasattr(display, "rail_scene_ready")
+                and display.rail_scene_ready(screen)
+            )
+            cold_build = not scene_ready
+            cache_mismatch_reason = "on_demand_rebuild" if cold_build else None
         prebuilt_scene = (
             hasattr(display, "rail_scene_prebuilt")
             and display.rail_scene_prebuilt(screen)
@@ -1803,7 +1920,9 @@ while True:
             # Drop an obsolete hidden generation before the entry collection
             # or automatic-GC build so old and replacement scenes do not peak
             # together in the heap.
-            display.discard_prepared_rail_scene(reason="on_demand_rebuild")
+            display.discard_prepared_rail_scene(
+                reason=cache_mismatch_reason or "on_demand_rebuild"
+            )
         gc_entry_started = ticks_ms()
         entry_collect = not allow_build_gc and not prebuilt_scene
         try:

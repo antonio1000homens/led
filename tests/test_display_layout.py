@@ -114,6 +114,85 @@ def today_blocks():
 
 
 class DisplayLayoutTests(unittest.TestCase):
+    def setUp(self):
+        self._scene_diagnostics_enabled = led_display.MATRIX_SCENE_DIAGNOSTICS_ENABLED
+        led_display.MATRIX_SCENE_DIAGNOSTICS_ENABLED = True
+
+    def tearDown(self):
+        led_display.MATRIX_SCENE_DIAGNOSTICS_ENABLED = self._scene_diagnostics_enabled
+
+    def test_retained_display_memory_counts_shared_bitmap_once_with_row_padding(self):
+        class Bitmap:
+            def __init__(self):
+                self.width = 1
+                self.height = 32
+                self.bits_per_value = 1
+
+        class Palette:
+            def make_transparent(self, index):
+                del index
+
+        class TileGrid:
+            def __init__(self, bitmap, pixel_shader):
+                self.bitmap = bitmap
+                self.pixel_shader = pixel_shader
+
+        class Group(list):
+            pass
+
+        cache_names = (
+            "_ENERGY_ICON_ASSETS", "_BLACK_MASK_ASSETS", "_TIMER_SPRITE_ASSETS",
+            "_WEATHER_ICON_ASSETS", "_CHRISTMAS_SLEIGH_ASSET",
+        )
+        previous_caches = {name: getattr(led_display, name) for name in cache_names}
+        try:
+            bitmap = Bitmap()
+            palette = Palette()
+            root = Group((TileGrid(bitmap, palette),))
+            led_display._ENERGY_ICON_ASSETS = ((bitmap, palette, 127),)
+            led_display._BLACK_MASK_ASSETS = {}
+            led_display._TIMER_SPRITE_ASSETS = {}
+            led_display._WEATHER_ICON_ASSETS = {}
+            led_display._CHRISTMAS_SLEIGH_ASSET = None
+
+            display = object.__new__(led_display.MatrixDisplay)
+            display.label_type = CapturingLabel
+            display.display = types.SimpleNamespace(root_group=root)
+            display._static_group = root
+
+            stats = display.retained_display_memory()
+
+            self.assertEqual(stats, {
+                "display_objects": 4,
+                "groups": 1,
+                "labels": 0,
+                "tilegrids": 1,
+                "bitmaps": 1,
+                "palettes": 1,
+                "bitmap_payload_bytes": 128,
+            })
+        finally:
+            for name, value in previous_caches.items():
+                setattr(led_display, name, value)
+
+    def test_scene_diagnostics_disabled_skips_owner_walk_but_keeps_eviction(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+        display._retained_scene_groups = mock.Mock(
+            side_effect=AssertionError("detailed owner walk must be disabled")
+        )
+
+        with mock.patch.object(led_display, "MATRIX_SCENE_DIAGNOSTICS_ENABLED", False):
+            evicted = display.evict_inactive_scenes([])
+
+        self.assertEqual(evicted, ())
+        self.assertFalse(hasattr(display, "_scene_lifecycle_owner_ids"))
+        self.assertFalse(hasattr(display, "_scene_lifecycle_builds"))
+        display.discard_prepared_rail_scene.assert_called_once_with(
+            reason="inactive_screen"
+        )
+
     def test_electricity_layout_cycles_today_and_week_views(self):
         screen = {"duration_seconds": 10, "costs_include_standing_charge": True}
         self.assertEqual(led_display._electricity_layout(screen, 0)[0][0], "TODAY COST")
@@ -182,6 +261,845 @@ class DisplayLayoutTests(unittest.TestCase):
             self.assertEqual(layout[-1][4], 2)
         screen["today_electricity_cost_status"] = "partial"
         self.assertEqual(led_display._electricity_layout(screen, now, view="today")[-4][0], "PART")
+
+    def test_energy_icon_assets_are_cropped_and_preserve_exact_pixels(self):
+        expected = {}
+        for x, y, color in led_display._electricity_icon_pixels():
+            index = 0 if color == 0xFFFF00 else 1
+            expected.setdefault(index, set()).add((x - led_display.ENERGY_FUEL_ICONS[index][0], y - 9))
+
+        for index in range(2):
+            with self.subTest(icon=index):
+                self.assertEqual(set(led_display._energy_icon_pixels_local(index)), expected[index])
+                self.assertTrue(all(0 <= x < 20 and 0 <= y < 20
+                                    for x, y in led_display._energy_icon_pixels_local(index)))
+
+    def test_energy_icon_assets_are_shared_and_keep_independent_palettes(self):
+        class Bitmap:
+            def __init__(self, width, height, depth):
+                self.width, self.height, self.depth = width, height, depth
+                self.pixels = {}
+
+            def __setitem__(self, point, value):
+                self.pixels[point] = value
+
+        class Palette:
+            def __init__(self, size):
+                self.colors = [None] * size
+                self.transparent = None
+
+            def __setitem__(self, index, value):
+                self.colors[index] = value
+
+            def make_transparent(self, index):
+                self.transparent = index
+
+        fake_displayio = types.SimpleNamespace(Bitmap=Bitmap, Palette=Palette)
+        old_assets = led_display._ENERGY_ICON_ASSETS
+        try:
+            led_display._ENERGY_ICON_ASSETS = None
+            first = led_display._energy_icon_assets(fake_displayio)
+            again = led_display._energy_icon_assets(fake_displayio)
+            self.assertIs(first, again)
+            self.assertEqual([(bitmap.width, bitmap.height, bitmap.depth) for bitmap, _, _ in first],
+                             [(20, 20, 2), (20, 20, 2)])
+            for index, (bitmap, palette, x) in enumerate(first):
+                self.assertEqual(x, led_display.ENERGY_FUEL_ICONS[index][0])
+                self.assertEqual(palette.colors[1], led_display.ENERGY_FUEL_ICONS[index][1])
+                self.assertEqual(palette.transparent, 0)
+                self.assertEqual({point for point, value in bitmap.pixels.items() if value == 1},
+                                 set(led_display._energy_icon_pixels_local(index)))
+        finally:
+            led_display._ENERGY_ICON_ASSETS = old_assets
+
+    def test_black_mask_assets_share_geometry_with_a_fixed_cache_bound(self):
+        class Bitmap:
+            def __init__(self, width, height, depth):
+                self.width, self.height, self.depth = width, height, depth
+
+        class Palette:
+            def __init__(self, size):
+                self.colors = [None] * size
+
+            def __setitem__(self, index, value):
+                self.colors[index] = value
+
+        fake_displayio = types.SimpleNamespace(Bitmap=Bitmap, Palette=Palette)
+        old_assets = led_display._BLACK_MASK_ASSETS
+        try:
+            led_display._BLACK_MASK_ASSETS = {}
+            first = led_display._black_mask_asset(fake_displayio, 256, 8)
+            self.assertIs(first, led_display._black_mask_asset(fake_displayio, 256, 8))
+            self.assertEqual((first[0].width, first[0].height, first[0].depth), (256, 8, 2))
+            self.assertEqual(first[1].colors, [0x000000, 0x000000])
+            for size in range(led_display._BLACK_MASK_ASSET_LIMIT):
+                led_display._black_mask_asset(fake_displayio, size + 1, 3)
+            self.assertEqual(len(led_display._BLACK_MASK_ASSETS), led_display._BLACK_MASK_ASSET_LIMIT)
+            uncached = led_display._black_mask_asset(fake_displayio, 999, 3)
+            self.assertNotIn((999, 3), led_display._BLACK_MASK_ASSETS)
+            self.assertIsNot(uncached, led_display._black_mask_asset(fake_displayio, 999, 3))
+        finally:
+            led_display._BLACK_MASK_ASSETS = old_assets
+
+    def test_timer_sprite_assets_share_immutable_art_and_isolate_palette_variants(self):
+        class Bitmap:
+            def __init__(self, width, height, depth):
+                self.width, self.height, self.depth = width, height, depth
+                self.pixels = {}
+
+            def __setitem__(self, point, value):
+                self.pixels[point] = value
+
+        class Palette:
+            def __init__(self, size):
+                self.colors = [None] * size
+                self.transparent = None
+
+            def __setitem__(self, index, value):
+                self.colors[index] = value
+
+            def make_transparent(self, index):
+                self.transparent = index
+
+        fake_displayio = types.SimpleNamespace(Bitmap=Bitmap, Palette=Palette)
+        old_assets = led_display._TIMER_SPRITE_ASSETS
+        try:
+            led_display._TIMER_SPRITE_ASSETS = {}
+            sprite = led_display._timer_sprite_asset(
+                fake_displayio, (".A", "AA"), (0, 0xFFFFFF), {".": 0, "A": 1}, 2
+            )
+            same = led_display._timer_sprite_asset(
+                fake_displayio, [".A", "AA"], [0, 0xFFFFFF], {"A": 1, ".": 0}, 2
+            )
+            other_palette = led_display._timer_sprite_asset(
+                fake_displayio, (".A", "AA"), (0, 0xFFAA00), {".": 0, "A": 1}, 2
+            )
+            self.assertIs(sprite, same)
+            self.assertIsNot(sprite[1], other_palette[1])
+            self.assertEqual(sprite[1].colors, [0, 0xFFFFFF])
+            self.assertEqual(other_palette[1].colors, [0, 0xFFAA00])
+            self.assertEqual(sprite[0].width, 4)
+            self.assertEqual(sprite[0].height, 4)
+            self.assertEqual(len(led_display._TIMER_SPRITE_ASSETS), 2)
+            for index in range(led_display._TIMER_SPRITE_ASSET_LIMIT):
+                led_display._timer_sprite_asset(
+                    fake_displayio, ("A" * (index + 1),), (0, 0xFFFFFF),
+                    {"A": 1}, 1,
+                )
+            self.assertEqual(len(led_display._TIMER_SPRITE_ASSETS),
+                             led_display._TIMER_SPRITE_ASSET_LIMIT)
+        finally:
+            led_display._TIMER_SPRITE_ASSETS = old_assets
+
+    def test_weather_icons_share_exact_indexed_geometry_with_stale_variant_palette(self):
+        class Bitmap:
+            def __init__(self, width, height, depth):
+                self.width, self.height, self.depth = width, height, depth
+                self.pixels = {}
+
+            def __setitem__(self, point, value):
+                self.pixels[point] = value
+
+        class Palette:
+            def __init__(self, size):
+                self.colors = [None] * size
+                self.transparent = None
+
+            def __setitem__(self, index, value):
+                self.colors[index] = value
+
+            def make_transparent(self, index):
+                self.transparent = index
+
+        fake_displayio = types.SimpleNamespace(Bitmap=Bitmap, Palette=Palette)
+        old_assets = led_display._WEATHER_ICON_ASSETS
+        try:
+            led_display._WEATHER_ICON_ASSETS = {}
+            rows = led_display._weather_sprite_rows("sunny")
+            fresh = led_display._weather_icon_asset(fake_displayio, rows, False)
+            again = led_display._weather_icon_asset(fake_displayio, rows, False)
+            stale = led_display._weather_icon_asset(fake_displayio, rows, True)
+            self.assertIs(fresh, again)
+            self.assertIsNot(fresh[1], stale[1])
+            self.assertEqual((fresh[0].width, fresh[0].height, fresh[0].depth), (14, 14, 9))
+            self.assertEqual(fresh[1].colors[1], led_display._weather_sprite_color("Y", False))
+            self.assertEqual(stale[1].colors[1], led_display._weather_sprite_color("Y", True))
+            self.assertEqual(fresh[1].transparent, 0)
+            expected = {
+                (x, y): led_display.WEATHER_SPRITE_CHAR_INDEX[pixel]
+                for y, row in enumerate(rows) for x, pixel in enumerate(row)
+            }
+            self.assertEqual(fresh[0].pixels, expected)
+            for index in range(led_display._WEATHER_ICON_ASSET_LIMIT):
+                first_row = "".join("Y" if index & (1 << bit) else "." for bit in range(6)) + "." * 8
+                variant = (first_row,) + ("." * 14,) * 13
+                led_display._weather_icon_asset(fake_displayio, variant)
+            self.assertEqual(len(led_display._WEATHER_ICON_ASSETS),
+                             led_display._WEATHER_ICON_ASSET_LIMIT)
+        finally:
+            led_display._WEATHER_ICON_ASSETS = old_assets
+
+    def test_christmas_sleigh_art_is_shared_between_independent_scene_tiles(self):
+        class Bitmap:
+            def __init__(self, width, height, depth):
+                self.width, self.height, self.depth = width, height, depth
+                self.pixels = {}
+
+            def __setitem__(self, point, value):
+                self.pixels[point] = value
+
+        class Palette:
+            def __init__(self, size):
+                self.colors = [None] * size
+                self.transparent = None
+
+            def __setitem__(self, index, value):
+                self.colors[index] = value
+
+            def make_transparent(self, index):
+                self.transparent = index
+
+        old_asset = led_display._CHRISTMAS_SLEIGH_ASSET
+        try:
+            led_display._CHRISTMAS_SLEIGH_ASSET = None
+            fake_displayio = types.SimpleNamespace(Bitmap=Bitmap, Palette=Palette)
+            first = led_display._christmas_sleigh_asset(fake_displayio)
+            second = led_display._christmas_sleigh_asset(fake_displayio)
+            self.assertIs(first, second)
+            self.assertEqual((first[0].width, first[0].height),
+                             (led_display.CHRISTMAS_SLEIGH_WIDTH,
+                              led_display.CHRISTMAS_SLEIGH_HEIGHT))
+            self.assertGreater(len(first[0].pixels), 0)
+            self.assertEqual(first[1].transparent, 0)
+            red = led_display.CHRISTMAS_SLEIGH_PALETTE["R"]
+            self.assertEqual(first[1].colors[1], (red[0] << 16) | (red[1] << 8) | red[2])
+        finally:
+            led_display._CHRISTMAS_SLEIGH_ASSET = old_asset
+
+    def test_football_live_updates_do_not_invalidate_name_art_key(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        class ScoreBitmap:
+            width = 40
+            height = 16
+
+            def __init__(self):
+                self.fills = 0
+                self.pixels = {}
+
+            def fill(self, value):
+                self.fills += 1
+                self.pixels.clear()
+
+            def __setitem__(self, point, value):
+                self.pixels[point] = value
+
+        class Label:
+            text = "72"
+            x = 0
+            y = 5
+
+        class Glyph:
+            width = 1
+            height = 1
+
+            class Bitmap:
+                def __getitem__(self, point):
+                    del point
+                    return 1
+
+            bitmap = Bitmap()
+
+        class Font:
+            def __init__(self):
+                self.loaded = []
+
+            def load_glyphs(self, value):
+                self.loaded.append(value)
+
+            def get_glyph(self, _code):
+                return Glyph()
+
+        display.font = Font()
+        screen = {
+            "status": "IN", "team_key": "arsenal", "team_name": "Arsenal",
+            "opponent_long_name": "Chelsea", "team_homeaway": "home",
+            "home_team": "Arsenal", "away_team": "Chelsea",
+            "clock": "72", "home_score": 1, "away_score": 0,
+        }
+        team_color = led_display.FOOTBALL_TEAM_COLORS.get("arsenal")
+        scene = {"key": (
+            "IN", "arsenal", "Arsenal", "Chelsea", None, "home", None,
+            "Arsenal", "Chelsea", team_color,
+        ), "clock_label": Label(), "score_palette": [0, 0xFFFFFF],
+            "score_bitmap": ScoreBitmap(), "score_text": "1-0"}
+
+        first = display._set_football_content(scene, screen, (), [1, 2, 3, 4])
+        screen.update(clock="73", home_score=2, away_score=0, goal_flash_active=True)
+        second = display._set_football_content(
+            scene, screen, (), [1, 2, 3, 0xFF3300], phase=0.25
+        )
+
+        self.assertTrue(first)
+        self.assertTrue(second)
+        self.assertEqual(display.font.loaded, ["2-0"])
+        self.assertEqual(scene["clock_label"].text, "73")
+        self.assertEqual(scene["score_text"], "2-0")
+        self.assertEqual(scene["score_palette"][1], 0xFF3300)
+        self.assertEqual(scene["score_bitmap"].fills, 1)
+        self.assertEqual(scene["key"], (
+            "IN", "arsenal", "Arsenal", "Chelsea", None, "home", None,
+            "Arsenal", "Chelsea", team_color,
+        ))
+
+    def test_consecutive_football_fixture_pushes_reuse_both_scene_slots(self):
+        class Group:
+            def __init__(self):
+                self.children = []
+                self.hidden = False
+                self.x = 0
+
+            def append(self, child):
+                self.children.append(child)
+
+        class Bitmap:
+            def __init__(self, *args):
+                self.args = args
+
+        class BallGrid:
+            bitmap = None
+
+        class Label:
+            text = ""
+            x = 0
+
+        def make_scene():
+            return {
+                "group": Group(), "due_group": Group(), "countdown": Label(),
+                "ball_grid": BallGrid(), "frame": -1,
+                "content_signature": None,
+            }
+
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        display._football_group = None
+        display._football_current = None
+        display._football_screen_id = None
+        display._football_previous_phase = None
+        display._football_previous_animation_speed = None
+        display._football_outgoing = None
+        slots = (make_scene(), make_scene())
+        created = []
+
+        def new_scene():
+            scene = slots[len(created)]
+            created.append(scene)
+            return scene
+
+        display._new_football_scene = new_scene
+        display._set_football_content = mock.Mock(return_value=True)
+        display._animation_class = mock.Mock(return_value="football")
+        display._record_animation_update = mock.Mock()
+        display._refresh = mock.Mock(return_value=True)
+
+        def present(group):
+            display.display.root_group = group
+
+        display._present = present
+        fake_displayio = types.SimpleNamespace(Group=Group, Bitmap=Bitmap)
+        with mock.patch.dict(sys.modules, {"displayio": fake_displayio}), \
+                mock.patch.object(led_display, "draw_football_rolling_indexed"), \
+                mock.patch.object(led_display, "football_screen_lines", return_value=[]), \
+                mock.patch.object(led_display, "football_due_in", return_value="DUE"), \
+                mock.patch.object(led_display, "football_countdown_x", return_value=0):
+            first = {"id": "fixture-a", "status": "PRE", "animation_speed": 64}
+            second = {"id": "fixture-b", "status": "PRE", "animation_speed": 64}
+            third = {"id": "fixture-c", "status": "PRE", "animation_speed": 64}
+
+            display._show_football(first, 5.0, 1000)
+            self.assertIs(display._football_current, slots[0])
+
+            display._show_football(second, 0.0, 1001)
+            self.assertIs(display._football_current, slots[1])
+            self.assertIs(display._football_outgoing, slots[0])
+            self.assertFalse(slots[0]["group"].hidden)
+            self.assertFalse(slots[1]["group"].hidden)
+
+            display._show_football(third, 0.0, 1002)
+            self.assertIs(display._football_current, slots[0])
+            self.assertIsNone(display._football_outgoing)
+            self.assertFalse(slots[0]["group"].hidden)
+            self.assertTrue(slots[1]["group"].hidden)
+            self.assertIs(display._football_slots[0], slots[0])
+            self.assertIs(display._football_slots[1], slots[1])
+
+    def test_inactive_scene_eviction_keeps_scheduled_and_visible_scene_owners(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        visible_weather = object()
+        stale_weather = object()
+        scheduled_todoist = object()
+        inactive_timer = object()
+        inactive_christmas = object()
+        display.display = types.SimpleNamespace(root_group=visible_weather)
+        display._weather_groups = {
+            "weather_today": visible_weather,
+            "weather_weekly": stale_weather,
+        }
+        display._weather_keys = {"weather_today": "keep", "weather_weekly": "drop"}
+        display._todoist_group = scheduled_todoist
+        display._todoist_rows = []
+        display._todoist_events = ("large",)
+        display._timer_group = inactive_timer
+        display._timer_scene_key = ("expired",)
+        display._christmas_group = inactive_christmas
+        display._christmas_snow_grid = object()
+        display._christmas_snow_bitmap = object()
+        display._christmas_countdown = object()
+        display._christmas_days = 8
+        display._christmas_flakes = []
+        display._christmas_snow_visible = True
+        display._christmas_intro_group = object()
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        evicted = display.evict_inactive_scenes([
+            {"kind": "weather_today"},
+            {"kind": "calendar_agenda", "source": "todoist"},
+        ])
+
+        self.assertIn("weather:weather_weekly", evicted)
+        self.assertIn("alexa_timer", evicted)
+        self.assertIn("christmas", evicted)
+        self.assertIn("christmas_intro", evicted)
+        self.assertIs(display._weather_groups["weather_today"], visible_weather)
+        self.assertNotIn("weather_weekly", display._weather_groups)
+        self.assertEqual(display._weather_keys, {"weather_today": "keep"})
+        self.assertIs(display._todoist_group, scheduled_todoist)
+        self.assertIsNone(display._timer_group)
+        self.assertIsNone(display._timer_scene_key)
+        self.assertIsNone(display._christmas_group)
+        self.assertIsNone(display._christmas_intro_group)
+        display.discard_prepared_rail_scene.assert_called_once_with(reason="inactive_screen")
+
+    def test_scene_eviction_keeps_paired_intro_and_both_live_football_slots(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        tracker = object()
+        christmas_intro = object()
+        football_root = object()
+        football_slots = ({"group": object()}, {"group": object()})
+        display._christmas_group = tracker
+        display._christmas_intro_group = christmas_intro
+        display._football_group = football_root
+        display._football_slots = football_slots
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        display.evict_inactive_scenes([
+            {"kind": "christmas_tracker_intro"},
+            {"kind": "football_score"},
+        ])
+        self.assertIs(display._christmas_group, tracker)
+        self.assertIs(display._christmas_intro_group, christmas_intro)
+        display.evict_inactive_scenes([{"kind": "football_score"}])
+        self.assertIs(display._football_group, football_root)
+        self.assertIs(display._football_slots, football_slots)
+
+    def test_each_intro_pair_is_kept_when_only_its_partner_is_active(self):
+        pairs = (
+            ("steam_train_intro", "rail_combined", "_steam_train_group"),
+            ("bus_intro", "bus_departures", "_bus_intro_group"),
+            ("bus_intro", "bus_departures_combined", "_bus_intro_group"),
+            ("christmas_tracker_intro", "christmas_tracker", "_christmas_intro_group"),
+            ("scouts_intro", "scouts_next_events", "_scouts_intro_group"),
+        )
+        for intro_kind, partner_kind, owner_name in pairs:
+            with self.subTest(intro=intro_kind, partner=partner_kind):
+                display = object.__new__(led_display.MatrixDisplay)
+                display.display = types.SimpleNamespace(root_group=None)
+                intro_group = object()
+                setattr(display, owner_name, intro_group)
+                display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+                evicted = display.evict_inactive_scenes([{"kind": partner_kind}])
+
+                self.assertNotIn(intro_kind, evicted)
+                self.assertIs(getattr(display, owner_name), intro_group)
+
+    def test_timer_scene_stays_pinned_while_active_and_releases_after_completion(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        timer_group = object()
+        timer_bitmap = object()
+        display._timer_group = timer_group
+        display._timer_scene_key = ("kitchen", "timer-1")
+        display._timer_clock_bitmap = timer_bitmap
+        display._timer_actor_frames = [object(), object()]
+        display._timer_markers = [object()]
+        display._timer_accents = [object()]
+        display._oven_preheat_current = 42
+        display._oven_preheat_target = 200
+        display._oven_preheat_stale = False
+        display._oven_preheat_text = "42/200°"
+        display._oven_preheat_label = object()
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        evicted_while_active = display.evict_inactive_scenes(
+            [], pinned_kinds=("alexa_timer",)
+        )
+
+        self.assertNotIn("alexa_timer", evicted_while_active)
+        self.assertIs(display._timer_group, timer_group)
+        self.assertIs(display._timer_clock_bitmap, timer_bitmap)
+        self.assertEqual(len(display._timer_actor_frames), 2)
+
+        evicted_after_completion = display.evict_inactive_scenes([])
+
+        self.assertIn("alexa_timer", evicted_after_completion)
+        self.assertIsNone(display._timer_group)
+        self.assertIsNone(display._timer_scene_key)
+        self.assertIsNone(display._timer_clock_bitmap)
+        self.assertEqual(display._timer_actor_frames, [])
+        self.assertEqual(display._timer_markers, [])
+        self.assertEqual(display._timer_accents, [])
+        self.assertIsNone(display._oven_preheat_current)
+        self.assertIsNone(display._oven_preheat_target)
+        self.assertIsNone(display._oven_preheat_stale)
+        self.assertIsNone(display._oven_preheat_text)
+        self.assertIsNone(display._oven_preheat_label)
+
+    def test_expired_flash_scene_stays_visible_then_releases(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        flash_group = object()
+        flash_motion = object()
+        flash_key = ("message-1", "page-1")
+        display.display = types.SimpleNamespace(root_group=None)
+        display._flash_group = flash_group
+        display._flash_motion = flash_motion
+        display._flash_key = flash_key
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        active = display.evict_inactive_scenes([{"kind": "flash"}])
+        self.assertNotIn("flash", active)
+        self.assertIs(display._flash_group, flash_group)
+
+        display.display.root_group = flash_group
+        visible = display.evict_inactive_scenes([])
+        self.assertNotIn("flash", visible)
+        self.assertIs(display._flash_group, flash_group)
+
+        display.display.root_group = object()
+        expired = display.evict_inactive_scenes([])
+        self.assertIn("flash", expired)
+        self.assertIsNone(display._flash_group)
+        self.assertIsNone(display._flash_motion)
+        self.assertIsNone(display._flash_key)
+
+    def test_repeated_flash_scene_cycles_do_not_accumulate_scene_owners(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        for cycle in range(20):
+            group = object()
+            display._flash_group = group
+            display._flash_motion = object()
+            display._flash_key = ("message-{}".format(cycle),)
+
+            active = display.evict_inactive_scenes([{"kind": "flash"}])
+            self.assertNotIn("flash", active)
+            self.assertIn(id(group), display._scene_lifecycle_owner_ids)
+
+            display.display.root_group = group
+            visible = display.evict_inactive_scenes([])
+            self.assertNotIn("flash", visible)
+            self.assertIs(display._flash_group, group)
+
+            display.display.root_group = object()
+            expired = display.evict_inactive_scenes([])
+            self.assertIn("flash", expired)
+            self.assertIsNone(display._flash_group)
+            self.assertNotIn(id(group), display._scene_lifecycle_owner_ids)
+
+    def test_hp_printer_scene_stays_pinned_then_releases_after_screen_inactive(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        group = object()
+        content = object()
+        bitmap = object()
+        palette = object()
+        icon = object()
+        labels = (object(), object())
+        display._hp_printer_group = group
+        display._hp_printer_content = content
+        display._hp_printer_bitmap = bitmap
+        display._hp_printer_palette = palette
+        display._hp_printer_icon = icon
+        display._hp_printer_labels = labels
+        display._hp_printer_key = ("printer", "hp_printer")
+        display._hp_printer_paper_height = 6
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        evicted_while_active = display.evict_inactive_scenes([
+            {"kind": "hp_printer_flash"},
+        ])
+
+        self.assertNotIn("hp_printer", evicted_while_active)
+        self.assertIs(display._hp_printer_group, group)
+        self.assertIs(display._hp_printer_bitmap, bitmap)
+
+        evicted_after_inactive = display.evict_inactive_scenes([])
+
+        self.assertIn("hp_printer", evicted_after_inactive)
+        for name in (
+            "_hp_printer_group", "_hp_printer_content", "_hp_printer_bitmap",
+            "_hp_printer_palette", "_hp_printer_icon", "_hp_printer_key",
+            "_hp_printer_paper_height",
+        ):
+            self.assertIsNone(getattr(display, name))
+        self.assertEqual(display._hp_printer_labels, ())
+
+    def test_new_malden_bus_scene_is_counted_pinned_and_evicted(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        scene_root = object()
+        display.display = types.SimpleNamespace(root_group=None)
+        display._new_malden_bus_scene = (("payload", "12:00"), scene_root, [])
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        active = display.evict_inactive_scenes([{
+            "kind": "bus_departures_combined", "bus_layout": "new_malden_j_l",
+        }])
+
+        self.assertNotIn("new_malden_bus", active)
+        self.assertIs(display._new_malden_bus_scene[1], scene_root)
+        self.assertIn(id(scene_root), display._scene_lifecycle_owner_ids)
+
+        evicted = display.evict_inactive_scenes([])
+
+        self.assertIn("new_malden_bus", evicted)
+        self.assertIsNone(display._new_malden_bus_scene)
+
+    def test_visible_new_malden_bus_scene_survives_inactive_eviction(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        scene_root = object()
+        scene = (("payload", "12:00"), scene_root, [])
+        display.display = types.SimpleNamespace(root_group=scene_root)
+        display._new_malden_bus_scene = scene
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        evicted = display.evict_inactive_scenes([])
+
+        self.assertNotIn("new_malden_bus", evicted)
+        self.assertIs(display._new_malden_bus_scene, scene)
+        self.assertIn(id(scene_root), display._scene_lifecycle_owner_ids)
+
+    def test_diagnostic_scene_stays_pinned_while_visible_then_releases(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        group = object()
+        palette = object()
+        label = object()
+        display.display = types.SimpleNamespace(root_group=group)
+        display._diagnostic_group = group
+        display._diagnostic_palette = palette
+        display._diagnostic_counter_label = label
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        visible = display.evict_inactive_scenes([])
+
+        self.assertNotIn("diagnostic", visible)
+        self.assertIn(id(group), display._scene_lifecycle_owner_ids)
+        self.assertIs(display._diagnostic_group, group)
+        self.assertIs(display._diagnostic_palette, palette)
+        self.assertIs(display._diagnostic_counter_label, label)
+
+        display.display.root_group = object()
+        inactive = display.evict_inactive_scenes([])
+
+        self.assertIn("diagnostic", inactive)
+        self.assertIsNone(display._diagnostic_group)
+        self.assertIsNone(display._diagnostic_palette)
+        self.assertIsNone(display._diagnostic_counter_label)
+
+    def test_evicted_intro_rebuilds_through_prepare_path_when_reactivated(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        previous_group = object()
+        display._steam_train_group = previous_group
+        display._steam_train_words = "All aboard"
+        display._steam_train_speed = 24.0
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        def rebuild(screen):
+            display._steam_train_group = object()
+            display._steam_train_words = str(screen.get("words") or "")
+            display._steam_train_speed = 24.0
+
+        display._build_steam_train_scene = mock.Mock(side_effect=rebuild)
+        screen = {"kind": "steam_train_intro", "words": "All aboard"}
+        self.assertFalse(display.prepare_intro(screen))
+
+        evicted = display.evict_inactive_scenes([])
+
+        self.assertIn("steam_train_intro", evicted)
+        self.assertIsNone(display._steam_train_group)
+        self.assertIsNone(display._steam_train_words)
+
+        self.assertTrue(display.prepare_intro(screen))
+        display._build_steam_train_scene.assert_called_once_with(screen)
+        self.assertIsNotNone(display._steam_train_group)
+        self.assertIsNot(display._steam_train_group, previous_group)
+
+    def test_scene_eviction_keeps_visible_static_root(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        visible = object()
+        display.display = types.SimpleNamespace(root_group=visible)
+        display._static_group = visible
+        display._static_key = ("today", "visible")
+        display._static_kind = "today"
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        display.evict_inactive_scenes([])
+
+        self.assertIs(display._static_group, visible)
+        self.assertEqual(display._static_key, ("today", "visible"))
+
+    def test_brightness_overlay_moves_without_retaining_previous_root(self):
+        class Group:
+            def __init__(self):
+                self.children = []
+
+            def append(self, child):
+                self.children.append(child)
+
+            def remove(self, child):
+                self.children.remove(child)
+
+        display = object.__new__(led_display.MatrixDisplay)
+        overlay = object()
+        old_root = Group()
+        new_root = Group()
+        display._brightness_overlay = overlay
+        display._brightness_overlay_parent = None
+
+        display._attach_brightness_overlay(old_root)
+        self.assertIs(display._brightness_overlay_parent, old_root)
+        self.assertEqual(old_root.children, [overlay])
+
+        new_root.append(object())
+        display._attach_brightness_overlay(new_root, bring_to_front=True)
+
+        self.assertIs(display._brightness_overlay_parent, new_root)
+        self.assertEqual(old_root.children, [])
+        self.assertIs(new_root.children[-1], overlay)
+
+    def test_visible_today_root_keeps_its_date_animation_state(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        visible = object()
+        palette = [0] * 13
+        states = [-1] * 3
+        display.display = types.SimpleNamespace(root_group=visible)
+        display._static_group = visible
+        display._static_key = ("today", "visible")
+        display._static_kind = "today"
+        display._today_date_palette = palette
+        display._today_date_column_states = states
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        display.evict_inactive_scenes([])
+
+        self.assertIs(display._static_group, visible)
+        self.assertIs(display._today_date_palette, palette)
+        self.assertIs(display._today_date_column_states, states)
+        self.assertTrue(display._update_today_date_colors(0.0))
+        self.assertTrue(all(state >= 0 for state in states))
+        self.assertTrue(any(palette[1:]))
+
+        display.display.root_group = object()
+        display.evict_inactive_scenes([])
+
+        self.assertIsNone(display._static_group)
+        self.assertIsNone(display._today_date_palette)
+        self.assertEqual(display._today_date_column_states, [])
+
+    def test_persistent_today_scene_stays_alive_while_visible_then_releases(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        root = object()
+        palette = [0] * 13
+        states = [-1] * 3
+        display.display = types.SimpleNamespace(root_group=root)
+        display._static_group = None
+        display._static_kind = None
+        display._today_scene = ("today-key", root, object())
+        display._today_date_palette = palette
+        display._today_date_column_states = states
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        visible = display.evict_inactive_scenes([])
+
+        self.assertNotIn("today", visible)
+        self.assertIs(display._today_scene[1], root)
+        self.assertIs(display._today_date_palette, palette)
+        self.assertIs(display._today_date_column_states, states)
+
+        display.display.root_group = object()
+        inactive = display.evict_inactive_scenes([])
+
+        # The persistent Today owner has no separate eviction counter entry.
+        self.assertNotIn("today", inactive)
+        self.assertIsNone(display._today_scene)
+        self.assertIsNone(display._today_date_palette)
+        self.assertEqual(display._today_date_column_states, [])
+
+    def test_persistent_forecast_energy_and_queue_owners_follow_visibility_and_schedule(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        forecast_root = object()
+        electricity_root = object()
+        queue_root = object()
+        display.display = types.SimpleNamespace(root_group=forecast_root)
+        display._weather_scenes = {"weather_weekly": (forecast_root, object())}
+        display._weather_keys = {"weather_weekly": "forecast-key"}
+        display._electricity_group = electricity_root
+        display._electricity_slots = (object(),)
+        display._electricity_key = "energy-key"
+        display._electricity_label_scales = [1, 2]
+        display._queue_scene = (queue_root, object(), object(), object(), object(), ())
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        evicted = display.evict_inactive_scenes([
+            {"kind": "electricity"}, {"kind": "theme_park_queues"},
+        ])
+
+        self.assertNotIn("forecast:weather_weekly", evicted)
+        self.assertNotIn("electricity", evicted)
+        self.assertNotIn("theme_park_queues", evicted)
+        self.assertIs(display._weather_scenes["weather_weekly"][0], forecast_root)
+        self.assertIs(display._electricity_group, electricity_root)
+        self.assertIs(display._queue_scene[0], queue_root)
+
+        display.display.root_group = object()
+        inactive = display.evict_inactive_scenes([])
+
+        self.assertIn("forecast:weather_weekly", inactive)
+        self.assertIn("electricity", inactive)
+        self.assertIn("theme_park_queues", inactive)
+        self.assertEqual(display._weather_scenes, {})
+        self.assertEqual(display._weather_keys, {})
+        self.assertIsNone(display._electricity_group)
+        self.assertEqual(display._electricity_slots, ())
+        self.assertIsNone(display._electricity_key)
+        self.assertEqual(display._electricity_label_scales, [])
+        self.assertIsNone(display._queue_scene)
+
+    def test_hp_printer_scale_cache_is_released_with_inactive_scene(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=object())
+        display._hp_printer_group = object()
+        display._hp_printer_labels = (object(), object(), object())
+        display._hp_printer_label_scales = [1, 2, 2]
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        evicted = display.evict_inactive_scenes([])
+
+        self.assertIn("hp_printer", evicted)
+        self.assertEqual(display._hp_printer_labels, ())
+        self.assertEqual(display._hp_printer_label_scales, [])
 
     def test_energy_budget_thresholds_use_displayed_pence_and_neutral_amber(self):
         now = 1791392400
@@ -504,6 +1422,7 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIsNone(display._rail_group)
         self.assertEqual(display._rail_scenes, {})
         self.assertIsNone(display._rail_services)
+        self.assertEqual(display._rail_last_discard_reason, "changed")
         self.assertFalse(display._rail_prebuilt_pending)
 
         display._rail_group = hidden_rail
@@ -568,13 +1487,27 @@ class DisplayLayoutTests(unittest.TestCase):
             "upcoming_train_pause_seconds": 2,
         }
         self.assertTrue(display.rail_scene_ready(screen))
+        self.assertIsNone(display.rail_scene_invalidation_reason(screen))
+        original_services = display._rail_services
+        self.assertIsNot(original_services, screen["services"])
+        self.assertTrue(display._refresh_rail_snapshot_refs(screen))
+        self.assertIs(display._rail_services, screen["services"])
+        self.assertIsNone(display._rail_cache_mismatch_reason(screen))
         with mock.patch.object(led_display, "MATRIX_RAIL_STATIC_ROW_BITMAP_EXPERIMENT", False):
             self.assertFalse(display.rail_scene_ready(screen))
         screen["services"] = [{"id": "changed"}]
         self.assertFalse(display.rail_scene_ready(screen))
+        self.assertEqual(
+            display.rail_scene_invalidation_reason(screen), "departures_changed"
+        )
+        self.assertEqual(display._rail_cache_mismatch_reason(screen), "departures_changed")
         screen["services"] = [{"id": "one"}]
         screen["station_scroll_speed"] = 24
         self.assertFalse(display.rail_scene_ready(screen))
+        self.assertEqual(
+            display._rail_cache_mismatch_reason(screen),
+            "station_scroll_speed_changed",
+        )
 
     def test_rail_prebuild_reuses_equivalent_cached_scene(self):
         display = led_display.MatrixDisplay.__new__(led_display.MatrixDisplay)
@@ -599,6 +1532,57 @@ class DisplayLayoutTests(unittest.TestCase):
             self.assertTrue(display.prepare_rail_scene(screen))
         build.assert_not_called()
         heap_free.assert_not_called()
+
+    def test_equal_http_snapshot_replacement_reuses_rail_scene(self):
+        display = led_display.MatrixDisplay.__new__(led_display.MatrixDisplay)
+        old_services = [{"id": "one", "scheduled": "12:34"}]
+        old_weather = {"icon": "clear_day", "temperature_c": 16}
+        old_presentation = {"calling_text": "CALLING AT Waterloo"}
+        rail_root = object()
+        display.display = types.SimpleNamespace(root_group=object())
+        display._rail_group = rail_root
+        display._rail_services = old_services
+        display._rail_title = "Departures"
+        display._rail_stale = False
+        display._rail_weather = old_weather
+        display._rail_presentation = old_presentation
+        display._rail_calling_seconds_cached = led_display.RAIL_CALLING_SECONDS
+        display._rail_summary_seconds_cached = led_display.RAIL_SUMMARY_SECONDS
+        display._rail_station_speed_cached = None
+        display._rail_station_spacing_cached = None
+        display._rail_rows_scroll_cached = led_display.MATRIX_RAIL_ROWS_SCROLL
+        display._rail_static_rows_bitmap_cached = led_display.MATRIX_RAIL_STATIC_ROW_BITMAP_EXPERIMENT
+        display._rail_pause_seconds_cached = 2
+        display._rail_prebuilt_pending = False
+        display._rail_phase = "calling"
+        display._rail_first_refresh_pending = False
+        display.telemetry_enabled = False
+        display._update_rail_scene = mock.Mock(return_value=False)
+        display._build_rail_scene = mock.Mock()
+        display._attach_brightness_overlay = mock.Mock()
+        display._animation_class = mock.Mock(return_value="departures_calling")
+        display._record_animation_update = mock.Mock()
+        display._refresh = mock.Mock()
+        display._heap_free = mock.Mock(return_value=None)
+        new_services = [{"id": "one", "scheduled": "12:34"}]
+        new_weather = {"icon": "clear_day", "temperature_c": 16}
+        new_presentation = {"calling_text": "CALLING AT Waterloo"}
+        screen = {
+            "kind": "rail_combined",
+            "services": new_services,
+            "title": "Departures",
+            "stale": False,
+            "weather": new_weather,
+            "rail_presentation": new_presentation,
+        }
+
+        display._show_rail(screen, "12:34", 0)
+
+        display._build_rail_scene.assert_not_called()
+        self.assertIs(display._rail_services, new_services)
+        self.assertIs(display._rail_weather, new_weather)
+        self.assertIs(display._rail_presentation, new_presentation)
+        self.assertIs(display.display.root_group, rail_root)
 
     def test_rail_prebuild_rejects_stale_or_empty_payload(self):
         display = led_display.MatrixDisplay.__new__(led_display.MatrixDisplay)
@@ -682,7 +1666,9 @@ class DisplayLayoutTests(unittest.TestCase):
         sys.modules["gc"] = fake_gc
         try:
             display = led_display.MatrixDisplay.__new__(led_display.MatrixDisplay)
-            display._rail_cache_matches = mock.Mock(return_value=False)
+            display._rail_cache_mismatch_reason = mock.Mock(
+                return_value="departures_changed"
+            )
             display._rail_prebuilt_pending = True
             display._heap_free = mock.Mock(return_value=1000)
             display._build_rail_scene = mock.Mock(side_effect=MemoryError("full"))
@@ -704,7 +1690,7 @@ class DisplayLayoutTests(unittest.TestCase):
         display.display = types.SimpleNamespace(root_group=visible_root)
         display._rail_group = rail_root
         display._rail_prebuilt_pending = True
-        display._rail_cache_matches = mock.Mock(return_value=True)
+        display._rail_cache_mismatch_reason = mock.Mock(return_value=None)
         display._rail_phase = "calling"
         display._rail_first_refresh_pending = False
         display._rail_update_phase = 0

@@ -321,17 +321,40 @@ class ScreenRotation:
             return False
         kind = screen.get("kind")
         if kind == "steam_train_intro":
-            followup = self.screens[(self.screens.index(screen) + 1) % len(self.screens)] if len(self.screens) > 1 else None
+            try:
+                index = self.screens.index(screen)
+            except ValueError:
+                return False
+            followup = self.screens[(index + 1) % len(self.screens)] if len(self.screens) > 1 else None
             return followup is not None and followup.get("kind") == "rail_combined" and self._schedule_active(followup)
         if kind == "bus_intro":
-            index = self.screens.index(screen)
+            try:
+                index = self.screens.index(screen)
+            except ValueError:
+                return False
             followup = self.screens[index + 1] if index + 1 < len(self.screens) else None
             return followup is not None and self.is_bus_followup(screen, followup) and self._schedule_active(followup)
+        if kind == "christmas_tracker_intro":
+            try:
+                index = self.screens.index(screen)
+            except ValueError:
+                return False
+            followup = self.screens[index + 1] if index + 1 < len(self.screens) else None
+            return (followup is not None
+                    and followup.get("kind") == "christmas_tracker"
+                    and self._schedule_active(followup))
         if kind == "scouts_intro":
-            index = self.screens.index(screen)
+            try:
+                index = self.screens.index(screen)
+            except ValueError:
+                return False
             followup = self.screens[index + 1] if index + 1 < len(self.screens) else None
             return followup is not None and followup.get("kind") == "scouts_next_events" and self._schedule_active(followup)
         return True
+
+    def is_scheduled_active(self, screen):
+        """Return whether a screen is enabled at the current schedule time."""
+        return isinstance(screen, dict) and self._schedule_active(screen)
 
     def schedule_state(self):
         """Return bounded counts for diagnosing an idle post-fetch rotation."""

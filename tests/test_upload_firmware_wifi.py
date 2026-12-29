@@ -38,6 +38,79 @@ class UploadFirmwareTests(unittest.TestCase):
             (stage / "a.pem").write_text("pem")
             self.assertEqual([p.name for p in MODULE.staged_files(stage)], ["a.pem", "z.py", "code.py"])
 
+    def test_manifest_digest_is_stable_and_tracks_names_and_contents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stage = Path(directory)
+            first = stage / "a.py"
+            second = stage / "b.py"
+            first.write_bytes(b"a")
+            second.write_bytes(b"b")
+            expected = MODULE.manifest_digest([second, first])
+            self.assertEqual(expected, MODULE.manifest_digest([first, second]))
+            first.write_bytes(b"changed")
+            self.assertNotEqual(expected, MODULE.manifest_digest([first, second]))
+
+    def test_staged_runtime_identity_reads_generated_commit_and_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stage = Path(directory)
+            (stage / "build_identity.py").write_text(
+                "MATRIX_BUILD_COMMIT = 'abc123'\n"
+                "MATRIX_BUILD_TREE_DIRTY = False\n"
+                "MATRIX_BUILD_SOURCE_MANIFEST_SHA256 = 'def456'\n"
+            )
+            self.assertEqual(
+                MODULE.staged_runtime_identity(stage), ("abc123", "def456")
+            )
+
+    def test_resume_rejects_runtime_identity_mismatch(self):
+        class Serial:
+            def __init__(self, host, password):
+                del host, password
+
+            def send_text(self, value):
+                del value
+
+            def read_text(self, timeout):
+                del timeout
+                return [
+                    "MATRIX BUILD ID commit=abc123 dirty=False "
+                    "source_manifest_sha256=def456 bit_depth=2"
+                ]
+
+            def close(self):
+                pass
+
+        with patch.object(MODULE, "WebWorkflowSerial", Serial):
+            with self.assertRaisesRegex(RuntimeError, "did not match"):
+                MODULE.resume_application(
+                    "http://board.local", "secret", capture_seconds=0,
+                    expected_identity=("abc123", "wrong"),
+                )
+
+    def test_resume_accepts_runtime_identity_after_terminal_control_prefix(self):
+        class Serial:
+            def __init__(self, host, password):
+                del host, password
+
+            def send_text(self, value):
+                del value
+
+            def read_text(self, timeout):
+                del timeout
+                return [
+                    "\x1b[2K\x1b[0G\nMATRIX BUILD ID commit=abc123 dirty=False "
+                    "source_manifest_sha256=def456 bit_depth=2"
+                ]
+
+            def close(self):
+                pass
+
+        with patch.object(MODULE, "WebWorkflowSerial", Serial):
+            MODULE.resume_application(
+                "http://board.local", "secret", capture_seconds=0,
+                expected_identity=("abc123", "def456"),
+            )
+
     def test_upload_and_readback_hash(self):
         with tempfile.TemporaryDirectory() as directory:
             stage = Path(directory)

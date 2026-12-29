@@ -321,6 +321,18 @@ class QueueAwareDisplay:
         if hasattr(self.base, "prepare_tasks"):
             return self.base.prepare_tasks(screen, clock_time, clock_date)
 
+    def prepare_intro(self, screen, clock_date=""):
+        """Forward eligible intro preparation to the underlying scene owner."""
+        if hasattr(self.base, "prepare_intro"):
+            return self.base.prepare_intro(screen, clock_date)
+        return False
+
+    def evict_inactive_scenes(self, active_screens, pinned_kinds=()):
+        """Forward scheduler lifecycle work to the underlying MatrixDisplay."""
+        if hasattr(self.base, "evict_inactive_scenes"):
+            return self.base.evict_inactive_scenes(active_screens, pinned_kinds)
+        return ()
+
     def prepare_rail_scene(
         self,
         screen,

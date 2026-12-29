@@ -116,6 +116,19 @@ if MATRIX_BIT_DEPTH not in (1, 2):
     raise ValueError("MATRIX_BIT_DEPTH must be 1 or 2")
 # Temporary diagnostic: show a numbered counter on darker two-bit RGB colours.
 MATRIX_DIAGNOSTIC_COLOR_COUNTER = False
+# Expensive retained-scene owner and display-object inventories are opt-in.
+# Lightweight scene heap and rail timing/GC counters remain enabled for matched
+# production comparisons.
+MATRIX_SCENE_DIAGNOSTICS_ENABLED = False
+try:
+    import settings_local as _scene_diagnostics_settings_local
+    MATRIX_SCENE_DIAGNOSTICS_ENABLED = bool(getattr(
+        _scene_diagnostics_settings_local,
+        "MATRIX_SCENE_DIAGNOSTICS_ENABLED",
+        MATRIX_SCENE_DIAGNOSTICS_ENABLED,
+    ))
+except ImportError:
+    pass
 # Keep MQTT active during this comparison run on normal screens.
 MATRIX_MQTT_TEMPORARILY_DISABLED = False
 TODOIST_MARQUEE_PAUSE_SECONDS = 1.5
