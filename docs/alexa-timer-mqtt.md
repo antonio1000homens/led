@@ -154,7 +154,7 @@ Do not change the retained MQTT topics or top-level event fields.
 - `theme_status: pending`: show **Timer Started:** with stepped, eight-colour
   cycling on the left and the actual countdown on the right; omit `theme`.
 - `theme_status: ready`: require a `theme` from the shared enum
-  `bedtime|leaving|timeout|generic|school|hygiene|meal|study|screen_time|cooking`.
+  `bedtime|leaving|timeout|generic|school|hygiene|meal|study|screen_time|cooking|tidying|exercise|playtime|laundry|travel`.
   `theme` without status is also allowed for publisher compatibility. Without theme metadata, named timers
   keep label-based theme selection and unnamed timers use the racing-car
   default.
@@ -174,10 +174,10 @@ Do not change the retained MQTT topics or top-level event fields.
   colour changes use eight discrete palette steps; they do not allocate a
   full-screen bitmap per frame. The browser simulator embeds the firmware's
   indexed sprite rows, symbol maps and 2-bit palettes and is parity-tested.
-- The shared wire enum contains ten values. `generic` chooses the existing
+- The shared wire enum contains fifteen values. `generic` chooses the existing
   stable caterpillar/race/rocket/stars variant; `bedtime`, `leaving`,
-  `timeout`, `school`, `hygiene`, `meal`, `study`, `screen_time` and `cooking`
-  select fixed indexed artwork. Older publishers that omit both theme fields
+  `timeout`, `school`, `hygiene`, `meal`, `study`, `screen_time`, `cooking`, `tidying`, `exercise`, `playtime`, `laundry` and `travel`
+  select fixed indexed artwork. The five additional themes use full-channel 1-bit RGB colours in both bit-depth modes (broom/toy box, football/goal, blocks, shirt/washing machine and car/train). Deploy this consumer before enabling expanded themes in Home Assistant. Older publishers that omit both theme fields
   continue using their label/ID-based legacy selection.
 - `tests/fixtures/alexa_timer_themes_pending.json` and
   `tests/fixtures/alexa_timer_themes_ready.json` are the shared two-timer v1
