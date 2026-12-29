@@ -657,3 +657,13 @@ gap occurred at 04:50:39 immediately after a cold rail build (546 ms build,
 now 72 gaps above 200 ms, eight above 500 ms, and three above 1,000 ms. This
 new long gap also aligns with a cold rail transition; matched control data is
 still required to determine whether that behavior regressed.
+
+At 04:54:11 UTC, the capture remained live at about 3 hours 8 minutes. It had
+403 successful presentations across all 16 screen kinds, 243 successful
+fetches, and 185 MQTT poll summaries. The original MQTT disconnect remains the
+only one; no traceback, `ERROR`, or `FAIL` marker appeared. Rail pacing now
+contains 77 gaps above 200 ms, eight above 500 ms, and three above 1,000 ms.
+Six additional gaps above 200 ms followed the 04:50:39 cold-build gap during
+the ensuing active rail sequence (217–321 ms). This separates the observed
+cold-build long gap from the following active-frame gaps; matched control is
+still required to assess regression. The 24-hour soak remains in progress.
