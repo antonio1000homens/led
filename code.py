@@ -89,6 +89,7 @@ from matrix_runtime import (
     football_gc_safe_to_collect,
     christmas_gc_action, enter_christmas_gc_window,
     leave_christmas_gc_window, prepare_christmas_scene_gc,
+    retained_inactive_scene_pins,
 )
 from wifi_isolation_window import WifiIsolationWindow
 from screen_client import ClockState, ScreenClient, ScreenRotation, attach_shared_weather
@@ -1454,7 +1455,10 @@ while True:
                     and rotation.is_scheduled_active(item)
                 ]
                 try:
-                    evicted_scene_names = evict_scenes(scheduled_screens) or ()
+                    evicted_scene_names = evict_scenes(
+                        scheduled_screens,
+                        retained_inactive_scene_pins(rotation.screens, display),
+                    ) or ()
                 except Exception as error:
                     print("Maintenance scene eviction deferred: {}: {}".format(
                         type(error).__name__, error
@@ -1619,7 +1623,9 @@ while True:
                 if item.get("id") != "static-maintenance"
                 and rotation.is_scheduled_active(item)
             ]
-            pinned_scene_kinds = []
+            pinned_scene_kinds = list(
+                retained_inactive_scene_pins(rotation.screens, display)
+            )
             if active_timer is not None:
                 pinned_scene_kinds.append("alexa_timer")
             if active_football_screen is not None:

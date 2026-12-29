@@ -10,6 +10,7 @@ from matrix_runtime import (
     enter_christmas_gc_window,
     leave_christmas_gc_window,
     prepare_christmas_scene_gc,
+    retained_inactive_scene_pins,
 )
 
 
@@ -41,6 +42,34 @@ class FakeGarbageCollector:
 
 
 class RuntimeModeTests(unittest.TestCase):
+    def test_unchanged_fresh_rail_cache_is_pinned_when_schedule_inactive(self):
+        cached = {"kind": "rail_combined", "services": [{"time": "12:04"}]}
+
+        class Display:
+            def rail_scene_ready(self, screen):
+                return screen == cached
+
+        self.assertEqual(
+            retained_inactive_scene_pins([cached, {"kind": "today"}], Display()),
+            ("rail_combined",),
+        )
+
+    def test_changed_stale_or_missing_rail_cache_is_not_pinned(self):
+        class Display:
+            def rail_scene_ready(self, screen):
+                return screen.get("services") == [{"time": "12:04"}]
+
+        display = Display()
+        changed = {"kind": "rail_combined", "services": [{"time": "12:05"}]}
+        stale = {
+            "kind": "rail_combined", "services": [{"time": "12:04"}],
+            "stale": True,
+        }
+        self.assertEqual(retained_inactive_scene_pins([changed], display), ())
+        self.assertEqual(retained_inactive_scene_pins([stale], display), ())
+        self.assertEqual(retained_inactive_scene_pins([{"kind": "today"}], display), ())
+        self.assertEqual(retained_inactive_scene_pins([changed], object()), ())
+
     def test_christmas_animation_keeps_automatic_gc_enabled(self):
         collector = FakeGarbageCollector()
         self.assertEqual(christmas_gc_action("christmas_tracker", False), "enter")
@@ -110,11 +139,17 @@ class RuntimeModeTests(unittest.TestCase):
 
         code = (Path(__file__).resolve().parents[1] / "code.py").read_text()
         maintenance_show = code.index("display.show(candidate")
-        maintenance_evict = code.index("evict_scenes(scheduled_screens)", maintenance_show)
+        maintenance_evict = code.index(
+            "evicted_scene_names = evict_scenes(", maintenance_show
+        )
         maintenance_slot_guard = code.index("if slot_key != last_maintenance_slot:", maintenance_show)
         self.assertLess(maintenance_show, maintenance_evict)
         self.assertLess(maintenance_slot_guard, maintenance_evict)
         heap_before = code.index("scene_heap_before_gc = _memory_free()", maintenance_evict)
+        self.assertIn(
+            "retained_inactive_scene_pins(rotation.screens, display)",
+            code[maintenance_evict:heap_before],
+        )
         lifecycle_collect = code.index("gc.collect()", heap_before)
         heap_after = code.index("scene_heap_after_gc = _memory_free()", lifecycle_collect)
         heap_record = code.index("SCENE HEAP eligible_screens=", heap_after)
@@ -137,6 +172,10 @@ class RuntimeModeTests(unittest.TestCase):
         self.assertLess(fetch_update, fetch_evict)
         self.assertLess(fetch_evict, intro_loop)
         self.assertIn("rotation.is_scheduled_active(item)", code[fetch_update:intro_loop])
+        self.assertIn(
+            "retained_inactive_scene_pins(rotation.screens, display)",
+            code[fetch_update:fetch_evict],
+        )
         self.assertIn("prepare_intro(intro", code[intro_loop:])
 
     def test_scene_inventory_is_opt_in_and_runtime_build_identity_is_reported(self):
