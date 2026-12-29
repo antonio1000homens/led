@@ -5284,7 +5284,9 @@ class MatrixDisplay:
             "_timer_group", "_timer_scene_key", "_timer_clock_bitmap", "_timer_clock_grid",
             "_timer_clock_text", "_timer_clock_scale", "_timer_actor_frames[]", "_timer_markers[]",
             "_timer_accents[]", "_timer_markers_eaten", "_timer_pose", "_timer_pending_label",
-            "_timer_pending_color", "_oven_waves",
+            "_timer_pending_color", "_oven_waves", "_oven_preheat_current",
+            "_oven_preheat_target", "_oven_preheat_stale", "_oven_preheat_text",
+            "_oven_preheat_label",
         )):
             evicted.append("alexa_timer")
 

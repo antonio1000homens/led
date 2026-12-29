@@ -553,6 +553,11 @@ class DisplayLayoutTests(unittest.TestCase):
         display._timer_actor_frames = [object(), object()]
         display._timer_markers = [object()]
         display._timer_accents = [object()]
+        display._oven_preheat_current = 42
+        display._oven_preheat_target = 200
+        display._oven_preheat_stale = False
+        display._oven_preheat_text = "42/200°"
+        display._oven_preheat_label = object()
         display.discard_prepared_rail_scene = mock.Mock(return_value=False)
 
         evicted_while_active = display.evict_inactive_scenes(
@@ -573,6 +578,11 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertEqual(display._timer_actor_frames, [])
         self.assertEqual(display._timer_markers, [])
         self.assertEqual(display._timer_accents, [])
+        self.assertIsNone(display._oven_preheat_current)
+        self.assertIsNone(display._oven_preheat_target)
+        self.assertIsNone(display._oven_preheat_stale)
+        self.assertIsNone(display._oven_preheat_text)
+        self.assertIsNone(display._oven_preheat_label)
 
     def test_hp_printer_scene_stays_pinned_then_releases_after_screen_inactive(self):
         display = object.__new__(led_display.MatrixDisplay)

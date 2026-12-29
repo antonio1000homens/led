@@ -34,7 +34,7 @@ The retained owner inventory is explicit in `MatrixDisplay.evict_inactive_scenes
 | Weather scene dictionary | Per weather kind is no longer schedule eligible |
 | Football slots and ball poses | No scheduled or pinned live football screen; both slots stay together while active |
 | Football event scene | No scheduled or pinned football event |
-| Timer scene, countdown bitmap, markers, and actors | No scheduled or pinned Alexa timer |
+| Timer scene, countdown bitmap, markers, actors, and oven preheat label/state | No scheduled or pinned Alexa timer |
 | Steam train/bus intro groups | Neither the intro nor its paired departures screen is eligible |
 | New Malden bus root and reusable row groups | No scheduled `bus_departures_combined` screen with `bus_layout="new_malden_j_l"`; preserve while it is the current visible root |
 | Hardware diagnostic group, palette, and counter label | Preserve while it is the visible root; release at the first normal maintenance boundary after it is replaced |
