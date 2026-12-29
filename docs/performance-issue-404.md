@@ -876,3 +876,12 @@ critical-heap collection during rail motion occurred at 06:44:10; it took
 500 ms, and fourteen above 1,000 ms since the five-hour checkpoint. No error
 markers were present. This remains candidate-only evidence pending matched
 control and completion of the 24-hour soak.
+
+At 06:54:37 UTC, the capture remained live with 647 successful presentations,
+395 successful fetches, and 305 MQTT poll summaries. A fourth critical-heap
+collection during rail motion occurred at 06:54:28; it took 128 ms, raised
+free heap from 196,176 to 1,160,176 bytes, and coincided with a 309 ms frame
+gap. Cumulative rail pacing is now 166 gaps above 200 ms, twenty above
+500 ms, and fifteen above 1,000 ms; the maximum remains 1,400 ms. No error
+markers were present. Matched control remains pending, so this candidate-only
+event does not establish regression.
