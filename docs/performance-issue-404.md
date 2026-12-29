@@ -1328,3 +1328,14 @@ collections, post-GC heap ranged 1,051,504–1,198,352 bytes (median
 1,158,872; latest 1,158,592). Rail totals are 273 gaps above 200 ms, 36
 above 500 ms, and 30 above 1,000 ms (1,400 ms maximum). No Traceback, ERROR,
 or FAIL markers appeared. Candidate-only; matched A/B remains pending.
+
+Eight-hour soak checkpoint at 09:46:05 UTC: the candidate had 995 successful
+presentations, 614 successful fetches, and 476 MQTT poll summaries. Across
+683 maintenance collections, post-GC free heap ranged 1,051,504–1,198,352
+bytes (median 1,158,736; latest 1,154,416). Display inventory ranged
+1,125–1,277 objects and 33,568–43,168 Bitmap payload bytes; the latest was
+1,232 objects and 41,764 payload bytes. Rail totals were 273 gaps above
+200 ms, 36 above 500 ms, and 30 above 1,000 ms (1,400 ms maximum); the most
+recent >500 ms gap remained the 1,021 ms cold-build gap at 09:39:03. No
+Traceback, ERROR, or FAIL markers appeared. Candidate-only; matched physical
+A/B remains pending per owner instruction.
