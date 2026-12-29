@@ -6731,7 +6731,6 @@ class MatrixDisplay:
                     icon_name, clock_time, temperature, stale, weather_stale,
                 )
                 self._today_scene = scene
-                    self._static_kind = kind
                 date_changed = self._update_today_date_colors(phase)
                 self._record_animation_update(
                     "today", changed or date_changed,
