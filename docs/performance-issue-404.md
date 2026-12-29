@@ -698,3 +698,12 @@ gaps above 200 ms, ten above 500 ms, and five above 1,000 ms. All five
 one-second-plus gaps recorded so far coincide with cold rail builds. This
 recurring transition pattern remains a candidate-only observation; matched
 control is needed to decide whether the cold path regressed.
+
+At 05:14:16 UTC, the capture remained live with 447 successful presentations
+across all 16 screen kinds, 269 successful fetches, and 205 MQTT poll
+summaries. Rail pacing had 91 gaps above 200 ms, ten above 500 ms, and five
+above 1,000 ms. Six further 232–316 ms active-frame gaps followed the
+05:11:01 cold-build gap; none exceeded 500 ms. The latest rail build therefore
+adds the same pattern of a one-second cold transition followed by several
+shorter active-frame gaps. This remains candidate-only evidence pending a
+matched control comparison.
