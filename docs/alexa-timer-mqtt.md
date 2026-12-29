@@ -187,14 +187,29 @@ Do not change the retained MQTT topics or top-level event fields.
 
 Active timer views are projected by `(device, timer_id)` with independent
 monotonic countdowns; expiry and completion state advances once per device
-store. One timer keeps the full-width scene, two use separate 128×32 panes,
-and three or more use three compact rows per page, advancing every six seconds
-through all timers. Duplicate labels add a room name. A simultaneous expiry
-uses the existing full-width five-second finish hold once per timer, then
-returns to the current overview. Oven and kitchen rotation and reminder,
+store. One timer keeps the full-width scene and two use separate 128×32 panes.
+With three or more, the display alternates a six-second compact overview page
+and a six-second full-width animation for the first timer on that page. It
+advances through every page before repeating, so all timers remain represented
+and each page gets a full-width animation. The cycle starts on the first visible
+timer frame and advances only while the timer presentation is visible. A new or
+removed `(device, timer_id)` resets it to overview page zero; countdown, theme,
+caption, and other updates with unchanged identities keep the current phase.
+Reminder and football event overlays pause the cycle, which resumes at the same
+phase after the overlay ends. Duplicate labels add a room name. A simultaneous
+expiry uses the existing full-width five-second finish hold once per timer,
+then returns to the active layout. Oven and kitchen rotation and reminder,
 assistant, and football display priorities stay in effect. Pane scenes reuse a
 single indexed bitmap for their layout shape; progress, page changes, and
 pending-to-ready theme updates redraw the existing scene.
+
+For focused physical acceptance, publish three and eight timers, then check
+that overview pages alternate with the expected full-width timer, the last
+short page clears unused rows, and paused timers do not prevent page changes.
+Also check a simultaneous completion, then confirm the board returns to the
+active timer layout. The simulator's **Preview concurrent timers** control
+shows the matching eight-timer cycle at native 256×32 resolution. The focused
+layout is a software preview; the physical check remains separate from tests.
 
 Example pending then ready records in successive **complete** upserts:
 

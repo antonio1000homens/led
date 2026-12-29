@@ -36,6 +36,9 @@ class OvenTests(unittest.TestCase):
         self.assertTrue(is_smooth({
             "kind": "alexa_timer", "state": "preheating", "preheat_active": True,
         }))
+        self.assertTrue(is_smooth({
+            "kind": "alexa_timer", "state": "paused", "timer_alternating": True,
+        }))
         self.assertFalse(is_smooth({
             "kind": "alexa_timer", "state": "preheating", "preheat_active": False,
         }))
@@ -328,6 +331,158 @@ class OvenTests(unittest.TestCase):
         self.assertEqual([item["timer_id"] for item in pick(12)["timers"]], ["a", "b"])
         self.assertEqual(pick(18)["timer_id"], "primary")
 
+    def test_integrated_timer_presentation_uses_a_session_clock_and_stable_membership(self):
+        now = iso_epoch("2027-01-15T08:00:00Z")
+        device = "living-room-alexa"
+        store = TimerState(device)
+        def snapshot(published_at, count, label_prefix="Timer", theme="meal",
+                     theme_status="ready"):
+            timers = [{"timer_id": "t{}".format(index), "state": "paused",
+                       "remaining_seconds": 300 - index,
+                       "duration_seconds": 360,
+                       "label": "{} {}".format(label_prefix, index),
+                       "theme_status": theme_status,
+                       "theme": None if theme_status == "pending" else theme}
+                      for index in range(count)]
+            return {"schema_version": 1, "event": "upsert", "source": "homeassistant",
+                    "device": device, "published_at": published_at, "timers": timers}
+
+        self.assertTrue(store.accept(snapshot("2027-01-15T08:00:00Z", 8,
+                                             theme_status="pending"), now, 36000)[0])
+        rotation = TimerRotation()
+        states = {device: store}
+        def present(seconds, visible=True, epoch_offset=None):
+            epoch_offset = seconds if epoch_offset is None else epoch_offset
+            selected = rotation.select(states, OvenTimerState(), now + epoch_offset,
+                                       36000 + seconds, now + epoch_offset)
+            return rotation.presentation_screen(selected, 36000 + seconds, visible)
+
+        first, first_phase = present(0)
+        self.assertEqual((first["timer_page"], first["timer_focus"], first_phase),
+                         (0, False, 0))
+        self.assertEqual(len(first["timers"]), 8)
+        self.assertEqual(first["state"], "paused")
+
+        # A complete MQTT refresh changes caption/theme data, not membership,
+        # so it must not restart the session-relative presentation clock.
+        self.assertTrue(store.accept(snapshot("2027-01-15T08:00:02Z", 8,
+                                             "Changed", "school", "ready"),
+                                     now + 2, 36002)[0])
+        refreshed, _ = present(2)
+        self.assertFalse(refreshed["timer_focus"])
+        focused, _ = present(6)
+        self.assertEqual((focused["timer_page"], focused["timer_focus"],
+                          focused["timer_id"], focused["label"], focused["theme"]),
+                         (0, True, "t0", "Changed 0", "school"))
+        self.assertEqual(focused["state"], focused["timers"][0]["state"])
+        self.assertEqual(focused["progress"], focused["timers"][0]["progress"])
+
+        # A higher-priority scene freezes the session; its time is not charged
+        # to the overview/focus cycle when the timer presentation resumes.
+        interrupted, _ = present(10, visible=False)
+        self.assertTrue(interrupted["timer_focus"])
+        resumed, _ = present(100)
+        self.assertTrue(resumed["timer_focus"])
+        next_page, _ = present(102)
+        self.assertEqual((next_page["timer_page"], next_page["timer_focus"]), (1, False))
+        self.assertEqual(next_page["timers"][0]["timer_id"], "t0")
+
+        # A changed identity set deterministically restarts on overview page 0.
+        self.assertTrue(store.accept(snapshot("2027-01-15T08:01:43Z", 4), now + 103,
+                                     36103)[0])
+        changed, _ = present(103)
+        self.assertEqual((changed["timer_page"], changed["timer_focus"],
+                          len(changed["timers"])), (0, False, 4))
+
+        one, _ = rotation.presentation_screen({
+            "device": device, "timer_id": "only", "state": "paused",
+            "remaining_seconds": 10,
+        }, 36200)
+        self.assertFalse(one["timer_focus"])
+        two, _ = rotation.presentation_screen({
+            "device": device, "timer_id": "one", "state": "paused",
+            "remaining_seconds": 10,
+            "timers": [
+                {"device": device, "timer_id": "one", "state": "paused",
+                 "remaining_seconds": 10},
+                {"device": "hall-alexa", "timer_id": "one", "state": "paused",
+                 "remaining_seconds": 10},
+            ],
+        }, 36201)
+        self.assertFalse(two["timer_focus"])
+        self.assertEqual(len(two["timers"]), 2)
+
+    def test_integrated_eight_timer_session_visits_each_page_while_paused(self):
+        timers = [{"device": "living-room-alexa", "timer_id": "t{}".format(index),
+                   "state": "paused", "remaining_seconds": 120,
+                   "duration_seconds": 180, "progress": .25,
+                   "label": "Timer {}".format(index), "theme": "meal",
+                   "theme_status": "ready"}
+                  for index in range(8)]
+        active = {"device": "living-room-alexa", "timer_id": "t0",
+                  "state": "paused", "timers": timers}
+        rotation = TimerRotation()
+        expected = [
+            (0, False, None), (0, True, "t0"),
+            (1, False, None), (1, True, "t3"),
+            (2, False, None), (2, True, "t6"),
+            (0, False, None),
+        ]
+        for seconds, expectation in zip(range(0, 42, 6), expected):
+            with self.subTest(seconds=seconds):
+                screen, _ = rotation.presentation_screen(active, 36000 + seconds)
+                focused_id = screen["timer_id"] if screen["timer_focus"] else None
+                self.assertEqual((screen["timer_page"], screen["timer_focus"],
+                                  focused_id), expectation)
+                self.assertTrue(screen["timer_alternating"])
+                if screen["timer_focus"]:
+                    self.assertEqual(screen["state"], "paused")
+                    self.assertEqual(screen["theme"], "meal")
+
+    def test_focused_timer_completion_uses_one_full_width_hold_then_restarts_overview(self):
+        now = iso_epoch("2027-01-15T08:00:00Z")
+        device = "living-room-alexa"
+        store = TimerState(device)
+        timers = [
+            {"timer_id": "focus", "state": "running",
+             "ends_at": "2027-01-15T08:00:07Z", "duration_seconds": 60,
+             "label": "Focused"},
+            {"timer_id": "later", "state": "running",
+             "ends_at": "2027-01-15T08:01:00Z", "duration_seconds": 120,
+             "label": "Later"},
+            {"timer_id": "last", "state": "paused", "remaining_seconds": 90,
+             "duration_seconds": 120, "label": "Last"},
+        ]
+        self.assertTrue(store.accept({"schema_version": 1, "event": "upsert",
+            "source": "homeassistant", "device": device,
+            "published_at": "2027-01-15T08:00:00Z", "timers": timers}, now, 9000)[0])
+        rotation = TimerRotation()
+        states = {device: store}
+        oven = OvenTimerState()
+        def present(seconds):
+            selected = rotation.select(states, oven, now + seconds, 9000 + seconds,
+                                       now + seconds)
+            return rotation.presentation_screen(selected, 9000 + seconds)
+
+        overview, _ = present(0)
+        focused, _ = present(6)
+        self.assertFalse(overview["timer_focus"])
+        self.assertEqual((focused["timer_focus"], focused["timer_id"]), (True, "focus"))
+
+        completed, completion_phase = present(7)
+        self.assertEqual((completed["state"], completed["timer_id"],
+                          completed["timer_focus"], completed["timers"][0]["timer_id"],
+                          completed["progress"], completed["completion_elapsed_seconds"]),
+                         ("complete", "focus", False, "focus", 1.0, 0.0))
+        self.assertEqual(completion_phase, 0.0)
+        held, _ = present(11)
+        self.assertEqual((held["timer_id"], held["completion_elapsed_seconds"]),
+                         ("focus", 4.0))
+        returned, _ = present(12)
+        self.assertEqual((returned["timer_page"], returned["timer_focus"],
+                          [item["timer_id"] for item in returned["timers"]]),
+                         (0, False, ["last", "later"]))
+
     def test_group_includes_same_label_timers_from_both_rooms(self):
         now = 1800000000
         living = TimerState("living-room-alexa")
@@ -361,15 +516,35 @@ class OvenTests(unittest.TestCase):
         selected = rotation.select({"living-room-alexa": store}, OvenTimerState(),
                                    now, 0, now)
         self.assertEqual(len(selected["timers"]), 8)
+        initial_screen, _ = rotation.presentation_screen(selected, 0)
+        self.assertFalse(initial_screen["timer_focus"])
         first = rotation.select({"living-room-alexa": store}, OvenTimerState(),
                                 now + 1, 1, now + 1)
         self.assertEqual((first["state"], first["timer_id"]), ("complete", "t0"))
+        first_screen, _ = rotation.presentation_screen(first, 1)
+        self.assertEqual((first_screen["state"], first_screen["timer_id"],
+                          first_screen["timer_focus"],
+                          first_screen["completion_elapsed_seconds"]),
+                         ("complete", "t0", False, 0.0))
         held = rotation.select({"living-room-alexa": store}, OvenTimerState(),
                                now + 3, 3, now + 3)
         self.assertEqual((held["state"], held["timer_id"]), ("complete", "t0"))
+        held_screen, _ = rotation.presentation_screen(held, 3)
+        self.assertEqual((held_screen["timer_id"],
+                          held_screen["completion_elapsed_seconds"]), ("t0", 2.0))
         second = rotation.select({"living-room-alexa": store}, OvenTimerState(),
                                  now + 6, 6, now + 6)
         self.assertEqual((second["state"], second["timer_id"]), ("complete", "t1"))
+        second_screen, _ = rotation.presentation_screen(second, 6)
+        self.assertEqual((second_screen["state"], second_screen["timer_id"],
+                          second_screen["timer_focus"],
+                          second_screen["completion_elapsed_seconds"]),
+                         ("complete", "t1", False, 0.0))
+        third = rotation.select({"living-room-alexa": store}, OvenTimerState(),
+                                now + 11, 11, now + 11)
+        third_screen, _ = rotation.presentation_screen(third, 11)
+        self.assertEqual((third_screen["state"], third_screen["timer_id"],
+                          third_screen["timer_focus"]), ("complete", "t2", False))
 
     def test_same_room_simultaneous_finishes_get_one_full_width_hold_each(self):
         now = 1800000000

@@ -10,7 +10,8 @@ sys.path.insert(0, str(FIRMWARE))
 
 from timer_state import (TimerState, caterpillar_position, timer_apples_eaten,
                          timer_apple_center, format_countdown, iso_epoch,
-                         select_timer, validate_snapshot, timer_page_index)
+                         select_timer, validate_snapshot, timer_page_index,
+                         timer_presentation_view)
 
 
 class AlexaTimerStateTests(unittest.TestCase):
@@ -97,6 +98,39 @@ class AlexaTimerStateTests(unittest.TestCase):
                          [0, 0, 1, 1, 2])
         self.assertEqual(timer_page_index(3, 600), 0)
         self.assertEqual(timer_page_index(0, 600), 0)
+
+    def test_overview_alternates_with_a_focus_for_each_page(self):
+        timers = [{"timer_id": str(index)} for index in range(8)]
+        slots = [timer_presentation_view(timers, time) for time in range(0, 36, 6)]
+        self.assertEqual([page for page, _ in slots], [0, 0, 1, 1, 2, 2])
+        self.assertEqual([view["timer_id"] if view else None for _, view in slots],
+                         [None, "0", None, "3", None, "6"])
+        self.assertEqual(timer_presentation_view(timers[:2], 6), (0, None))
+        self.assertEqual(timer_presentation_view([], 6), (0, None))
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is needed for simulator parity")
+    def test_browser_multi_timer_focus_and_explicit_page_match_firmware(self):
+        html = (Path(__file__).resolve().parents[1] / "simulator/index.html").read_text()
+        start = html.index("function alexaTimerOverviewSlot")
+        end = html.index("    const ALEXA_CATERPILLAR_ROWS", start)
+        harness = html[start:end] + """
+process.stdout.write(JSON.stringify({
+  slots: Array.from({length: 6}, (_, i) => alexaTimerOverviewSlot(8, i * 6)),
+  small: alexaTimerOverviewSlot(2, 6),
+  explicitZero: alexaTimerPage(8, 0, 24),
+  fallback: alexaTimerPage(8, null, 12)
+}));
+"""
+        result = subprocess.run(["node", "-e", harness], check=True,
+                                capture_output=True, text=True)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["slots"], [
+            {"page": 0, "focusIndex": None}, {"page": 0, "focusIndex": 0},
+            {"page": 1, "focusIndex": None}, {"page": 1, "focusIndex": 3},
+            {"page": 2, "focusIndex": None}, {"page": 2, "focusIndex": 6},
+        ])
+        self.assertEqual(data["small"], {"page": 0, "focusIndex": None})
+        self.assertEqual((data["explicitZero"], data["fallback"]), (0, 2))
 
     def test_shared_ha_fixture_handoff_preserves_all_timer_identity_and_deadline(self):
         fixtures = Path(__file__).resolve().parents[1] / "tests" / "fixtures"

@@ -179,13 +179,20 @@ class TimerVisualTests(unittest.TestCase):
                 else:
                     self.data.pop(pos, None)
 
+            def fill(self, _color):
+                self.data.clear()
+
         class Palette(list):
             def __init__(self, count):
                 super().__init__([0] * count)
 
+            def make_transparent(self, _index):
+                pass
+
         class Grid:
             def __init__(self, bitmap, pixel_shader=None, x=0, y=0):
                 self.bitmap, self.pixel_shader = bitmap, pixel_shader
+                self.x, self.y = x, y
 
         fake_displayio = types.SimpleNamespace(Group=Group, Bitmap=Bitmap,
                                                Palette=Palette, TileGrid=Grid)
@@ -252,6 +259,28 @@ class TimerVisualTests(unittest.TestCase):
             left_clock_pixels = [x for x, y in two_bitmap.data if 23 <= y < 30 and x < 128]
             self.assertTrue(left_clock_pixels)
             self.assertLess(max(left_clock_pixels), 128)
+
+            # A full-width focus scene must not discard the retained overview
+            # bitmap. Returning to the overview should present the same group.
+            renderer.font = object()
+            renderer.label_type = lambda *_args, **kwargs: types.SimpleNamespace(**kwargs)
+            overview_group = renderer._multi_timer_group
+            focused_timer = dict(two_panes[0], state="running", progress=0.5)
+            renderer._show_alexa_timer({
+                "kind": "alexa_timer", "id": "focused", "state": "running",
+                "timer_id": focused_timer["timer_id"], "device": focused_timer["device"],
+                "label": focused_timer["label"], "theme": focused_timer["theme"],
+                "remaining_seconds": focused_timer["remaining_seconds"],
+                "progress": focused_timer["progress"], "timer_focus": True,
+                "timers": [focused_timer],
+            }, 18)
+            self.assertIs(renderer._multi_timer_bitmap, two_bitmap)
+            self.assertIs(renderer._multi_timer_group, overview_group)
+            renderer._show_alexa_timer({
+                "kind": "alexa_timer", "state": "running", "timers": two_panes,
+            }, 19)
+            self.assertIs(renderer.display.root_group, overview_group)
+            self.assertIs(renderer._multi_timer_bitmap, two_bitmap)
 
     def test_matrix_scene_is_reused_and_background_exists_only_when_complete(self):
         class Group(list):

@@ -371,6 +371,10 @@ process.stdout.write(JSON.stringify(alexaTimerThemePreviewScreens('living-room-a
                 screen = {"kind": "alexa_timer", "state": "running", "theme": theme}
                 self.assertEqual(renderer.animation_cadence(screen, 0),
                                  display.MATRIX_REFRESH_FPS)
+        alternating = {"kind": "alexa_timer", "state": "paused",
+                       "timer_alternating": True}
+        self.assertEqual(renderer.animation_cadence(alternating, 0),
+                         display.MATRIX_REFRESH_FPS)
 
     def test_expanded_theme_ids_are_accepted_in_one_snapshot(self):
         themes = ("tidying", "exercise", "playtime", "laundry", "travel")

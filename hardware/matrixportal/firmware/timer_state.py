@@ -44,6 +44,24 @@ def timer_page_index(timer_count, now_monotonic, page_size=3, dwell_seconds=6):
     return int(max(0.0, float(now_monotonic or 0)) / max(1, int(dwell_seconds))) % page_count
 
 
+def timer_overview_slot(timer_count, now_monotonic, page_size=3, dwell_seconds=6):
+    """Alternate overview and full-width focus for each page of timers."""
+    count = max(0, int(timer_count))
+    if count < 3:
+        return (0, None)
+    page_size = max(1, int(page_size))
+    pages = (count + page_size - 1) // page_size
+    slot = int(max(0.0, float(now_monotonic or 0)) / max(1, int(dwell_seconds)))
+    page = (slot // 2) % pages
+    return (page, page * page_size if slot % 2 else None)
+
+
+def timer_presentation_view(timers, now_monotonic):
+    """Return the current overview page and optional focused timer view."""
+    page, focus = timer_overview_slot(len(timers), now_monotonic)
+    return page, timers[focus] if focus is not None else None
+
+
 # Ten apples are eaten at evenly spaced milestones of the actual timer.
 # The final apple is reserved for the explicit completed state.
 TIMER_APPLE_COUNT = 10
@@ -758,6 +776,110 @@ class TimerRotation:
         self.completion_queue = []
         self._cache_key = None
         self._cache_result = None
+        self._presentation_membership = None
+        self._presentation_elapsed = 0.0
+        self._presentation_last = None
+
+    def _reset_presentation_schedule(self):
+        self._presentation_membership = None
+        self._presentation_elapsed = 0.0
+        self._presentation_last = None
+
+    def _advance_presentation_clock(self, now_monotonic, visible):
+        if now_monotonic is None:
+            self._presentation_last = None
+            return
+        now = float(now_monotonic)
+        if self._presentation_last is not None:
+            self._presentation_elapsed += max(0.0, now - self._presentation_last)
+        self._presentation_last = now if visible else None
+
+    def presentation_slot(self, timers, now_monotonic, visible=True):
+        """Return the active overview/focus slot, paused while another scene wins.
+
+        Timer membership is the session identity. A membership change starts at
+        overview page zero; snapshot, countdown, and theme changes do not.
+        """
+        membership = tuple(sorted(
+            (timer.get("device", ""), timer.get("timer_id", ""))
+            for timer in timers
+        ))
+        if membership != self._presentation_membership:
+            self._presentation_membership = membership
+            self._presentation_elapsed = 0.0
+            self._presentation_last = None
+        self._advance_presentation_clock(now_monotonic, visible)
+        page, focus_index = timer_overview_slot(
+            len(timers), self._presentation_elapsed,
+            dwell_seconds=self.dwell_seconds,
+        )
+        if focus_index is None:
+            return page, None
+        identity = membership[focus_index]
+        for timer in timers:
+            if (timer.get("device", ""), timer.get("timer_id", "")) == identity:
+                return page, timer
+        return page, None
+
+    def presentation_screen(self, active_timer, now_monotonic, visible=True):
+        """Build the exact timer scene consumed by code.py's display path."""
+        if active_timer is None:
+            self._reset_presentation_schedule()
+            return None
+
+        if active_timer.get("state") == "complete":
+            # Completion holds are owned by select(); pause the multi-timer
+            # cycle for the full-width animation and resume after the queue.
+            self._advance_presentation_clock(now_monotonic, False)
+            timer_views = [active_timer]
+            timer_page, focused_timer = 0, None
+        else:
+            timer_views = sorted(
+                active_timer.get("timers") or [active_timer],
+                key=lambda timer: (timer.get("device", ""),
+                                   timer.get("timer_id", "")),
+            )
+            timer_page, focused_timer = self.presentation_slot(
+                timer_views, now_monotonic, visible
+            )
+
+        active_state = ("running" if any(
+            timer.get("state") == "running" for timer in timer_views
+        ) else active_timer["state"])
+        shown_timer = focused_timer or active_timer
+        active_timer_key = "|".join(
+            "{}:{}".format(timer["device"], timer["timer_id"])
+            for timer in timer_views
+        )
+        screen = {
+            "id": "alexa-timer-{}".format(active_timer_key),
+            "kind": "alexa_timer",
+            "timer_id": shown_timer["timer_id"],
+            "device": shown_timer.get("device"),
+            "remaining_seconds": shown_timer.get("remaining_seconds", 0),
+            "duration_seconds": shown_timer.get("duration_seconds"),
+            "progress": shown_timer.get("progress"),
+            "state": shown_timer.get("state") if focused_timer else active_state,
+            "upstream_stale": shown_timer.get("stale", False),
+            "label": shown_timer.get("label", ""),
+            "theme": shown_timer.get("theme"),
+            "theme_status": shown_timer.get("theme_status"),
+            "completion_elapsed_seconds": active_timer.get(
+                "completion_elapsed_seconds", 0
+            ),
+            "timers": [focused_timer] if focused_timer else timer_views,
+            "timer_page": timer_page,
+            "timer_focus": focused_timer is not None,
+            "timer_alternating": len(timer_views) >= 3,
+            "preheat_active": active_timer.get("preheat_active", False),
+            "preheat_current": active_timer.get("preheat_current"),
+            "preheat_target": active_timer.get("preheat_target"),
+            "preheat_stale": active_timer.get("preheat_stale", False),
+        }
+        phase = (float(now_monotonic)
+                 if active_state in ("running", "preheating")
+                 else active_timer.get("completion_elapsed_seconds", 0))
+        return screen, phase
 
     def select(self, states, oven, now_epoch, now_monotonic, oven_epoch=None, hidden=False, kitchen=None):
         cache_key = (now_epoch, now_monotonic, bool(hidden),
@@ -888,6 +1010,7 @@ class TimerRotation:
             keys.append(("oven-kitchen", "kitchen"))
         if not keys:
             self.key = self.until = self.hidden_since = None
+            self._reset_presentation_schedule()
             self._cache_key, self._cache_result = cache_key, None
             return None
         keys.sort()

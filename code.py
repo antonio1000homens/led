@@ -102,7 +102,7 @@ from football_screens import (
 )
 from football_events import FootballEventQueue
 from timer_state import (TimerState, OvenTimerState, TimerRotation,
-                         accept_timer_message, timer_page_index)
+                         accept_timer_message)
 from presentation_priority import select_presentation
 from football_screens import next_live_football_team
 from diagnostic_counter import colour_at, collect as diagnostic_collect
@@ -906,6 +906,7 @@ def _smooth_oven_timer(screen):
         and screen.get("kind") == "alexa_timer"
         and (
             screen.get("state") in ("running", "complete")
+            or screen.get("timer_alternating", False)
             or (screen.get("state") == "preheating" and screen.get("preheat_active", False))
         )
     )
@@ -1332,13 +1333,19 @@ while True:
         flash.active(now), active_timer is not None,
         active_football_screen is not None,
     )
+    timer_presentation = timer_rotation.presentation_screen(
+        active_timer, now,
+        visible=(presentation_source == "timer" and event_screen is None),
+    )
     if active_timer is not None:
+        candidate_timer_views = active_timer.get("timers") or [active_timer]
         candidate = {
             "id": "alexa-timer-{}-{}".format(
                 active_timer["device"], active_timer["timer_id"]
             ),
             "kind": "alexa_timer",
             "state": active_timer["state"],
+            "timer_alternating": len(candidate_timer_views) >= 3,
         }
         candidate_phase = (float(now) if active_timer["state"] in ("running", "preheating")
                            else 0.0)
@@ -1804,9 +1811,6 @@ while True:
             if timer_rotation_resume is None:
                 timer_rotation_resume = rotation.freeze(ticks_ms())
             timer_views = active_timer.get("timers") or [active_timer]
-            active_state = ("running" if any(
-                timer.get("state") == "running" for timer in timer_views
-            ) else active_timer["state"])
             active_timer_key = "|".join(
                 "{}:{}".format(timer["device"], timer["timer_id"])
                 for timer in timer_views
@@ -1814,31 +1818,7 @@ while True:
             if timer_visible_id != active_timer_key:
                 timer_visible_id = active_timer_key
                 print("TIMER SELECT id={}".format(timer_visible_id))
-            remaining = active_timer.get("remaining_seconds", 0)
-            duration = active_timer.get("duration_seconds")
-            screen = {
-                "id": "alexa-timer-{}".format(active_timer_key),
-                "kind": "alexa_timer",
-                "timer_id": active_timer["timer_id"],
-                "device": active_timer.get("device"),
-                "remaining_seconds": remaining,
-                "duration_seconds": duration,
-                "progress": active_timer.get("progress"),
-                "state": active_state,
-                "upstream_stale": active_timer.get("stale", False),
-                "label": active_timer.get("label", ""),
-                "theme": active_timer.get("theme"),
-                "theme_status": active_timer.get("theme_status"),
-                "completion_elapsed_seconds": active_timer.get("completion_elapsed_seconds", 0),
-                "timers": timer_views,
-                "timer_page": timer_page_index(len(timer_views), now),
-                "preheat_active": active_timer.get("preheat_active", False),
-                "preheat_current": active_timer.get("preheat_current"),
-                "preheat_target": active_timer.get("preheat_target"),
-                "preheat_stale": active_timer.get("preheat_stale", False),
-            }
-            phase = (float(now) if active_state in ("running", "preheating")
-                     else active_timer.get("completion_elapsed_seconds", 0))
+            screen, phase = timer_presentation
         elif timer_rotation_resume is not None:
             if football_rotation_resume is None:
                 rotation.resume(ticks_ms(), timer_rotation_resume[0], timer_rotation_resume[1])
