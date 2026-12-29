@@ -1009,3 +1009,14 @@ ms gaps. Rail pacing totals 203 gaps above 200 ms, twenty-five above 500 ms,
 and twenty above 1,000 ms; maximum remains 1,400 ms. No error markers
 appeared. These are candidate-only observations and do not establish
 regression; matched physical A/B remains pending.
+
+Follow-up at 07:56:40 UTC: the candidate capture had 772 successful
+presentations, 473 successful fetches, and 367 MQTT poll summaries. A cold
+rail build at 07:56:06 took 501 ms with a 203,056-byte heap drop; first refresh
+began 549 ms after build start and took 28 ms. The next frame gap was 991 ms,
+followed by 222 ms. A critical-heap collection during rail motion at 07:56:28
+took 129 ms, raised free heap from 191,200 to 1,160,656 bytes, and coincided
+with a 319 ms gap; another 274 ms gap followed at 07:56:37. Rail pacing totals
+207 gaps above 200 ms, twenty-six above 500 ms, and twenty above 1,000 ms;
+maximum remains 1,400 ms. No error markers appeared. These candidate-only
+events do not establish regression without matched physical control.
