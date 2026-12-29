@@ -1187,3 +1187,17 @@ critical-heap collections during rail motion occurred 25 seconds apart at
 bytes (median 1,159,712; latest 1,153,776). Rail totals remain 241 gaps above
 200 ms, 31 above 500 ms, and 25 above 1,000 ms (1,400 ms maximum). No error
 markers appeared. Candidate-only; matched control remains pending.
+
+At 09:02:21 UTC, the capture had 901 successful screen presentations, 560
+successful fetches, and 433 MQTT poll summaries. A cold rail build at
+09:01:42 took 541 ms and dropped free heap by 233,200 bytes; first refresh
+began after 588 ms and took 31 ms. The following frame gap was 1,060 ms at
+09:01:43. A critical-heap collection during rail motion at 09:02:02 took
+125 ms (193,856 to 1,161,776 bytes free) and coincided with a 316 ms frame
+gap. Across 32 cold builds, duration ranged 308–908 ms (median 545 ms, mean
+569 ms); median scene-ready-to-first-refresh latency was 594 ms. The latest
+11 builds were followed by 991–1,149 ms gaps, ten above 1,000 ms. Rail totals
+are 247 gaps above 200 ms, 32 above 500 ms, and 26 above 1,000 ms (1,400 ms
+maximum). Across 622 maintenance collections, post-GC free heap ranged
+1,051,504–1,198,352 bytes (median 1,159,632; latest 1,135,184). No errors.
+Candidate-only; matched control remains pending.
