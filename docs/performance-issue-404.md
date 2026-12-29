@@ -816,3 +816,11 @@ gaps above 200 ms, eighteen above 500 ms, and thirteen above 1,000 ms; the
 maximum remains 1,400 ms. The 24-hour candidate soak continues. The matched
 physical A/B remains pending as requested, so this candidate-only observation
 does not establish regression.
+
+At 06:36:43 UTC, the capture remained live in rotation cycle 18 with all 16
+screen kinds active. Totals had reached 615 successful presentations, 373
+successful fetches, and 287 MQTT poll summaries. Since the 06:34:43 checkpoint,
+there were no additional rail gaps above 200 ms; totals remain 151 above 200
+ms, eighteen above 500 ms, and thirteen above 1,000 ms. No `Traceback`,
+`ERROR`, or `FAIL` marker was present in the capture. This remains candidate-only
+evidence during the 24-hour soak; matched physical A/B remains pending.
