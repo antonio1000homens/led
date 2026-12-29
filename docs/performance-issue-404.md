@@ -848,3 +848,22 @@ to 1,163,776 bytes, respectively. These candidate-only cold-build and
 active-motion observations warrant matched control evidence before attributing
 regression; the matched physical A/B remains pending. No `Traceback`, `ERROR`,
 or `FAIL` marker had appeared in the capture through this checkpoint.
+
+### Five-hour current-candidate checkpoint (06:45:58 UTC)
+
+The 2-bit candidate soak crossed five hours at 06:45:46 UTC and remained live
+at 06:45:58. It had 630 successful presentations across all 16 screen kinds,
+385 successful fetches, and 297 MQTT poll summaries. Across 430 post-GC
+inventory and heap samples, display-object counts ranged from 1,125 to 1,256
+and bitmap payload from 33,568 to 43,168 bytes; free heap after GC ranged from
+1,051,504 to 1,198,352 bytes, with 3,488–998,176 bytes reclaimed in 117–160
+ms. Of 206 lifecycle reports, 14 retained owners appeared 62 times and 15
+appeared 144 times; cumulative evictions remained 12. These candidate-only
+ranges do not constitute a matched retained-heap comparison.
+
+Rail pacing now totals 159 gaps above 200 ms, nineteen above 500 ms, and
+fourteen above 1,000 ms; the maximum remains 1,400 ms. The latest one-second-
+plus gap and two active-motion critical-heap collections are described above.
+No `Traceback`, `ERROR`, or `FAIL` marker appeared through this checkpoint.
+The 24-hour soak continues; matched physical A/B remains pending per owner
+instruction.
