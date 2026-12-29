@@ -482,24 +482,23 @@ UTC in `/tmp/led-404-candidate-24h-serial.log` and is still running. The prior
 `1f9d75b` capture remains a 63-minute partial run, not the current candidate's
 soak. Matched A/B and owner visual confirmation remain pending.
 
-At the 02:24:23 UTC inventory checkpoint, about thirty-nine minutes into the
+At the 02:28:13 UTC inventory checkpoint, about forty-two minutes into the
 current-candidate soak, maintenance records reported 15 eligible screens and
 `evicted=none`. Fetches continued to return HTTP 200 and MQTT poll summaries
-reported zero connection failures. Of 45 post-GC inventories from 01:54:14
-through 02:24:23 UTC, 29 reported 1,149 objects, 14 reported 1,125, one
-reported 1,175 at 02:07:06, and one reported 1,151 at 02:16:07. The latest
-three inventories were at 1,125 objects (109 Groups, 69 Labels, 683 TileGrids,
-135 Bitmaps, and 129 Palettes) and 38,132 Bitmap payload bytes. The 1,149
-state has also appeared with two different component mixes; the later one had
-110 Groups, 70 Labels, 703 TileGrids, 136 Bitmaps, 130 Palettes, and 38,160
+reported zero connection failures. Of 52 post-GC inventories from 01:54:14
+through 02:28:13 UTC, 36 reported 1,149 objects, 14 reported 1,125, one
+reported 1,175 at 02:07:06, and one reported 1,151 at 02:16:07. The latest four
+inventories were at 1,149 objects (110 Groups, 70 Labels, 703 TileGrids, 136
+Bitmaps, and 130 Palettes) and 38,160 Bitmap payload bytes. The 1,125 state had
+109 Groups, 69 Labels, 683 TileGrids, 135 Bitmaps, 129 Palettes, and 38,132
 payload bytes. This short run shows multiple inventory states during mixed
 rotation, not one invariant inventory. Across these post-GC records, collection
-took 143–150 ms and free heap ranged from 1,174,496 to 1,195,392 bytes. Heap
+took 143–150 ms and free heap ranged from 1,173,616 to 1,195,392 bytes. Heap
 traces briefly reported 269,456 and 252,048 free bytes during screen activity.
 Subsequent maintenance collections reclaimed 103,296 and 730,976 bytes,
 returning free heap to 1,192,224 and 1,191,888 bytes respectively. A football
-collection also recovered from 164,800 to 1,192,064 free bytes. By 02:24:48 UTC,
-the capture had 91 successful screen presentations and 52 successful fetches;
+collection also recovered from 164,800 to 1,192,064 free bytes. By 02:28:48 UTC,
+the capture had 100 successful screen presentations and 59 successful fetches;
 no `Traceback`, `ERROR`, or `FAIL` marker or rail GC pause/suspension marker had
 appeared. This is still a short soak, not evidence of 24-hour stability or
 matched heap improvement; the run remains in progress.
