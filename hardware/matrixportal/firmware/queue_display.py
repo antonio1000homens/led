@@ -95,6 +95,13 @@ def _title_width(title):
 class QueueAwareDisplay:
     def __init__(self, base):
         self.base = base
+        self._matrix_splash_group = None
+        self._matrix_splash_label = None
+        self._matrix_splash_underlay = None
+        self._matrix_splash_underlay_group = None
+        self._matrix_splash_underlay_label = None
+        self._matrix_splash_cover = None
+        self._matrix_splash_cover_height = 0
 
     def animation_cadence(self, screen, phase):
         """Expose the base Matrix animation contract through the queue adapter."""
@@ -137,19 +144,104 @@ class QueueAwareDisplay:
             group = self.base.display.root_group
             y = int(SPLASH_BASELINE_Y + (SPLASH_TOP_Y - SPLASH_BASELINE_Y) * progress)
             cover_height = max(0, min(DISPLAY_HEIGHT, y + 5))
-            if cover_height:
-                self.base._mask(group, 0, 0, DISPLAY_WIDTH, cover_height)
-            self.base._label(group, title, 0xFFAA00, SPLASH_TARGET_X, y)
-            self.base._present(group)
+            if self._matrix_splash_underlay is not group:
+                self._hide_matrix_splash_underlay(detach=True)
+                overlay = self._matrix_splash_underlay_group
+                if overlay is None:
+                    overlay = displayio.Group()
+                    overlay.hidden = True
+                    bitmap = displayio.Bitmap(DISPLAY_WIDTH, DISPLAY_HEIGHT, 2)
+                    palette = displayio.Palette(2)
+                    palette[0] = 0x000000
+                    palette.make_transparent(0)
+                    palette[1] = 0x000000
+                    overlay.append(displayio.TileGrid(bitmap, pixel_shader=palette))
+                    self._matrix_splash_underlay_label = self.base._label(
+                        overlay, title, 0xFFAA00, SPLASH_TARGET_X, y
+                    )
+                    self._matrix_splash_underlay_group = overlay
+                    self._matrix_splash_cover = bitmap
+                group.append(overlay)
+                self._matrix_splash_underlay = group
+                self._matrix_splash_cover_height = 0
+                changed = True
+            else:
+                changed = False
+            overlay = self._matrix_splash_underlay_group
+            if overlay.hidden:
+                overlay.hidden = False
+                changed = True
+            changed = self._set_matrix_splash_cover(cover_height) or changed
+            label = self._matrix_splash_underlay_label
+            if label.text != title:
+                label.text = title
+                changed = True
+            if label.x != SPLASH_TARGET_X:
+                label.x = SPLASH_TARGET_X
+                changed = True
+            if label.y != y:
+                label.y = y
+                changed = True
+            self.base._attach_brightness_overlay(group, bring_to_front=True)
+            if changed:
+                self.base._refresh(animation_class="queue_rows")
             return
 
-        group = displayio.Group()
+        self._hide_matrix_splash_underlay(detach=True)
+        if self._matrix_splash_group is None:
+            self._matrix_splash_group = displayio.Group()
+            self._matrix_splash_label = self.base._label(
+                self._matrix_splash_group, title, 0xFFAA00,
+                SPLASH_TARGET_X, SPLASH_BASELINE_Y,
+            )
+        group = self._matrix_splash_group
+        label = self._matrix_splash_label
+        label.text = title
+        label.color = 0xFFFFFF if mode == "splash_flash" else 0xFFAA00
         if mode == "splash_in":
-            x = int(-_title_width(title) + (SPLASH_TARGET_X + _title_width(title)) * progress)
-            self.base._label(group, title, 0xFFAA00, x, SPLASH_BASELINE_Y)
+            label.x = int(-_title_width(title) + (SPLASH_TARGET_X + _title_width(title)) * progress)
+            label.y = SPLASH_BASELINE_Y
         elif _flash_visible(progress):
-            self.base._label(group, title, 0xFFFFFF, SPLASH_TARGET_X, SPLASH_BASELINE_Y)
+            label.x = SPLASH_TARGET_X
+            label.y = SPLASH_BASELINE_Y
+        else:
+            label.x = DISPLAY_WIDTH
+            label.y = SPLASH_BASELINE_Y
         self.base._present(group)
+
+    def _hide_matrix_splash_underlay(self, detach=False):
+        """Clear the splash cover and hide or detach its reusable queue overlay."""
+        changed = self._set_matrix_splash_cover(0)
+        overlay = self._matrix_splash_underlay_group
+        if overlay is not None and not overlay.hidden:
+            overlay.hidden = True
+            changed = True
+        root = self._matrix_splash_underlay
+        if detach:
+            if root is not None and overlay is not None:
+                try:
+                    root.remove(overlay)
+                except ValueError:
+                    pass
+            self._matrix_splash_underlay = None
+        return changed
+
+    def _set_matrix_splash_cover(self, height):
+        """Update only changed rows of the reusable splash cover bitmap."""
+        bitmap = self._matrix_splash_cover
+        if bitmap is None:
+            return False
+        height = max(0, min(DISPLAY_HEIGHT, int(height)))
+        previous = self._matrix_splash_cover_height
+        if height == previous:
+            return False
+        start, stop = min(height, previous), max(height, previous)
+        value = 1 if height > previous else 0
+        for y in range(start, stop):
+            for x in range(DISPLAY_WIDTH):
+                bitmap[x, y] = value
+        self._matrix_splash_cover_height = height
+        return True
 
     def _fixture_splash(self, screen, clock_time, mode, progress):
         title = str(screen.get("title") or "QUEUE TIMES")
@@ -174,6 +266,7 @@ class QueueAwareDisplay:
 
     def show(self, screen, clock_time="--:--", clock_date="", phase=2, now_epoch=None):
         if screen.get("kind") != "theme_park_queues" or not screen.get("parks"):
+            self._hide_matrix_splash_underlay(detach=True)
             options = {"clock_date": clock_date, "phase": phase}
             if now_epoch is not None:
                 options["now_epoch"] = now_epoch
@@ -181,8 +274,15 @@ class QueueAwareDisplay:
 
         rendered, render_phase, mode, progress = queue_render_state(screen, phase)
         if mode == "data":
-            return self.base.show(rendered, clock_time, clock_date=clock_date, phase=render_phase)
+            underlay_root = self._matrix_splash_underlay
+            cleared_cover = self._hide_matrix_splash_underlay(detach=False)
+            result = self.base.show(rendered, clock_time, clock_date=clock_date, phase=render_phase)
+            if cleared_cover and self.base.display.root_group is underlay_root:
+                self.base._attach_brightness_overlay(underlay_root, bring_to_front=True)
+                self.base._refresh(animation_class="queue_rows")
+            return result
         if mode == "flash":
+            self._hide_matrix_splash_underlay(detach=False)
             flashed = dict(rendered)
             if not _flash_visible(progress):
                 flashed["title"] = " "
