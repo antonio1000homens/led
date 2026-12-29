@@ -482,28 +482,27 @@ UTC in `/tmp/led-404-candidate-24h-serial.log` and is still running. The prior
 `1f9d75b` capture remains a 63-minute partial run, not the current candidate's
 soak. Matched A/B and owner visual confirmation remain pending.
 
-At the 02:14:17 UTC checkpoint, about twenty-eight minutes into the current-
+At the 02:18:07 UTC checkpoint, about thirty-two minutes into the current-
 candidate soak, maintenance records reported 15 eligible screens and
 `evicted=none`;
 fetches continued to return HTTP 200 and the MQTT poll summaries reported zero
 connection failures. The object inventory rose from 1,131 to
-1,149 during scene warm-up. Of twenty-nine post-GC inventories from 01:54:14
-through 02:14:17 UTC, twenty-four reported 1,149 objects, one reported 1,175
-at 02:07:06, and the four latest reported 1,125. Those four had 109 Groups,
-69 Labels, 683 TileGrids, 135 Bitmaps, and 129 Palettes, with 38,132 Bitmap
-payload bytes. The eight after the 1,175 reading and before this latest set
-returned to 1,149 with a different composition: 110 Groups, 70 Labels, 703
-TileGrids, 136 Bitmaps, and 130 Palettes; Bitmap payload was 38,160 bytes.
-The short run therefore shows multiple inventory states during mixed rotation,
-not one invariant inventory. Collection took 143–150 ms; post-GC free heap
-ranged from 1,176,176 to 1,195,392 bytes. Heap traces briefly reported 269,456
-and 252,048 free bytes during screen activity. Subsequent maintenance
-collections reclaimed 103,296 and 730,976 bytes, returning free heap to
-1,192,224 and 1,191,888 bytes respectively. A football collection also
-recovered from 164,800 to 1,192,064 free bytes. No `Traceback`, `ERROR`, or
-`FAIL` marker has appeared in this capture. This is still a short soak, not
-evidence of 24-hour stability or matched heap improvement; the run remains in
-progress.
+connection failures. Of thirty-six post-GC inventories from 01:54:14 through
+02:18:07 UTC, 24 reported 1,149 objects, ten reported 1,125, one reported
+1,175 at 02:07:06, and one reported 1,151 at 02:16:07. The five latest
+inventories held at 1,125 objects (109 Groups, 69 Labels, 683 TileGrids, 135
+Bitmaps, 129 Palettes) and 38,132 Bitmap payload bytes. The earlier 1,149
+state had different component counts (110 Groups, 70 Labels, 703 TileGrids,
+136 Bitmaps, and 130 Palettes) and 38,160 payload bytes. The short run
+therefore shows multiple inventory states during mixed rotation, not one
+invariant inventory. Collection took 143–150 ms; post-GC free heap ranged from
+1,176,176 to 1,195,392 bytes. Heap traces briefly reported 269,456 and 252,048
+free bytes during screen activity. Subsequent maintenance collections
+reclaimed 103,296 and 730,976 bytes, returning free heap to 1,192,224 and
+1,191,888 bytes respectively. A football collection also recovered from
+164,800 to 1,192,064 free bytes. No `Traceback`, `ERROR`, or `FAIL` marker has
+appeared in this capture. This is still a short soak, not evidence of 24-hour
+stability or matched heap improvement; the run remains in progress.
 
 ## Verification state
 
