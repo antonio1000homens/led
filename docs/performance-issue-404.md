@@ -556,3 +556,24 @@ does not establish whether the cause was MQTT, the application loop, or the
 capture path; the 192.3-second Today screen lifetime alone is not a frame
 stall measurement. Continue the soak and investigate if the symptom recurs.
 Matched A/B remains pending per owner instruction.
+
+At 04:15:15 UTC, the current-candidate capture had run for about 2 hours 29
+minutes. It recorded 324 successful screen presentations across all 16 screen
+kinds, 193 successful HTTP fetches, and 146 MQTT poll summaries. The only
+serial telemetry gap remains 04:04:39–04:07:41 UTC; MQTT subsequently
+resubscribed and has not logged another disconnect. All 103 lifecycle reports
+through 04:14:20 reported 12 cumulative evictions; retained owners were 14 in
+62 reports and 15 in 41. Across 218 post-GC inventories, object counts ranged
+from 1,125 to 1,256; free heap after GC ranged from 1,051,504 to 1,198,352
+bytes, reclaimed bytes from 6,272 to 987,520, and GC duration from 117 to 154
+ms. These remain candidate-only values, not a matched retained-heap result.
+
+The capture also recorded 45 rail frame gaps above 200 ms, including six above
+500 ms and one 1,023 ms gap. The largest occurred immediately after a cold
+rail scene build: build duration was 501 ms, scene-ready-to-first-refresh was
+550 ms, and first refresh took 27 ms; the frame-gap breakdown attributed 873
+ms to `other_ms`, so the available instrumentation does not identify that
+portion's cause. This pacing evidence needs matched control data and further
+review before attributing it to the candidate. No additional serial timestamp
+gap, traceback, `ERROR`, or `FAIL` marker appeared through 04:15:15 UTC. The
+24-hour run continues; matched A/B remains pending per owner instruction.
