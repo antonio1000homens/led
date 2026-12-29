@@ -40,7 +40,7 @@ from timer_visuals import (
 )
 from timer_state import (caterpillar_position, timer_apples_eaten,
                          timer_apple_center, TIMER_APPLE_COUNT, format_countdown,
-                         format_minute_countdown)
+                         format_minute_countdown, timer_page_index)
 from timer_visuals import (
     TIMER_THEMES, CLOCK_FONT, SCENE_WIDTH, BACKGROUND_COLORS_2BIT,
     ACCENT_COLORS_2BIT,
@@ -1473,6 +1473,48 @@ def _hp_printer_pixels(pixel, paper_height):
         rect(7, 20, 11, height, 2)
         for y in range(23, 20 + height, 2):
             rect(9, y, 7 if y < 27 else 5, 1, 3)
+
+
+TIMER_MULTI_COLORS_2BIT = (
+    0x000000, 0xFFFFFF, 0xFFAA00, 0x0000AA,
+    0xFF5555, 0x00AAFF, 0xAA00AA, 0x00AA00,
+    0x000055, 0x55AAFF, 0x555555, 0xAAAAAA,
+    0xFF55AA, 0x55FFAA, 0xAAFFFF, 0xFF0000,
+)
+TIMER_MULTI_COLOR_INDEX = {
+    0x000000: 0, 0xFFFFFF: 1, 0xFFAA00: 2, 0x0000AA: 3,
+    0xFF5555: 4, 0x00AAFF: 5, 0xAA00AA: 6, 0x00AA00: 7,
+    0x000055: 8, 0x55AAFF: 9, 0x555555: 10, 0xAAAAAA: 11,
+    0xFF55AA: 12, 0x55FFAA: 13, 0xAAFFFF: 14, 0xFF0000: 15,
+}
+
+
+def _multi_timer_put(bitmap, x, y, index):
+    if 0 <= x < DISPLAY_WIDTH and 0 <= y < 32:
+        bitmap[x, y] = index
+
+
+def _multi_timer_clear(bitmap, x, y, width, height):
+    for yy in range(max(0, y), min(32, y + height)):
+        for xx in range(max(0, x), min(DISPLAY_WIDTH, x + width)):
+            bitmap[xx, yy] = 0
+
+
+def _multi_timer_caption(bitmap, text, x, y, max_chars, color=1):
+    caption = timer_caption(text, max_chars)
+    for ci, char in enumerate(caption):
+        for yy, row in enumerate(CAPTION_GLYPHS[char]):
+            for xx, bit in enumerate(row):
+                if bit == "1":
+                    _multi_timer_put(bitmap, x + ci * 4 + xx, y + yy, color)
+
+
+def _multi_timer_clock(bitmap, text, x, y, color=1):
+    for ci, char in enumerate(text):
+        for yy, row in enumerate(CLOCK_FONT[char]):
+            for xx, bit in enumerate(row):
+                if bit == "1":
+                    _multi_timer_put(bitmap, x + ci * 4 + xx, y + yy, color)
 
 
 class MatrixDisplay:
@@ -4616,6 +4658,17 @@ class MatrixDisplay:
 
     def _show_alexa_timer(self, screen, phase):
         """Only complete timers allocate animated scenery; no per-frame bitmaps."""
+        timer_views = screen.get("timers") or ()
+        if screen.get("state") != "complete" and len(timer_views) > 1:
+            self._show_alexa_multi_timer(screen, phase)
+            return
+        # Release the bounded multi-pane scene when the renderer returns to
+        # the established full-width single-timer scene.
+        if getattr(self, "_multi_timer_group", None) is not None:
+            self._multi_timer_group = None
+            self._multi_timer_bitmap = None
+            self._multi_timer_key = None
+            self._multi_timer_cache = None
         if (screen.get("theme") == "kitchen" or
                 (screen.get("theme") == "cooking" and
                  screen.get("device", "oven") == "oven")):
@@ -4848,6 +4901,159 @@ class MatrixDisplay:
             self._timer_pose = pose
         if self.display.root_group is not self._timer_group:
             self._present(self._timer_group)
+        elif changed:
+            self._refresh("timer_car")
+
+    def _show_alexa_multi_timer(self, screen, phase):
+        """Render two panes or a three-row page using one retained indexed bitmap."""
+        import displayio
+        timers = screen.get("timers") or ()
+        if len(timers) > 3:
+            page_count = (len(timers) + 2) // 3
+            page = int(screen.get("timer_page") if screen.get("timer_page") is not None
+                       else timer_page_index(len(timers), phase)) % page_count
+            visible = timers[page * 3:page * 3 + 3]
+        else:
+            visible = timers
+        pane_count = 2 if len(timers) == 2 else 3
+        count = pane_count
+        # Bitmap lifetime follows only the bounded layout shape. Timer identity,
+        # theme handoff and page turns update the existing pane slots in place.
+        key = pane_count
+        changed = False
+        if getattr(self, "_multi_timer_key", None) != key:
+            bitmap = displayio.Bitmap(DISPLAY_WIDTH, 32, 16)
+            palette = displayio.Palette(16)
+            for index, color in enumerate(TIMER_MULTI_COLORS_2BIT):
+                palette[index] = color
+            group = displayio.Group()
+            group.append(displayio.TileGrid(bitmap, pixel_shader=palette))
+            self._multi_timer_bitmap = bitmap
+            self._multi_timer_group = group
+            self._multi_timer_key = key
+            self._multi_timer_cache = [None] * count
+            changed = True
+        bitmap = self._multi_timer_bitmap
+
+        for index in range(pane_count):
+            if index >= len(visible):
+                if self._multi_timer_cache[index] is not None:
+                    if pane_count == 2:
+                        _multi_timer_clear(bitmap, index * 128, 0, 127, 32)
+                    else:
+                        _multi_timer_clear(bitmap, 0, index * 11, 256, 11)
+                    self._multi_timer_cache[index] = None
+                    changed = True
+                continue
+            timer = visible[index]
+            caption = timer.get("display_label") or timer.get("label") or "Timer"
+            prefix = ""
+            if timer.get("state") == "paused":
+                prefix = "PAUSED "
+            if timer.get("stale"):
+                prefix = "~" + prefix
+            pending = timer.get("theme_status") == "pending"
+            if pending:
+                prefix = "WAIT " + prefix
+            caption = prefix + caption
+            clock = format_countdown(timer.get("remaining_seconds", 0))
+            progress = max(0.0, min(1.0, float(timer.get("progress") or 0)))
+            theme = timer.get("theme")
+            if theme not in SEMANTIC_THEMES:
+                theme = theme_for_timer(timer.get("timer_id"), timer.get("label"))
+            cache = self._multi_timer_cache[index]
+            if pane_count == 2:
+                x0, y0, width = index * 128, 0, 128
+                caption_x, caption_y, caption_limit = x0 + 3, 0, 30
+                sprite_x = x0 + 4 + int(progress * 44)
+                sprite_y = 8
+                clock_x, clock_y = x0 + 88, 23
+                bar_x, bar_y, bar_width = x0 + 5, 30, 76
+                if index == 1:
+                    for yy in range(32):
+                        _multi_timer_put(bitmap, 127, yy, 10)
+            else:
+                y0 = index * 11
+                x0, width = 0, 256
+                caption_x, caption_y, caption_limit = 10, y0 + 1, 50
+                sprite_x, sprite_y = 1, y0 + 2
+                clock_x, clock_y = 220, y0 + 2
+                bar_x, bar_y, bar_width = 10, y0 + 9, 210
+            caption_key = (caption, caption_x, caption_y, bool(timer.get("stale")))
+            if cache is None or cache[0] != caption_key:
+                _multi_timer_clear(bitmap, caption_x, caption_y, caption_limit * 4, 6)
+                _multi_timer_caption(bitmap, caption, caption_x, caption_y, caption_limit,
+                                     4 if timer.get("stale") else 1)
+                changed = True
+            if cache is None or cache[1] != clock:
+                _multi_timer_clear(bitmap, clock_x, clock_y, 36, 7)
+                _multi_timer_clock(bitmap, clock, clock_x, clock_y,
+                                   7 if timer.get("state") == "complete" else 1)
+                changed = True
+            progress_pixels = int(progress * bar_width)
+            if cache is None or cache[2] != progress_pixels:
+                _multi_timer_clear(bitmap, bar_x, bar_y, bar_width, 1)
+                for px in range(progress_pixels):
+                    _multi_timer_put(bitmap, bar_x + px, bar_y, 2)
+                changed = True
+            sprite_key = (theme, pending, sprite_x, sprite_y)
+            if cache is None or cache[3] != sprite_key:
+                # Clear only the actor's reserved box; destinations and clocks
+                # use separate regions and remain untouched.
+                if pane_count == 2:
+                    _multi_timer_clear(bitmap, x0 + 3, 7, 64, 20)
+                    _multi_timer_clear(bitmap, x0 + 68, 7, 14, 18)
+                else:
+                    _multi_timer_clear(bitmap, 0, y0 + 1, 9, 8)
+                if not pending:
+                    if theme in SEMANTIC_THEMES:
+                        rows = CHARACTER_ROWS[theme]
+                        symbols = CHARACTER_SYMBOLS[theme]
+                        palette = (CHARACTER_COLORS_2BIT[theme]
+                                   if MATRIX_BIT_DEPTH == 2 else CHARACTER_COLORS[theme])
+                    elif theme in SPRITE_ROWS:
+                        rows = SPRITE_ROWS[theme]
+                        symbols = SPRITE_SYMBOLS[theme]
+                        palette = (SPRITE_COLORS_2BIT[theme]
+                                   if MATRIX_BIT_DEPTH == 2 else SPRITE_COLORS[theme])
+                    else:
+                        # The legacy caterpillar is intentionally wider than a
+                        # compact pane; use the shared indexed star sprite.
+                        rows = SPRITE_ROWS["stars"]
+                        symbols = SPRITE_SYMBOLS["stars"]
+                        palette = (SPRITE_COLORS_2BIT["stars"]
+                                   if MATRIX_BIT_DEPTH == 2 else SPRITE_COLORS["stars"])
+                    source_height, source_width = len(rows), len(rows[0])
+                    if pane_count == 2:
+                        draw_width, draw_height = source_width, source_height
+                    else:
+                        draw_width, draw_height = 7, 7
+                    for sy in range(draw_height):
+                        source_y = (sy * source_height) // draw_height
+                        for sx in range(draw_width):
+                            source_x = (sx * source_width) // draw_width
+                            symbol = rows[source_y][source_x]
+                            palette_index = symbols[symbol]
+                            if palette_index:
+                                _multi_timer_put(
+                                    bitmap, sprite_x + sx, sprite_y + sy,
+                                    TIMER_MULTI_COLOR_INDEX.get(palette[palette_index], 1))
+                    if pane_count == 2 and theme in DESTINATION_ROWS:
+                        drows = DESTINATION_ROWS[theme]
+                        dcolors = (DESTINATION_COLORS_2BIT[theme]
+                                   if MATRIX_BIT_DEPTH == 2 else DESTINATION_COLORS[theme])
+                        for sy, row in enumerate(drows):
+                            for sx, symbol in enumerate(row):
+                                palette_index = DESTINATION_SYMBOLS[theme][symbol]
+                                if palette_index:
+                                    _multi_timer_put(
+                                        bitmap, x0 + 69 + sx, 8 + sy,
+                                        TIMER_MULTI_COLOR_INDEX.get(dcolors[palette_index], 1))
+                changed = True
+            self._multi_timer_cache[index] = (
+                caption_key, clock, progress_pixels, sprite_key)
+        if self.display.root_group is not self._multi_timer_group:
+            self._present(self._multi_timer_group)
         elif changed:
             self._refresh("timer_car")
 
@@ -5438,7 +5644,8 @@ class MatrixDisplay:
             "_football_group", "_football_event_group", "_rail_group",
             "_steam_train_group", "_bus_intro_group", "_christmas_group",
             "_christmas_intro_group", "_scouts_intro_group", "_scouts_events_group",
-            "_sun_group", "_bin_group", "_timer_group", "_hp_printer_group",
+            "_sun_group", "_bin_group", "_timer_group", "_multi_timer_group",
+            "_hp_printer_group",
             "_electricity_group",
         ):
             owner = getattr(self, name, None)
@@ -5758,7 +5965,8 @@ class MatrixDisplay:
             "_timer_accents[]", "_timer_markers_eaten", "_timer_pose", "_timer_pending_label",
             "_timer_pending_color", "_oven_waves", "_oven_preheat_current",
             "_oven_preheat_target", "_oven_preheat_stale", "_oven_preheat_text",
-            "_oven_preheat_label",
+            "_oven_preheat_label", "_multi_timer_group", "_multi_timer_bitmap",
+            "_multi_timer_key", "_multi_timer_cache[]",
         )):
             evicted.append("alexa_timer")
 
@@ -7480,9 +7688,91 @@ class FixtureDisplay:
                         )
             self._text_scaled(value, left + 88, 11, text_color, SUN_WEATHER_TIME_SCALE)
 
+    def _draw_alexa_multi_timer(self, screen, phase):
+        timers = screen.get("timers") or ()
+        if len(timers) > 3:
+            page_count = (len(timers) + 2) // 3
+            page = int(screen.get("timer_page") if screen.get("timer_page") is not None
+                       else timer_page_index(len(timers), phase)) % page_count
+            visible = timers[page * 3:page * 3 + 3]
+        else:
+            visible = timers
+        pane_count = 2 if len(timers) == 2 else 3
+        for index, timer in enumerate(visible):
+            label = timer.get("display_label") or timer.get("label") or "Timer"
+            if timer.get("state") == "paused":
+                label = "PAUSED " + label
+            if timer.get("stale"):
+                label = "~" + label
+            if timer.get("theme_status") == "pending":
+                label = "WAIT " + label
+            if pane_count == 2:
+                x0, caption_x, caption_y = index * 128, index * 128 + 3, 0
+                sprite_x = x0 + 4 + int((timer.get("progress") or 0) * 44)
+                sprite_y, clock_x, clock_y = 8, x0 + 88, 23
+                bar_x, bar_y, bar_width, max_chars = x0 + 5, 30, 76, 30
+                if index == 1:
+                    for yy in range(32):
+                        self._pixel(127, yy, _rgb_tuple(0x555555))
+            else:
+                row_y = index * 11
+                caption_x, caption_y = 10, row_y + 1
+                sprite_x, sprite_y = 1, row_y + 2
+                clock_x, clock_y = 220, row_y + 2
+                bar_x, bar_y, bar_width, max_chars = 10, row_y + 9, 210, 50
+            caption_color = (255, 85, 85) if timer.get("stale") else (255, 255, 255)
+            for ci, char in enumerate(timer_caption(label, max_chars)):
+                for yy, row in enumerate(CAPTION_GLYPHS[char]):
+                    for xx, pixel in enumerate(row):
+                        if pixel == "1":
+                            self._pixel(caption_x + ci * 4 + xx,
+                                        caption_y + yy, _rgb_tuple(caption_color))
+            clock = format_countdown(timer.get("remaining_seconds", 0))
+            for ci, char in enumerate(clock):
+                for yy, row in enumerate(CLOCK_FONT[char]):
+                    for xx, pixel in enumerate(row):
+                        if pixel == "1":
+                            self._pixel(clock_x + ci * 4 + xx, clock_y + yy,
+                                        _rgb_tuple((255, 170, 0) if timer.get("state") == "complete"
+                                                   else (255, 255, 255)))
+            progress = max(0.0, min(1.0, float(timer.get("progress") or 0)))
+            for px in range(int(progress * bar_width)):
+                self._pixel(bar_x + px, bar_y, _rgb_tuple(0xFFAA00))
+            if timer.get("theme_status") == "pending":
+                continue
+            theme = timer.get("theme")
+            if theme not in SEMANTIC_THEMES:
+                theme = theme_for_timer(timer.get("timer_id"), timer.get("label"))
+            if theme in SEMANTIC_THEMES:
+                rows, symbols = CHARACTER_ROWS[theme], CHARACTER_SYMBOLS[theme]
+                colors = (CHARACTER_COLORS_2BIT[theme] if MATRIX_BIT_DEPTH == 2
+                          else CHARACTER_COLORS[theme])
+            elif theme in SPRITE_ROWS:
+                rows, symbols = SPRITE_ROWS[theme], SPRITE_SYMBOLS[theme]
+                colors = (SPRITE_COLORS_2BIT[theme] if MATRIX_BIT_DEPTH == 2
+                          else SPRITE_COLORS[theme])
+            else:
+                rows, symbols = SPRITE_ROWS["stars"], SPRITE_SYMBOLS["stars"]
+                colors = (SPRITE_COLORS_2BIT["stars"] if MATRIX_BIT_DEPTH == 2
+                          else SPRITE_COLORS["stars"])
+            draw_width = len(rows[0]) if pane_count == 2 else 7
+            draw_height = len(rows) if pane_count == 2 else 7
+            for sy in range(draw_height):
+                source_y = sy if pane_count == 2 else sy * len(rows) // draw_height
+                for sx in range(draw_width):
+                    source_x = sx if pane_count == 2 else sx * len(rows[0]) // draw_width
+                    palette_index = symbols[rows[source_y][source_x]]
+                    if palette_index:
+                        self._pixel(sprite_x + sx, sprite_y + sy,
+                                    _rgb_tuple(colors[palette_index]))
+
     def _draw_screen(self, screen, phase, clock_date="", clock_time="--:--", now_epoch=None):
         kind = screen.get("kind")
         if kind == "alexa_timer":
+            timer_views = screen.get("timers") or ()
+            if screen.get("state") != "complete" and len(timer_views) > 1:
+                self._draw_alexa_multi_timer(screen, phase)
+                return
             if (screen.get("theme") == "kitchen" or
                     (screen.get("theme") == "cooking" and
                      screen.get("device", "oven") == "oven")):

@@ -158,6 +158,101 @@ class TimerVisualTests(unittest.TestCase):
         self.assertNotIn('"WIN!"', render)
         self.assertNotIn('"LANDED!"', render)
 
+    def test_multi_timer_scene_reuses_bitmap_across_progress_handoff_and_pages(self):
+        class Group(list):
+            pass
+
+        class Bitmap:
+            allocations = 0
+
+            def __init__(self, width, height, count):
+                type(self).allocations += 1
+                self.width, self.height, self.count = width, height, count
+                self.data = {}
+
+            def __setitem__(self, pos, color):
+                x, y = pos
+                if not (0 <= x < self.width and 0 <= y < self.height):
+                    raise AssertionError("multi timer write outside native matrix: {}".format(pos))
+                if color:
+                    self.data[pos] = color
+                else:
+                    self.data.pop(pos, None)
+
+        class Palette(list):
+            def __init__(self, count):
+                super().__init__([0] * count)
+
+        class Grid:
+            def __init__(self, bitmap, pixel_shader=None, x=0, y=0):
+                self.bitmap, self.pixel_shader = bitmap, pixel_shader
+
+        fake_displayio = types.SimpleNamespace(Group=Group, Bitmap=Bitmap,
+                                               Palette=Palette, TileGrid=Grid)
+        with patch.dict(sys.modules, {"displayio": fake_displayio}):
+            import display
+            renderer = display.MatrixDisplay.__new__(display.MatrixDisplay)
+            renderer.display = types.SimpleNamespace(root_group=None)
+            renderer._present = lambda group: setattr(renderer.display, "root_group", group)
+            renderer._refresh = lambda *_args: True
+            timers = [{"device": "living-room-alexa", "timer_id": "t{}".format(index),
+                       "display_label": "Timer {}".format(index),
+                       "label": "Timer {}".format(index), "theme": "school",
+                       "theme_status": "pending" if index == 0 else "ready",
+                       "state": "running", "remaining_seconds": 300 - index * 20,
+                       "progress": index / 10}
+                      for index in range(8)]
+            screen = {"kind": "alexa_timer", "state": "running", "timers": timers,
+                      "timer_page": 0}
+            renderer._show_alexa_timer(screen, 0)
+            bitmap = renderer._multi_timer_bitmap
+            self.assertEqual((bitmap.width, bitmap.height), (256, 32))
+            self.assertEqual(Bitmap.allocations, 1)
+            timers[0].update(theme_status="ready", theme="bedtime", progress=0.5)
+            renderer._show_alexa_timer(screen, 0.5)
+            self.assertIs(renderer._multi_timer_bitmap, bitmap)
+            screen["timer_page"] = 1
+            renderer._show_alexa_timer(screen, 6)
+            self.assertIs(renderer._multi_timer_bitmap, bitmap)
+            screen["timer_page"] = 2
+            renderer._show_alexa_timer(screen, 12)
+            self.assertIs(renderer._multi_timer_bitmap, bitmap)
+            self.assertEqual(Bitmap.allocations, 1)
+            # The final two-item page occupies the same three-row layout and
+            # clears the unused bottom slot rather than leaving old timers.
+            self.assertFalse(any(y >= 22 for _x, y in bitmap.data))
+            for timer_count, final_page, empty_y in ((4, 1, 11), (5, 1, 22)):
+                edge_timers = [dict(timer, timer_id="e{}".format(index),
+                                    label="Edge {}".format(index),
+                                    display_label="Edge {}".format(index))
+                               for index, timer in enumerate(timers[:timer_count])]
+                edge_screen = {"kind": "alexa_timer", "state": "running",
+                               "timers": edge_timers, "timer_page": 0}
+                renderer._show_alexa_timer(edge_screen, 0)
+                edge_screen["timer_page"] = final_page
+                renderer._show_alexa_timer(edge_screen, 6)
+                self.assertIs(renderer._multi_timer_bitmap, bitmap)
+                self.assertFalse(any(y >= empty_y for _x, y in bitmap.data))
+            two_panes = [{"device": "living-room-alexa", "timer_id": "left",
+                          "label": "Long countdown", "theme": "meal",
+                          "theme_status": "ready", "state": "running",
+                          "remaining_seconds": 604800, "progress": 0.5},
+                         {"device": "hall-alexa", "timer_id": "right",
+                          "label": "Other room", "theme": "school",
+                          "theme_status": "ready", "state": "running",
+                          "remaining_seconds": 300, "progress": 0.2}]
+            renderer._show_alexa_timer({"kind": "alexa_timer", "state": "running",
+                                        "timers": two_panes}, 0)
+            two_bitmap = renderer._multi_timer_bitmap
+            self.assertEqual((two_bitmap.width, two_bitmap.height), (256, 32))
+            self.assertTrue(any(88 <= x < 128 and y >= 23
+                                for x, y in two_bitmap.data))
+            self.assertTrue(any(216 <= x < 256 and y >= 23
+                                for x, y in two_bitmap.data))
+            left_clock_pixels = [x for x, y in two_bitmap.data if 23 <= y < 30 and x < 128]
+            self.assertTrue(left_clock_pixels)
+            self.assertLess(max(left_clock_pixels), 128)
+
     def test_matrix_scene_is_reused_and_background_exists_only_when_complete(self):
         class Group(list):
             pass
@@ -476,6 +571,24 @@ class TimerVisualTests(unittest.TestCase):
             self.assertIs(renderer.display.root_group, preheat_group)
             self.assertNotEqual(positions_before,
                                 tuple((tile.x, tile.y) for tile in renderer._oven_waves))
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js needed for simulator parity")
+    def test_multi_timer_simulator_uses_firmware_ceiling_for_fractional_seconds(self):
+        from timer_state import format_countdown
+        html = (ROOT / "simulator/index.html").read_text()
+        start = html.index("    function alexaTimerMultiCountdown(")
+        end = html.index("\n    function ", start + 10)
+        function = html[start:end]
+        values = [59.2, 1.2, 3601.2, 0.01, 0]
+        harness = function + "\nprocess.stdout.write(JSON.stringify([" + ",".join(
+            "alexaTimerMultiCountdown({})".format(value) for value in values
+        ) + "]));\n"
+        result = subprocess.run(["node", "-e", harness], capture_output=True,
+                                text=True, check=True)
+        self.assertEqual(json.loads(result.stdout),
+                         [format_countdown(value) for value in values])
+        self.assertEqual(format_countdown(1.2), "00:02")
+        self.assertEqual(format_countdown(3601.2), "1:00:02")
 
     @unittest.skipUnless(shutil.which("node"), "Node.js needed for simulator parity")
     def test_simulator_and_firmware_geometry_agree(self):

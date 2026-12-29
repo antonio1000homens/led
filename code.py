@@ -102,7 +102,7 @@ from football_screens import (
 )
 from football_events import FootballEventQueue
 from timer_state import (TimerState, OvenTimerState, TimerRotation,
-                         accept_timer_message)
+                         accept_timer_message, timer_page_index)
 from presentation_priority import select_presentation
 from football_screens import next_live_football_team
 from diagnostic_counter import colour_at, collect as diagnostic_collect
@@ -1803,8 +1803,13 @@ while True:
         if presentation_source == "timer":
             if timer_rotation_resume is None:
                 timer_rotation_resume = rotation.freeze(ticks_ms())
-            active_timer_key = "{}:{}".format(
-                active_timer["device"], active_timer["timer_id"]
+            timer_views = active_timer.get("timers") or [active_timer]
+            active_state = ("running" if any(
+                timer.get("state") == "running" for timer in timer_views
+            ) else active_timer["state"])
+            active_timer_key = "|".join(
+                "{}:{}".format(timer["device"], timer["timer_id"])
+                for timer in timer_views
             )
             if timer_visible_id != active_timer_key:
                 timer_visible_id = active_timer_key
@@ -1819,18 +1824,20 @@ while True:
                 "remaining_seconds": remaining,
                 "duration_seconds": duration,
                 "progress": active_timer.get("progress"),
-                "state": active_timer["state"],
+                "state": active_state,
                 "upstream_stale": active_timer.get("stale", False),
                 "label": active_timer.get("label", ""),
                 "theme": active_timer.get("theme"),
                 "theme_status": active_timer.get("theme_status"),
                 "completion_elapsed_seconds": active_timer.get("completion_elapsed_seconds", 0),
+                "timers": timer_views,
+                "timer_page": timer_page_index(len(timer_views), now),
                 "preheat_active": active_timer.get("preheat_active", False),
                 "preheat_current": active_timer.get("preheat_current"),
                 "preheat_target": active_timer.get("preheat_target"),
                 "preheat_stale": active_timer.get("preheat_stale", False),
             }
-            phase = (float(now) if active_timer["state"] in ("running", "preheating")
+            phase = (float(now) if active_state in ("running", "preheating")
                      else active_timer.get("completion_elapsed_seconds", 0))
         elif timer_rotation_resume is not None:
             if football_rotation_resume is None:
