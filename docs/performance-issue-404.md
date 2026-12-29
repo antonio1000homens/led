@@ -1076,6 +1076,17 @@ collection reclaimed 741,616 bytes and returned free heap to 1,156,208 bytes.
 This paired candidate observation confirms that display-object count alone
 cannot be treated as retained memory in bytes.
 
+At 08:29:05 UTC, the capture had 837 successful screen presentations, 515
+successful fetches, and 399 MQTT poll summaries. A further cold rail build at
+08:27:47 took 530 ms and dropped free heap by 226,832 bytes; first refresh
+began after 578 ms and took 29 ms. The following frame gap was 1,045 ms at
+08:27:48. Rail totals rose to 228 gaps above 200 ms, 29 above 500 ms, and 23
+above 1,000 ms (1,400 ms maximum). Across 573 maintenance collections,
+post-GC free heap ranged 1,051,504–1,198,352 bytes (median 1,160,416; latest
+1,159,728). No error markers appeared. This repeated cold-path stall is
+candidate-only evidence; the matched control is still required to determine
+whether it is a regression.
+
 At 08:11:12 UTC, the same capture had 801 successful screen presentations,
 493 successful fetches, and 382 MQTT poll summaries. The post-GC heap sample
 grew to 549 collections; its overall median was 1,161,072 bytes. Hourly
