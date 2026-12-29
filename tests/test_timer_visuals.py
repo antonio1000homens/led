@@ -573,6 +573,24 @@ class TimerVisualTests(unittest.TestCase):
                                 tuple((tile.x, tile.y) for tile in renderer._oven_waves))
 
     @unittest.skipUnless(shutil.which("node"), "Node.js needed for simulator parity")
+    def test_multi_timer_simulator_uses_firmware_ceiling_for_fractional_seconds(self):
+        from timer_state import format_countdown
+        html = (ROOT / "simulator/index.html").read_text()
+        start = html.index("    function alexaTimerMultiCountdown(")
+        end = html.index("\n    function ", start + 10)
+        function = html[start:end]
+        values = [59.2, 1.2, 3601.2, 0.01, 0]
+        harness = function + "\nprocess.stdout.write(JSON.stringify([" + ",".join(
+            "alexaTimerMultiCountdown({})".format(value) for value in values
+        ) + "]));\n"
+        result = subprocess.run(["node", "-e", harness], capture_output=True,
+                                text=True, check=True)
+        self.assertEqual(json.loads(result.stdout),
+                         [format_countdown(value) for value in values])
+        self.assertEqual(format_countdown(1.2), "00:02")
+        self.assertEqual(format_countdown(3601.2), "1:00:02")
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js needed for simulator parity")
     def test_simulator_and_firmware_geometry_agree(self):
         html = (ROOT / "simulator/index.html").read_text()
         helpers = html[html.index("    const ALEXA_TIMER_THEMES ="):

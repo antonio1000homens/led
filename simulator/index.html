@@ -1971,6 +1971,13 @@
       drawLedText('Timer Started:',5*FONT_PIXEL_SCALE,17*FONT_PIXEL_SCALE);
     }
     const ALEXA_TIMER_THEMES = ['caterpillar', 'race', 'rocket', 'stars'];
+    function alexaTimerMultiCountdown(remainingSeconds) {
+      const remaining=Math.ceil(Math.max(0,Number(remainingSeconds)||0));
+      const hours=Math.floor(remaining/3600),minutes=Math.floor((remaining%3600)/60);
+      const seconds=remaining%60;
+      return hours?`${hours}:${String(minutes).padStart(2,'0')}:${String(seconds).padStart(2,'0')}`:
+        `${String(minutes).padStart(2,'0')}:${String(seconds).padStart(2,'0')}`;
+    }
     const ALEXA_TIMER_ACTOR_SCALE = 2;
     const ALEXA_TIMER_APPLE_SCALE = 2;
     const ALEXA_ACTOR_SOURCE_SIZES = {
@@ -2314,10 +2321,7 @@
                 FONT_PIXEL_SCALE,FONT_PIXEL_SCALE);
             }
           }
-          const remaining=Math.max(0,Number(timer.remaining_seconds)||0);
-          const h=Math.floor(remaining/3600),m=Math.floor((remaining%3600)/60),s=Math.floor(remaining%60);
-          const clock=h?`${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`:
-            `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+          const clock=alexaTimerMultiCountdown(timer.remaining_seconds);
           const clockX=two?x0+88:220,clockY=two?23:rowY+2;
           for(let ci=0;ci<clock.length;ci++){
             const glyph=ALEXA_TIMER_FONT[clock[ci]];
