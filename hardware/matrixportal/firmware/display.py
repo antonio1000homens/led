@@ -2396,6 +2396,7 @@ class MatrixDisplay:
             state = screen.get("state")
             return MATRIX_REFRESH_FPS if (
                 state in ("running", "complete")
+                or screen.get("timer_alternating", False)
                 or (state == "preheating" and screen.get("preheat_active", False))
             ) else 0
         if screen.get("kind") == "today":
@@ -4664,7 +4665,8 @@ class MatrixDisplay:
             return
         # Release the bounded multi-pane scene when the renderer returns to
         # the established full-width single-timer scene.
-        if getattr(self, "_multi_timer_group", None) is not None:
+        if (not screen.get("timer_focus")
+                and getattr(self, "_multi_timer_group", None) is not None):
             self._multi_timer_group = None
             self._multi_timer_bitmap = None
             self._multi_timer_key = None

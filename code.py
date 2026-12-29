@@ -102,7 +102,7 @@ from football_screens import (
 )
 from football_events import FootballEventQueue
 from timer_state import (TimerState, OvenTimerState, TimerRotation,
-                         accept_timer_message, timer_page_index)
+                         accept_timer_message, timer_presentation_view)
 from presentation_priority import select_presentation
 from football_screens import next_live_football_team
 from diagnostic_counter import colour_at, collect as diagnostic_collect
@@ -906,6 +906,7 @@ def _smooth_oven_timer(screen):
         and screen.get("kind") == "alexa_timer"
         and (
             screen.get("state") in ("running", "complete")
+            or screen.get("timer_alternating", False)
             or (screen.get("state") == "preheating" and screen.get("preheat_active", False))
         )
     )
@@ -1814,24 +1815,28 @@ while True:
             if timer_visible_id != active_timer_key:
                 timer_visible_id = active_timer_key
                 print("TIMER SELECT id={}".format(timer_visible_id))
-            remaining = active_timer.get("remaining_seconds", 0)
-            duration = active_timer.get("duration_seconds")
+            timer_page, focused_timer = timer_presentation_view(timer_views, now)
+            shown_timer = focused_timer or active_timer
+            remaining = shown_timer.get("remaining_seconds", 0)
+            duration = shown_timer.get("duration_seconds")
             screen = {
                 "id": "alexa-timer-{}".format(active_timer_key),
                 "kind": "alexa_timer",
-                "timer_id": active_timer["timer_id"],
-                "device": active_timer.get("device"),
+                "timer_id": shown_timer["timer_id"],
+                "device": shown_timer.get("device"),
                 "remaining_seconds": remaining,
                 "duration_seconds": duration,
-                "progress": active_timer.get("progress"),
-                "state": active_state,
-                "upstream_stale": active_timer.get("stale", False),
-                "label": active_timer.get("label", ""),
-                "theme": active_timer.get("theme"),
-                "theme_status": active_timer.get("theme_status"),
+                "progress": shown_timer.get("progress"),
+                "state": shown_timer.get("state") if focused_timer else active_state,
+                "upstream_stale": shown_timer.get("stale", False),
+                "label": shown_timer.get("label", ""),
+                "theme": shown_timer.get("theme"),
+                "theme_status": shown_timer.get("theme_status"),
                 "completion_elapsed_seconds": active_timer.get("completion_elapsed_seconds", 0),
-                "timers": timer_views,
-                "timer_page": timer_page_index(len(timer_views), now),
+                "timers": [focused_timer] if focused_timer else timer_views,
+                "timer_page": timer_page,
+                "timer_focus": focused_timer is not None,
+                "timer_alternating": len(timer_views) >= 3,
                 "preheat_active": active_timer.get("preheat_active", False),
                 "preheat_current": active_timer.get("preheat_current"),
                 "preheat_target": active_timer.get("preheat_target"),

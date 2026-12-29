@@ -44,6 +44,24 @@ def timer_page_index(timer_count, now_monotonic, page_size=3, dwell_seconds=6):
     return int(max(0.0, float(now_monotonic or 0)) / max(1, int(dwell_seconds))) % page_count
 
 
+def timer_overview_slot(timer_count, now_monotonic, page_size=3, dwell_seconds=6):
+    """Alternate overview and full-width focus for each page of timers."""
+    count = max(0, int(timer_count))
+    if count < 3:
+        return (0, None)
+    page_size = max(1, int(page_size))
+    pages = (count + page_size - 1) // page_size
+    slot = int(max(0.0, float(now_monotonic or 0)) / max(1, int(dwell_seconds)))
+    page = (slot // 2) % pages
+    return (page, page * page_size if slot % 2 else None)
+
+
+def timer_presentation_view(timers, now_monotonic):
+    """Return the current overview page and optional focused timer view."""
+    page, focus = timer_overview_slot(len(timers), now_monotonic)
+    return page, timers[focus] if focus is not None else None
+
+
 # Ten apples are eaten at evenly spaced milestones of the actual timer.
 # The final apple is reserved for the explicit completed state.
 TIMER_APPLE_COUNT = 10

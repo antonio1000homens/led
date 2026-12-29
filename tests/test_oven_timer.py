@@ -36,6 +36,9 @@ class OvenTests(unittest.TestCase):
         self.assertTrue(is_smooth({
             "kind": "alexa_timer", "state": "preheating", "preheat_active": True,
         }))
+        self.assertTrue(is_smooth({
+            "kind": "alexa_timer", "state": "paused", "timer_alternating": True,
+        }))
         self.assertFalse(is_smooth({
             "kind": "alexa_timer", "state": "preheating", "preheat_active": False,
         }))
