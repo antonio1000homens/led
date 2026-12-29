@@ -5104,7 +5104,7 @@ class MatrixDisplay:
         def scene_owner_ids():
             owners = []
             for name in (
-                "_static_group", "_flash_group", "_todoist_group", "_novelty_group",
+                "_diagnostic_group", "_static_group", "_flash_group", "_todoist_group", "_novelty_group",
                 "_football_group", "_football_event_group", "_rail_group",
                 "_steam_train_group", "_bus_intro_group", "_christmas_group",
                 "_christmas_intro_group", "_scouts_intro_group", "_scouts_events_group",
@@ -5183,6 +5183,9 @@ class MatrixDisplay:
                 else:
                     setattr(self, attribute, None)
             return was_allocated
+
+        if release(("_diagnostic_group", "_diagnostic_palette", "_diagnostic_counter_label")):
+            evicted.append("diagnostic")
 
         if not any(
             screen.get("kind") == "calendar_agenda"

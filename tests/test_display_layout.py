@@ -646,6 +646,33 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIs(display._new_malden_bus_scene, scene)
         self.assertIn(id(scene_root), display._scene_lifecycle_owner_ids)
 
+    def test_diagnostic_scene_stays_pinned_while_visible_then_releases(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        group = object()
+        palette = object()
+        label = object()
+        display.display = types.SimpleNamespace(root_group=group)
+        display._diagnostic_group = group
+        display._diagnostic_palette = palette
+        display._diagnostic_counter_label = label
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        visible = display.evict_inactive_scenes([])
+
+        self.assertNotIn("diagnostic", visible)
+        self.assertIn(id(group), display._scene_lifecycle_owner_ids)
+        self.assertIs(display._diagnostic_group, group)
+        self.assertIs(display._diagnostic_palette, palette)
+        self.assertIs(display._diagnostic_counter_label, label)
+
+        display.display.root_group = object()
+        inactive = display.evict_inactive_scenes([])
+
+        self.assertIn("diagnostic", inactive)
+        self.assertIsNone(display._diagnostic_group)
+        self.assertIsNone(display._diagnostic_palette)
+        self.assertIsNone(display._diagnostic_counter_label)
+
     def test_evicted_intro_rebuilds_through_prepare_path_when_reactivated(self):
         display = object.__new__(led_display.MatrixDisplay)
         display.display = types.SimpleNamespace(root_group=None)
