@@ -104,11 +104,11 @@ CHARACTER_ROWS = {
         "...WW...WW...",
     ),
     "hygiene": (
-        "......WW.....", "......WW.....", "......WW.....",
-        "......WW.....", "......WW.....", "......WW.....",
-        "......WW.....", "......WW.....", "......WW.....",
-        "......WW.....", "..YYYYWW.....", ".YYYYYWW.....",
-        "..YYYYWW.....",
+        ".............", ".......YYY...", "......YYYYY..",
+        "......YYYKY..", "......YYYYRR.", ".......YYY...",
+        ".Y....YYYY...", ".YYYYYYYYY...", "..YYYYYYYY...",
+        "...YYYYYY....", "....YYYY.....", ".............",
+        ".............",
     ),
     "meal": (
         "...RRRRRRR...", "..RRRRRRRRR..", ".RRRRRRRRRRR.",
@@ -162,9 +162,10 @@ DESTINATION_ROWS = {
         "YYYYYYYYYYY", "Y.........Y", "Y.........Y", "YYYYYYYYYYY",
     ),
     "hygiene": (
-        "...WWWWW...", "..W.....W..", "..W.....W..", "..WWWWWWW..",
-        "....WWW....", "...W...W...", "..W.....W..", ".W.......W.",
-        "WWWWWWWWWWW", "...........",
+        ".......WW..", "......W..W.", "......W....",
+        "WWWWWWWWWWW", ".WCCCCCCCW.", ".WCCCCCCCW.",
+        "..WWWWWWW..", "...W...W...", "..WW...WW..",
+        "...........",
     ),
     "meal": (
         "...WWWWW...", "..W.....W..", ".W.......W.", "W.........W",
@@ -192,7 +193,7 @@ CHARACTER_COLORS = {
     "leaving": (0, 0xFF0000, 0xFFFF00, 0x0000FF, 0xFF00FF, 0xFFFFFF, 0x000000),
     "timeout": (0, 0xFFFFFF, 0x00FFFF),
     "school": (0, 0xFFFF00, 0xFF0000, 0x0000FF, 0x000000, 0xFFFFFF),
-    "hygiene": (0, 0xFFFFFF, 0xFFFF00),
+    "hygiene": (0, 0xFFFF00, 0xFF0000, 0x000000),
     "meal": (0, 0xFF0000, 0xFFFFFF, 0x000000, 0xFFFF00),
     "study": (0, 0xFFFF00, 0x0000FF),
     "screen_time": (0, 0xFFFF00, 0xFF0000, 0x00FF00),
@@ -203,7 +204,7 @@ CHARACTER_COLORS_2BIT = {
     "leaving": (0, 0xFF5555, 0xFFAA00, 0x0000AA, 0xAA00AA, 0xFFFFFF, 0x000000),
     "timeout": (0, 0xFFFFFF, 0x00AAFF),
     "school": (0, 0xFFAA00, 0xFF5555, 0x0000AA, 0x000000, 0xFFFFFF),
-    "hygiene": (0, 0xFFFFFF, 0xFFAA00),
+    "hygiene": (0, 0xFFAA00, 0xFF5555, 0x000000),
     "meal": (0, 0xFF5555, 0xFFFFFF, 0x000000, 0xFFAA00),
     "study": (0, 0xFFAA00, 0x0000AA),
     "screen_time": (0, 0xFFAA00, 0xFF5555, 0x00AA00),
@@ -236,7 +237,7 @@ CHARACTER_SYMBOLS = {
     "leaving": {".": 0, "R": 1, "Y": 2, "K": 6, "B": 3, "M": 4, "W": 5},
     "timeout": {".": 0, "W": 1, "C": 2},
     "school": {".": 0, "Y": 1, "R": 2, "B": 3, "K": 4, "W": 5},
-    "hygiene": {".": 0, "W": 1, "Y": 2},
+    "hygiene": {".": 0, "Y": 1, "R": 2, "K": 3},
     "meal": {".": 0, "R": 1, "W": 2, "K": 3, "Y": 4},
     "study": {".": 0, "Y": 1, "B": 2},
     "screen_time": {".": 0, "Y": 1, "R": 2, "G": 3},
@@ -247,7 +248,7 @@ DESTINATION_SYMBOLS = {
     "leaving": {".": 0, "W": 1, "Y": 2},
     "timeout": {".": 0, "W": 1, "B": 2, "C": 3},
     "school": {".": 0, "Y": 1, "B": 2},
-    "hygiene": {".": 0, "W": 1},
+    "hygiene": {".": 0, "W": 1, "C": 2},
     "meal": {".": 0, "W": 1},
     "study": {".": 0, "Y": 1, "B": 2},
     "screen_time": {".": 0, "W": 1, "B": 2, "C": 3},
@@ -364,8 +365,10 @@ def semantic_character_position(theme, clock_x, progress, completed=False,
     width = len(CHARACTER_ROWS[theme][0]) * 2
     height = len(CHARACTER_ROWS[theme]) * 2
     target_x = destination_position(theme, clock_x)[0] - width - 3
+    # Keep the character fully inside the 256px view from the first frame.
+    # Its progress path ends beside the destination without crossing it.
     x = (target_x if completed else
-         int(round(-width + (target_x + width) * max(0, min(1, progress)))))
+         int(round(target_x * max(0, min(1, progress)))))
     base_y = 32 - height
     return x, max(0, min(32 - height, base_y + int(vertical_offset)))
 
