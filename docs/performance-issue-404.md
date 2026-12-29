@@ -1144,6 +1144,18 @@ ranged 1,051,504–1,198,352 bytes (median 1,160,128; latest 1,145,392). No
 error markers appeared. These remain candidate-only observations pending
 matched control.
 
+At 08:47:22 UTC, the capture had 872 successful screen presentations, 540
+successful fetches, and 418 MQTT poll summaries, with 600 maintenance
+collections recorded. Overall post-GC free heap ranged 1,051,504–1,198,352
+bytes (median 1,159,824; latest 1,144,288). The last two complete hourly
+post-GC medians were 1,153,040 and 1,154,432 bytes, a small rebound after the
+earlier decline. Over the same hours, median object count rose from 1,196 to
+1,232 while median bitmap payload fell from 42,272 to 41,584 bytes; this
+variation is consistent with screen-mix effects and is not byte-retention
+proof. Rail totals remain 235 gaps above 200 ms, 30 above 500 ms, and 24 above
+1,000 ms (1,400 ms maximum); latest >500 ms gap remains 1,024 ms at 08:38:57.
+No error markers appeared.
+
 Follow-up at 08:41:42 UTC: the capture had 862 successful screen
 presentations, 533 successful fetches, and 412 MQTT poll summaries. Two more
 critical-heap collections during rail motion occurred 26 seconds apart at
