@@ -894,3 +894,12 @@ after the prior collection; it took 128 ms, raised free heap from 193,408 to
 pacing now totals 167 gaps above 200 ms, twenty above 500 ms, and fifteen
 above 1,000 ms; maximum remains 1,400 ms. No error markers were present. The
 matched physical A/B remains pending, so this is candidate-only evidence.
+
+At 07:02:07 UTC, a maintenance-boundary sample had 15 eligible screens and
+no evictions. Free heap rose from 263,072 to 1,144,736 bytes across GC
+(881,664 reclaimed in 155 ms). The inventory contained 1,232 display objects
+and 42,468 bytes of bitmap payload, within the ranges observed since soak
+start. The capture had 665 successful presentations, 405 successful fetches,
+and 313 MQTT poll summaries; rail-gap totals remained 167 >200 ms, twenty
+>500 ms, and fifteen >1,000 ms. This is a candidate-only sample, not a matched
+retained-heap comparison.
