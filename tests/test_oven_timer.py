@@ -335,17 +335,20 @@ class OvenTests(unittest.TestCase):
         now = iso_epoch("2027-01-15T08:00:00Z")
         device = "living-room-alexa"
         store = TimerState(device)
-        def snapshot(published_at, count, label_prefix="Timer", theme="meal"):
+        def snapshot(published_at, count, label_prefix="Timer", theme="meal",
+                     theme_status="ready"):
             timers = [{"timer_id": "t{}".format(index), "state": "paused",
                        "remaining_seconds": 300 - index,
                        "duration_seconds": 360,
                        "label": "{} {}".format(label_prefix, index),
-                       "theme_status": "ready", "theme": theme}
+                       "theme_status": theme_status,
+                       "theme": None if theme_status == "pending" else theme}
                       for index in range(count)]
             return {"schema_version": 1, "event": "upsert", "source": "homeassistant",
                     "device": device, "published_at": published_at, "timers": timers}
 
-        self.assertTrue(store.accept(snapshot("2027-01-15T08:00:00Z", 8), now, 36000)[0])
+        self.assertTrue(store.accept(snapshot("2027-01-15T08:00:00Z", 8,
+                                             theme_status="pending"), now, 36000)[0])
         rotation = TimerRotation()
         states = {device: store}
         def present(seconds, visible=True, epoch_offset=None):
@@ -363,7 +366,8 @@ class OvenTests(unittest.TestCase):
         # A complete MQTT refresh changes caption/theme data, not membership,
         # so it must not restart the session-relative presentation clock.
         self.assertTrue(store.accept(snapshot("2027-01-15T08:00:02Z", 8,
-                                             "Changed", "school"), now + 2, 36002)[0])
+                                             "Changed", "school", "ready"),
+                                     now + 2, 36002)[0])
         refreshed, _ = present(2)
         self.assertFalse(refreshed["timer_focus"])
         focused, _ = present(6)
