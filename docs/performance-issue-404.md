@@ -777,3 +777,13 @@ one-second-plus gaps so far followed cold builds. This additional cold-path
 stall and large allocation drop strengthen the need for matched control; the
 candidate-only evidence does not establish regression. The 24-hour soak
 continues.
+
+At 06:04:10 UTC, the capture remained live at 4h18m with 547 successful
+presentations across all 16 screen kinds, 330 successful fetches, and 255 MQTT
+poll summaries. A tenth one-second-plus rail gap occurred at 06:03:18
+(1,034 ms) after a 541 ms cold build; scene-ready-to-first-refresh was 590 ms
+and refresh took 30 ms. Rail pacing now contains 128 gaps above 200 ms,
+fifteen above 500 ms, and ten above 1,000 ms; the maximum remains 1,400 ms.
+All ten one-second-plus gaps recorded so far followed cold builds. Matched
+control is needed to determine whether this repeated cold-transition latency
+regressed. The 24-hour soak remains in progress.
