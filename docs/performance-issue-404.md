@@ -311,7 +311,11 @@ all 38 files verified; it fetched the production API successfully with HTTP
 latest completed capture below. The branch has since gained a timer cleanup
 fix that is not part of this deployed build. A read-only 24-hour serial soak
 of `1f9d75b` started on 2026-12-29 at 00:33:19 UTC and is still in progress;
-its log is local to the workstation.
+its log is local to the workstation. At 00:56:18 UTC, it had 48 successful
+presentations and 35 post-GC records, with sampled low-water at 120,224 bytes
+and no error markers. All recorded post-GC entries had 15 eligible screens
+and `evicted=none`; this is a sustained scheduled-rotation observation, not a
+controlled inactive-scene eviction run.
 
 ### Latest candidate capture (`370f844`, candidate-only)
 
