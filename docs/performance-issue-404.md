@@ -1110,3 +1110,14 @@ bytes free) and coincided with a 319 ms frame gap; a 286 ms gap followed at
 above 1,000 ms (1,400 ms maximum). No error markers appeared. These are
 candidate-only events and cannot establish regression without matched
 physical control.
+
+Follow-up at 08:31:57 UTC: the capture had 843 successful screen
+presentations, 520 successful fetches, and 402 MQTT poll summaries. Two more
+critical-heap collections during rail motion occurred 26 seconds apart:
+08:28:08 (127 ms, 192,144 to 1,166,752 bytes free; 317 ms frame gap) and
+08:28:34 (127 ms, 196,464 to 1,165,504 bytes free; 313 ms frame gap). Across
+579 maintenance collections, post-GC free heap ranged 1,051,504–1,198,352
+bytes (median 1,160,256; latest 1,157,824). Rail totals remain 228 gaps above
+200 ms, 29 above 500 ms, and 23 above 1,000 ms (1,400 ms maximum). No error
+markers appeared. These repeat the candidate's motion-GC pauses and do not
+establish regression without matched control.
