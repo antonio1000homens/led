@@ -978,3 +978,12 @@ twenty-four above 500 ms, and nineteen above 1,000 ms; maximum remains
 1,400 ms. No `Traceback`, `ERROR`, or `FAIL` markers appeared. This is
 candidate-only evidence and does not establish regression without matched
 physical control; the owner-directed A/B remains pending.
+
+Follow-up at 07:38:39 UTC: the live candidate capture had 736 successful
+presentations, 451 successful fetches, and 349 MQTT poll summaries. A
+critical-heap collection during rail motion at 07:36:52 took 127 ms, raising
+free heap from 195,312 to 1,162,592 bytes, and coincided with a 313 ms frame
+gap. No `Traceback`, `ERROR`, or `FAIL` markers appeared. Rail pacing now
+totals 197 gaps above 200 ms, twenty-four above 500 ms, and nineteen above
+1,000 ms (1,400 ms maximum). This remains candidate-only evidence pending
+matched physical control.
