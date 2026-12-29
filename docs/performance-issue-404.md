@@ -1121,3 +1121,12 @@ bytes (median 1,160,256; latest 1,157,824). Rail totals remain 228 gaps above
 200 ms, 29 above 500 ms, and 23 above 1,000 ms (1,400 ms maximum). No error
 markers appeared. These repeat the candidate's motion-GC pauses and do not
 establish regression without matched control.
+
+Across the 29 rail cold builds observed by 08:33 UTC, build duration ranged
+from 308 to 908 ms (median 546 ms; mean 569 ms), and the median
+scene-ready-to-first-refresh latency was 595 ms. For the latest eight cold
+builds, each was followed within about two seconds by a 991–1,141 ms frame
+gap; seven of those eight gaps exceeded 1,000 ms. This repeated candidate
+cold-path behavior leaves the no-significant-transition-penalty acceptance
+gate unresolved. Without a matched baseline it is not yet evidence of a
+regression, but it requires comparison before approval.
