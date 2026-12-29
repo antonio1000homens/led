@@ -824,3 +824,13 @@ there were no additional rail gaps above 200 ms; totals remain 151 above 200
 ms, eighteen above 500 ms, and thirteen above 1,000 ms. No `Traceback`,
 `ERROR`, or `FAIL` marker was present in the capture. This remains candidate-only
 evidence during the 24-hour soak; matched physical A/B remains pending.
+
+At 06:39:11 UTC, a further live maintenance sample reported 15 eligible
+screens, no evictions, 1,194 retained display objects, and 42,216 bytes of
+row-aligned bitmap payload. The prior sample at 06:36:35 had the same object
+and payload counts. Free heap rose from 1,055,872 to 1,140,896 bytes across
+collection (85,024 reclaimed; 153 ms). The capture had 621 successful
+presentations, 376 successful fetches, and 290 MQTT poll summaries; rail-gap
+totals were unchanged from the previous checkpoint. Matching object/payload
+counts are only a short-window observation, not a matched retained-heap
+comparison or proof of 24-hour stability.
