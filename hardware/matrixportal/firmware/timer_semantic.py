@@ -1,4 +1,4 @@
-"""Compact indexed semantic timer sprites for the 256x32 2-bit HUB75 panel.
+"""Compact indexed semantic timer sprites for the 256x32 HUB75 panel (1-bit RGB and 2-bit compatible).
 
 The destinations remain pinned just left of the right-aligned clock; no
 full-frame animation buffers, floating point gradients or runtime rotations.
@@ -6,6 +6,7 @@ full-frame animation buffers, floating point gradients or runtime rotations.
 TIMER_THEME_IDS = (
     "bedtime", "leaving", "timeout", "generic", "school", "hygiene",
     "meal", "study", "screen_time", "cooking",
+    "tidying", "exercise", "playtime", "laundry", "travel",
 )
 # `generic` intentionally resolves through the legacy stable theme selector.
 SEMANTIC_THEMES = tuple(theme for theme in TIMER_THEME_IDS if theme != "generic")
@@ -138,6 +139,11 @@ CHARACTER_ROWS = {
         "....YYYYY....", "....YY.YY....", "....YY.YY....",
         "...WW...WW...",
     ),
+    "tidying": (".....YY......", "....YYYY.....", ".....YY......", ".....YY......", ".....YY......", ".....YY......", ".....YY......", ".....YY......", "....YYYY.....", "...YYYYYY....", "..YYYYYYYY...", "..YRYRYRYR...", "..YRYRYRYR...",),
+    "exercise": ("....WWWWW....", "..WWWWWWWWW..", ".WWWKKKWWWWW.", ".WWKKKKKWWWW.", "WWWKKKKKWWWWW", "WWWWKKKWWWWWW", "WWWWWWWWWWWWW", "WWKKWWWWWKKWW", "WWKKWWWWWKKWW", ".WWWWWWWWWWW.", ".WWWWKKWWWWW.", "..WWWWWWWWW..", "....WWWWW....",),
+    "playtime": (".............", ".............", "...RR..RR....", "..RRRRRRRR...", "..RRRRRRRR...", "..RRRRRRRR...", "..RRRRRRRR...", ".............", ".GG..GG......", "GGGGGGGG.....", "GGGGGGGG.....", "GGGGGGGG.....", "GGGGGGGG.....",),
+    "laundry": ("..CC.....CC..", ".CCCCCCCCCCC.", "CCCCCCCCCCCCC", "CCCC.WWW.CCCC", "CCC..WWW..CCC", "CCC.......CCC", ".CC.......CC.", "..C.......C..", "..CCCCCCCCC..", "..CCCCCCCCC..", "..CCCCCCCCC..", "..CCCCCCCCC..", "..CCCCCCCCC..",),
+    "travel": (".............", ".............", "...CCCCCC....", "..CCWWWWCC...", "..CWBBWBBCC..", ".CCCCCCCCCC..", "CCCCCCCCCCCCC", "CCCCCCCCCCCCC", "YCCCCCCCCCCCY", "..KK.....KK..", "..KK.....KK..", ".............", ".............",),
 }
 # A filled bed, open doorway and tablet silhouette: 16x18, 14x24, 16x22.
 DESTINATION_ROWS = {
@@ -187,6 +193,11 @@ DESTINATION_ROWS = {
         "W...........W", "W...........W", "W...........W",
         "WWWWWWWWWWWWW", "...WW...WW...", "...WW...WW...",
     ),
+    "tidying": ("..W.....W..", "..WYYYYYW..", ".WWWWWWWWW.", "WBBBBBBBBBW", "WBBYYYYYBBW", "WBBY...YBBW", "WBBYYYYYBBW", "WBBBBBBBBBW", "WWWWWWWWWWW",),
+    "exercise": ("WWWWWWWWWWW", "W.........W", "W.W.W.W.W.W", "W..W.W.W..W", "W.W.W.W.W.W", "W..W.W.W..W", "W.W.W.W.W.W", "W.........W",),
+    "playtime": ("....YY.....", "...YYYY....", "...YYYY....", "...YYYY....", "..RR..RR...", "..RR..RR...", "..RR..RR...", "BBBB.GGGG..", "BBBB.GGGG..", "BBBB.GGGG..",),
+    "laundry": ("WWWWWWWWWWW", "WBBWWYYWWBW", "WWWWWWWWWWW", "W...CCC...W", "W..C...C..W", "W.C.BBB.C.W", "W.C.BBB.C.W", "W..C...C..W", "W...CCC...W", "W.........W", "WWWWWWWWWWW",),
+    "travel": (".WWWWWWWWW.", "WCCCCCCCCCW", "WCBBBCBBBCW", "WCBBBCBBBCW", "WCCCCCCCCCW", "WYYYYYYYYYW", ".WWWWWWWWW.", "..W.....W..", ".WW.....WW.",),
 }
 CHARACTER_COLORS = {
     "bedtime": (0, 0xFFFF00, 0xFFFFFF, 0x0000FF, 0xFF0000, 0x000000),
@@ -198,6 +209,11 @@ CHARACTER_COLORS = {
     "study": (0, 0xFFFF00, 0x0000FF),
     "screen_time": (0, 0xFFFF00, 0xFF0000, 0x00FF00),
     "cooking": (0, 0xFFFF00, 0xFF0000, 0xFFFFFF),
+    "tidying": (0, 16776960, 16711680,),
+    "exercise": (0, 16777215, 0,),
+    "playtime": (0, 16711680, 65280,),
+    "laundry": (0, 65535, 16777215,),
+    "travel": (0, 65535, 16777215, 255, 16776960, 0,),
 }
 CHARACTER_COLORS_2BIT = {
     "bedtime": (0, 0xFFAA00, 0xFFFFFF, 0x0000AA, 0xFF5555, 0x000000),
@@ -209,6 +225,11 @@ CHARACTER_COLORS_2BIT = {
     "study": (0, 0xFFAA00, 0x0000AA),
     "screen_time": (0, 0xFFAA00, 0xFF5555, 0x00AA00),
     "cooking": (0, 0xFFAA00, 0xFF5555, 0xFFFFFF),
+    "tidying": (0, 16776960, 16711680,),
+    "exercise": (0, 16777215, 0,),
+    "playtime": (0, 16711680, 65280,),
+    "laundry": (0, 65535, 16777215,),
+    "travel": (0, 65535, 16777215, 255, 16776960, 0,),
 }
 DESTINATION_COLORS = {
     "bedtime": (0, 0xFFFFFF, 0xFFFF00),
@@ -220,6 +241,11 @@ DESTINATION_COLORS = {
     "study": (0, 0xFFFFFF, 0x0000FF),
     "screen_time": (0, 0xFFFFFF, 0x0000FF, 0x00FFFF),
     "cooking": (0, 0xFFFFFF, 0xFFFF00),
+    "tidying": (0, 16777215, 16776960, 255,),
+    "exercise": (0, 16777215,),
+    "playtime": (0, 16776960, 16711680, 255, 65280,),
+    "laundry": (0, 16777215, 255, 16776960, 65535,),
+    "travel": (0, 16777215, 65535, 255, 16776960,),
 }
 DESTINATION_COLORS_2BIT = {
     "bedtime": (0, 0xFFFFFF, 0xFFAA00),
@@ -231,6 +257,11 @@ DESTINATION_COLORS_2BIT = {
     "study": (0, 0xFFFFFF, 0x0000AA),
     "screen_time": (0, 0xFFFFFF, 0x0000AA, 0x00AAFF),
     "cooking": (0, 0xFFFFFF, 0xFFAA00),
+    "tidying": (0, 16777215, 16776960, 255,),
+    "exercise": (0, 16777215,),
+    "playtime": (0, 16776960, 16711680, 255, 65280,),
+    "laundry": (0, 16777215, 255, 16776960, 65535,),
+    "travel": (0, 16777215, 65535, 255, 16776960,),
 }
 CHARACTER_SYMBOLS = {
     "bedtime": {".": 0, "Y": 1, "K": 5, "B": 3, "R": 4},
@@ -242,6 +273,11 @@ CHARACTER_SYMBOLS = {
     "study": {".": 0, "Y": 1, "B": 2},
     "screen_time": {".": 0, "Y": 1, "R": 2, "G": 3},
     "cooking": {".": 0, "Y": 1, "R": 2, "W": 3},
+    "tidying": {".": 0, "Y": 1, "R": 2},
+    "exercise": {".": 0, "W": 1, "K": 2},
+    "playtime": {".": 0, "R": 1, "G": 2},
+    "laundry": {".": 0, "C": 1, "W": 2},
+    "travel": {".": 0, "C": 1, "W": 2, "B": 3, "Y": 4, "K": 5},
 }
 DESTINATION_SYMBOLS = {
     "bedtime": {".": 0, "W": 1, "Y": 2},
@@ -253,6 +289,11 @@ DESTINATION_SYMBOLS = {
     "study": {".": 0, "Y": 1, "B": 2},
     "screen_time": {".": 0, "W": 1, "B": 2, "C": 3},
     "cooking": {".": 0, "W": 1},
+    "tidying": {".": 0, "W": 1, "Y": 2, "B": 3},
+    "exercise": {".": 0, "W": 1},
+    "playtime": {".": 0, "Y": 1, "R": 2, "B": 3, "G": 4},
+    "laundry": {".": 0, "W": 1, "B": 2, "Y": 3, "C": 4},
+    "travel": {".": 0, "W": 1, "C": 2, "B": 3, "Y": 4},
 }
 SEMANTIC_BACKGROUND_COLORS = {
     "bedtime": (0x000000, 0x0000FF, 0x000000, 0x0000FF,
@@ -273,6 +314,11 @@ SEMANTIC_BACKGROUND_COLORS = {
                     0x00FFFF, 0xFFFFFF, 0xFF00FF, 0x000000),
     "cooking": (0x000000, 0x0000FF, 0x000000, 0x00FF00,
                 0xFFFF00, 0xFFFFFF, 0xFF0000, 0x000000),
+    "tidying": (0, 0, 255, 255, 16776960, 16777215, 65535, 0,),
+    "exercise": (0, 0, 255, 255, 65280, 16777215, 65535, 0,),
+    "playtime": (0, 0, 255, 255, 16711935, 16777215, 65535, 0,),
+    "laundry": (0, 0, 255, 255, 65535, 16777215, 65535, 0,),
+    "travel": (0, 0, 255, 255, 65535, 16777215, 65535, 0,),
 }
 SEMANTIC_BACKGROUND_COLORS_2BIT = {
     "bedtime": (0x000000, 0x000055, 0x000000, 0x000055,
@@ -293,6 +339,11 @@ SEMANTIC_BACKGROUND_COLORS_2BIT = {
                     0x00AAFF, 0xFFFFFF, 0xAA00AA, 0x000000),
     "cooking": (0x000000, 0x000055, 0x000000, 0x005500,
                 0xFFAA00, 0xFFFFFF, 0xFF5555, 0x000000),
+    "tidying": (0, 0, 255, 255, 16776960, 16777215, 65535, 0,),
+    "exercise": (0, 0, 255, 255, 65280, 16777215, 65535, 0,),
+    "playtime": (0, 0, 255, 255, 16711935, 16777215, 65535, 0,),
+    "laundry": (0, 0, 255, 255, 65535, 16777215, 65535, 0,),
+    "travel": (0, 0, 255, 255, 65535, 16777215, 65535, 0,),
 }
 SEMANTIC_ACCENT_COLORS = {
     "bedtime": 0xFFFFFF,
@@ -304,6 +355,11 @@ SEMANTIC_ACCENT_COLORS = {
     "study": 0x00FFFF,
     "screen_time": 0x00FFFF,
     "cooking": 0xFFFF00,
+    "tidying": 16776960,
+    "exercise": 65280,
+    "playtime": 16711935,
+    "laundry": 65535,
+    "travel": 65535,
 }
 SEMANTIC_ACCENT_COLORS_2BIT = {
     "bedtime": 0xFFFFFF,
@@ -315,6 +371,11 @@ SEMANTIC_ACCENT_COLORS_2BIT = {
     "study": 0x00AAFF,
     "screen_time": 0x00AAFF,
     "cooking": 0xFFAA00,
+    "tidying": 16776960,
+    "exercise": 65280,
+    "playtime": 16711935,
+    "laundry": 65535,
+    "travel": 65535,
 }
 SEMANTIC_ACCENT_ROWS = {
     "bedtime": ("..S..", ".SSS.", "SSSSS", ".SSS.", "..S.."),
@@ -326,6 +387,11 @@ SEMANTIC_ACCENT_ROWS = {
     "study": ("..S..", ".SSS.", "SSSSS", ".SSS.", "..S.."),
     "screen_time": ("..S..", ".SSS.", "SSSSS", ".SSS.", "..S.."),
     "cooking": ("..S..", ".SSS.", "SSSSS", ".SSS.", "..S.."),
+    "tidying": ("..S..", ".SSS.", "SSSSS", ".SSS.", "..S..",),
+    "exercise": ("..S..", ".SSS.", "SSSSS", ".SSS.", "..S..",),
+    "playtime": ("..S..", ".SSS.", "SSSSS", ".SSS.", "..S..",),
+    "laundry": ("..S..", ".SSS.", "SSSSS", ".SSS.", "..S..",),
+    "travel": ("..S..", ".SSS.", "SSSSS", ".SSS.", "..S..",),
 }
 
 # Shared asset view for renderers and simulator parity tests. It returns
@@ -399,7 +465,8 @@ def semantic_background_index(theme, x, y):
         if y >= 28:
             return 2
         return 4 if (x * 13 + y * 7) % 101 == 0 else 1
-    if theme in ("hygiene", "study", "screen_time"):
+    if theme in ("hygiene", "study", "screen_time", "tidying", "exercise",
+                 "playtime", "laundry", "travel"):
         if y >= 29:
             return 3
         return 5 if (x * 7 + y * 19) % 109 == 0 else 1
