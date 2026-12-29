@@ -44,7 +44,8 @@ from timer_visuals import (
     TIMER_THEMES, CLOCK_FONT, SCENE_WIDTH, BACKGROUND_COLORS_2BIT,
     ACCENT_COLORS_2BIT,
     TIMER_ACTOR_SCALE, TIMER_APPLE_SCALE, actor_position,
-    theme_for_timer, clock_layout, finish_pose, rotate_sprite,
+    theme_for_timer, resolve_timer_theme, timer_caption_text,
+    clock_layout, finish_pose, rotate_sprite,
     SPRITE_ROWS, SPRITE_COLORS, SPRITE_COLORS_2BIT, SPRITE_SYMBOLS,
     BACKGROUND_COLORS, background_index,
     ACCENT_ROWS, ACCENT_COLORS, accent_positions,
@@ -4353,27 +4354,27 @@ class MatrixDisplay:
 
     def _show_alexa_timer(self, screen, phase):
         """Only complete timers allocate animated scenery; no per-frame bitmaps."""
-        if screen.get("theme") in ("cooking", "kitchen"):
+        if (screen.get("theme") in ("cooking", "kitchen") and
+                not str(screen.get("id", "")).startswith("alexa-timer-")):
             self._show_oven_timer(screen, phase)
             return
         import displayio
         state = screen.get("state")
         complete = state == "complete"
         running = state == "running"
-        theme = screen.get("theme")
-        if theme not in SEMANTIC_THEMES and theme not in TIMER_THEMES:
-            # "generic" retains the existing four-artwork selection, while
-            # old publishers lacking a theme remain fully compatible.
-            theme = theme_for_timer(screen.get("timer_id"), screen.get("label"))
+        theme = resolve_timer_theme(screen.get("timer_id"), screen.get("label"),
+                                    screen.get("theme"))
         semantic = theme in SEMANTIC_THEMES
         pending = (screen.get("theme_status") == "pending" and not complete)
         text = format_countdown(screen.get("remaining_seconds", 0))
         clock_x, clock_y, scale, clock_width = clock_layout(text)
         progress = screen.get("progress") or 0
+        caption = timer_caption_text(screen.get("label"))
         elapsed = max(0.0, float(screen.get("completion_elapsed_seconds", 0) or 0))
         # Hour count changes can alter the text width without changing scale.
         # Rebuild the bitmap and reposition the whole scene on those boundaries.
-        key = (screen.get("id"), screen.get("timer_id"), state, theme, pending, scale, clock_width,
+        key = (screen.get("id"), screen.get("timer_id"), state, theme, pending,
+               caption, scale, clock_width,
                bool(screen.get("upstream_stale")))
         changed = False
         if getattr(self, "_timer_scene_key", None) != key:
@@ -4419,6 +4420,9 @@ class MatrixDisplay:
                     tile.x, tile.y = pos
                     group.append(tile)
                     accent_tiles.append(tile)
+            # A short top-row caption keeps the real timer name visible while
+            # leaving the moving character, markers and right-aligned clock clear.
+            self._label(group, caption, 0xFFFFFF, 5, 0)
             if semantic and not pending:
                 # Fixed destination next to the countdown in every live frame:
                 # bedtime -> BED, leaving -> DOOR, timeout -> TABLET.
@@ -6880,7 +6884,8 @@ class FixtureDisplay:
     def _draw_screen(self, screen, phase, clock_date="", clock_time="--:--", now_epoch=None):
         kind = screen.get("kind")
         if kind == "alexa_timer":
-            if screen.get("theme") in ("cooking", "kitchen"):
+            if (screen.get("theme") in ("cooking", "kitchen") and
+                    not str(screen.get("id", "")).startswith("alexa-timer-")):
                 remaining = screen.get("remaining_seconds")
                 text = format_minute_countdown(remaining) if remaining is not None else ""
                 clock_x, clock_y, scale, _ = clock_layout(text) if text else (256, 0, 1, 0)
@@ -6927,7 +6932,9 @@ class FixtureDisplay:
             clock_x, clock_y, scale, _ = clock_layout(text)
             progress = screen.get("progress") or 0
             complete = screen.get("state") == "complete"
-            theme = screen.get("theme")
+            theme = resolve_timer_theme(screen.get("timer_id"), screen.get("label"),
+                                        screen.get("theme"))
+            caption = timer_caption_text(screen.get("label"))
             elapsed = max(0.0, float(screen.get("completion_elapsed_seconds", 0) or 0))
             pending = screen.get("theme_status") == "pending" and not complete
             semantic = theme in SEMANTIC_THEMES
@@ -6962,6 +6969,7 @@ class FixtureDisplay:
                                             (0, 255, 0) if complete else (255, 255, 255))
                 if screen.get("upstream_stale"):
                     self._text("STALE", 0, 1, (136, 136, 136))
+                self._text(caption, 5, 0, (255, 255, 255))
                 if pending:
                     color = PENDING_COLOURS[
                         int(max(0.0, float(phase)) * 3) % len(PENDING_COLOURS)]
@@ -6999,7 +7007,9 @@ class FixtureDisplay:
                                                     CHARACTER_COLORS[theme])[index]))
                 return
             if theme not in TIMER_THEMES:
-                theme = theme_for_timer(screen.get("timer_id"), screen.get("label"))
+                theme = resolve_timer_theme(screen.get("timer_id"), screen.get("label"),
+                                            screen.get("theme"))
+            self._text(caption, 5, 0, (255, 255, 255))
             elapsed = max(0.0, float(screen.get("completion_elapsed_seconds", 0) or 0))
             if complete:
                 colors = (BACKGROUND_COLORS_2BIT[theme] if MATRIX_BIT_DEPTH == 2

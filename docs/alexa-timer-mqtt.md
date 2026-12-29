@@ -146,32 +146,36 @@ the HA repository's `docs/alexa-timer-led-mqtt.md` for the corresponding
 producer timestamps. Pause/resume, duration edit, timer replacement, and a
 live Hall Alexa timer remain unverified against current device selection.
 
-## Semantic bedtime / leaving / timeout themes and loading handoff
+## Named timer themes and loading handoff
 
 This branch adds a **backwards-compatible** optional per-timer v1 extension.
 Do not change the retained MQTT topics or top-level event fields.
 
 - `theme_status: pending`: show **Timer Started:** with stepped, eight-colour
   cycling on the left and the actual countdown on the right; omit `theme`.
-- `theme_status: ready`: require
-  `theme: bedtime|leaving|timeout|generic`. `theme` without status is also
-  allowed for publisher compatibility. Without theme metadata, named timers
-  keep label-based theme selection and unnamed timers use the racing-car
-  default.
-- New explicit semantic destinations are **bed** (bedtime), **door** (leaving)
-  and **tablet/iPad** (timeout), fixed immediately left of the right-edge clock.
-  Generic resolves to one of the pre-existing caterpillar/car/rocket/stars
-  visual variations. The incoming `theme` is a category, not a text caption.
+- `theme_status: ready`: require `theme` from the exact allowlist
+  `bedtime|leaving|timeout|generic|school|hygiene|meal|study|screen_time|cooking`.
+  `theme` without status is also accepted for publisher compatibility. Without
+  theme metadata, existing label-based theme selection and the racing-car
+  default for unnamed timers stay unchanged.
+- Semantic categories select fixed, reusable indexed sprite scenes: bed,
+  departure door, calm tablet/hourglass, school bag, toothbrush, meal plate,
+  books, game controller, and cooking pot. `generic` selects one of the
+  existing caterpillar/car/rocket/stars variants. The wire theme is a closed
+  category, never a label or artwork instruction.
+- The original bounded timer label is shown in a top-row caption. It is
+  uppercased, unsupported glyphs become `?`, and the caption is clipped to 23
+  characters so it cannot reach the right-edge countdown.
 - The character starts at **current progress** when pending becomes ready;
   neither the timer deadline nor progress is reset by that change.
 - A locally timed five-second pending ceiling falls back to generic even when
   the Home Assistant AI task is unavailable. Completion always shows the
   `00:00` finish hold. The scenery animates **only after completion**, not
   during the running countdown.
-- Both Semantic and legacy themes use 2× actor sprites; semantic source
-  palettes are restricted to values whose RGB channels are either 0 or 255,
-  matching `MATRIX_BIT_DEPTH = 1` (eight available colour combinations).
-  The browser simulator mirrors the indexed artwork and position helpers.
+- All timer scenes use 2× actor sprites and the current 2-bit-per-channel
+  palette. The browser simulator uses the same semantic sprite rows and
+  positions at 256×32 with the hardware palette; backgrounds appear only
+  during the existing completed hold.
 
 Example pending then ready records in successive **complete** upserts:
 
@@ -186,11 +190,12 @@ Example pending then ready records in successive **complete** upserts:
  "theme":"bedtime"}
 ```
 
-Deploy this LED firmware **before** enabling
-[Home Assistant PR #68](https://github.com/antonio1000homens/homeassistant/pull/68)
-and issue [homeassistant#67](https://github.com/antonio1000homens/homeassistant/issues/67).
-The Home Assistant switch is disabled by default and should publish the old
-contract until explicitly enabled after board deployment.
+Deploy this LED firmware **before** enabling the expanded theme producer in
+[homeassistant#67](https://github.com/antonio1000homens/homeassistant/issues/67).
+The producer stays gated off until compatible firmware is deployed. LED #409
+multi-timer layout depends on these theme, caption, and sprite interfaces.
+The v1 envelope, retained QoS 1 topics, local countdown and legacy publishers
+remain supported through rollout and rollback.
 
 ## Latest firmware deployment (2 November 2026)
 

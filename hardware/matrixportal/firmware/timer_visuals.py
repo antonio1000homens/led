@@ -12,6 +12,11 @@ FINISH_MOTION_SECONDS = 1.5
 TIMER_ACTOR_SCALE = 2
 TIMER_APPLE_SCALE = 2
 TIMER_THEMES = ("caterpillar", "race", "rocket", "stars")
+SEMANTIC_TIMER_THEMES = (
+    "bedtime", "leaving", "timeout", "school", "hygiene", "meal",
+    "study", "screen_time", "cooking",
+)
+WIRE_TIMER_THEMES = SEMANTIC_TIMER_THEMES + ("generic",)
 # Labels can pin a timer to a named theme. Add exact normalized Alexa labels
 # here when a household label should select a specific animation.
 TIMER_LABEL_THEME_MAP = {
@@ -49,6 +54,43 @@ def theme_for_timer(timer_id, label=None):
     return TIMER_THEMES[checksum % len(TIMER_THEMES)]
 
 
+def resolve_timer_theme(timer_id, label=None, explicit_theme=None):
+    """Resolve a validated wire theme while preserving legacy selection.
+
+    Semantic values pin an artwork regardless of ID or label. ``generic``
+    deliberately uses the deployed four-theme selector. Older publishers
+    without metadata, and existing fixtures using exact legacy labels, keep
+    the original deterministic behavior.
+    """
+    if explicit_theme in TIMER_THEMES:
+        return explicit_theme
+    if explicit_theme in SEMANTIC_TIMER_THEMES:
+        return explicit_theme
+    return theme_for_timer(timer_id, label)
+
+
+def timer_caption_text(label, max_chars=23):
+    """Return a bounded, uppercase ASCII caption safe for the tiny matrix font."""
+    value = str(label or "").strip()
+    if not value:
+        value = "Timer"
+    result = ""
+    for character in value:
+        code = ord(character)
+        if 97 <= code <= 122:
+            result += chr(code - 32)
+        elif (65 <= code <= 90 or 48 <= code <= 57
+              or character in " -_:/."):
+            result += character
+        elif character.isspace():
+            result += " "
+        else:
+            result += "?"
+        if len(result) >= max_chars:
+            break
+    return result[:max_chars].rstrip()
+
+
 def clock_layout(text):
     """Clock always touches the far right, leaving ~194 px for the scene."""
     scale = 3 if len(text) <= 5 else 2
@@ -59,7 +101,7 @@ def clock_layout(text):
 def finish_pose(theme, seconds):
     """Return rotation quarter-turns, x offset, y offset (negative rises)."""
     t = min(1.0, max(0.0, float(seconds or 0) / FINISH_MOTION_SECONDS))
-    if theme in ("bedtime", "leaving", "timeout"):
+    if theme in SEMANTIC_TIMER_THEMES:
         # These actors reach the fixed bed/door/tablet; remain upright.
         lift = max(0, int(round(3 * sin(pi * t)))) if t < 1 else 0
         return 0, 0, -lift

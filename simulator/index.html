@@ -1888,7 +1888,7 @@
     }
     // Keep the simulator's tiny 3x7 clock and finish-only scenery in
     // parity with timer_visuals.py (no downloaded image files).
-    const SEMANTIC_TIMER_THEMES=['bedtime','leaving','timeout'];
+    const SEMANTIC_TIMER_THEMES=['bedtime','leaving','timeout','school','hygiene','meal','study','screen_time','cooking'];
     // Identical 2x indexed-pixel source rows to timer_semantic.py.
     const SEMANTIC_CHARACTERS={
       bedtime:['...YY...YY...','..YYYYYYYYY..','.YYYYYYYYYYY.','.YYKYYYYKYY..',
@@ -1901,6 +1901,26 @@
         '......W......','.....WWW.....','....WCCCW....','.....WWW.....',
         '......W......','.....WCW.....','....WCCCW....','...W.....W...','..WWWWWWWWW..']
     };
+    Object.assign(SEMANTIC_CHARACTERS,{
+      school:['.............','....RRRRR....','...RRRRRRR...','..RRYYYYYRR..',
+        '..RRYYYYYRR..','..RRYYYYYRR..','..RRYYYYYRR..','..RRYYYYYRR..',
+        '..RRYYYYYRR..','..RRR...RRR..','..RRR...RRR..','..RRR...RRR..','...RR...RR...'],
+      hygiene:['.............','.....WW......','.....WW......','.....WW......',
+        '.....WW......','.....WW......','....BB.......','....BB.......','....BB.......',
+        '...BBB.......','..BBBB.......','.BBBBB.......','..BBB........'],
+      meal:['.............','....WWWWW....','..WW.....WW..','.W..RRRRR..W.',
+        'W..RRRRRRR..W','W.RRYYYYRRR.W','W.RRYYYYYRR.W','W.RRYYYYRRR.W',
+        'W..RRRRRRR..W','.W..RRRRR..W.','..WW.....WW..','....WWWWW....','.............'],
+      study:['.............','..BBBBB......','..B...B......','..BBBBB......',
+        '..B...B......','..BBBBB......','....GGGGG....','....G...G....',
+        '....GGGGG....','....G...G....','....GGGGG....','.............','.............'],
+      screen_time:['.............','.............','...BBBBBBB...','..B.......B..',
+        '.B..RR..RR..B.','B...RR..RR..B','B.....YY....B','B...YY..YY..B',
+        '.B..YY..YY..B.','..B.......B..','...BBBBBBB...','.............','.............'],
+      cooking:['.............','.............','..YYYYYYY....','..Y.....Y....',
+        '..Y.....Y....','..YYYYYYY....','..RRRRRRR....','.RRRRRRRRR...',
+        '.RRRRRRRRR...','..RRRRRRR....','..BB...BB....','..BB...BB....','.............']
+    });
     const SEMANTIC_DESTINATIONS={
       bedtime:['........','...WWW..','...WWWW.','YYYYYYYY','YYYYYYYY',
         'YYYYYYYY','WWWWWWWW','W......W','W......W'],
@@ -1909,16 +1929,35 @@
       timeout:['.WWWWWW.','WBBBBBBW','WBCCCCBW','WBCCCCBW','WBCCCCBW',
         'WBCCCCBW','WBCCCCBW','WBCCCCBW','WBBBBBBW','WBBBBBBW','.WWWWWW.']
     };
+    Object.assign(SEMANTIC_DESTINATIONS,{
+      school:['........','.WWWWWW.','W......W','W.Y..Y.W','W......W','W......W','W......W','.WWWWWW.'],
+      hygiene:['........','..WWWW..','.W....W.','W......W','W......W','.W....W.','..WWWW..','........'],
+      meal:['........','.WWWWWW.','W......W','W.RR...W','W......W','W......W','.WWWWWW.','........'],
+      study:['........','.WWWWWW.','W......W','W.B..B.W','W......W','W......W','.WWWWWW.','........'],
+      screen_time:['........','..BBBB..','.B....B.','B......B','B..RR..B','.B....B.','..BBBB..','........'],
+      cooking:['........','..WWWW..','.W....W.','W......W','W......W','W......W','.WWWWWW.','........']
+    });
     const SEMANTIC_CHAR_COLORS={
-      bedtime:{Y:'#ffff00',K:'#000000',B:'#0000ff',R:'#ff0000'},
-      leaving:{R:'#ff0000',Y:'#ffff00',K:'#000000',B:'#0000ff',M:'#ff00ff',W:'#ffffff'},
-      timeout:{W:'#ffffff',C:'#00ffff'}
+      bedtime:{Y:'#ffaa00',K:'#000000',B:'#0000aa',R:'#ff0000'},
+      leaving:{R:'#ff5555',Y:'#ffaa00',K:'#000000',B:'#0000aa',M:'#aa00aa',W:'#ffffff'},
+      timeout:{W:'#ffffff',C:'#00aaff'}
     };
     const SEMANTIC_DEST_COLORS={
-      bedtime:{W:'#ffffff',Y:'#ffff00'},
-      leaving:{W:'#ffffff',Y:'#ffff00'},
-      timeout:{W:'#ffffff',B:'#0000ff',C:'#00ffff'}
+      bedtime:{W:'#ffffff',Y:'#ffaa00'},
+      leaving:{W:'#ffffff',Y:'#ffaa00'},
+      timeout:{W:'#ffffff',B:'#0000aa',C:'#00aaff'}
     };
+    for(const theme of ['school','hygiene','meal','study','screen_time','cooking']){
+      SEMANTIC_CHAR_COLORS[theme]=theme==='school'?{R:'#ff5555',Y:'#ffaa00'}:
+        theme==='hygiene'?{B:'#0000aa',W:'#ffffff'}:
+        theme==='meal'?{R:'#ff5555',Y:'#ffaa00',W:'#ffffff'}:
+        theme==='study'?{B:'#0000aa',G:'#55aa55'}:
+        theme==='screen_time'?{B:'#0000aa',R:'#ff5555',Y:'#ffaa00'}:
+        {Y:'#ffaa00',R:'#ff5555',B:'#0000aa'};
+      const dest=SEMANTIC_DESTINATIONS[theme];
+      SEMANTIC_DEST_COLORS[theme]=Object.fromEntries([...new Set(dest.join('').split(''))]
+        .filter(c=>c!=='.').map(c=>[c,c==='W'?'#ffffff':'#00aaff']));
+    }
     function semanticDestPosition(theme,clockX){
       const rows=SEMANTIC_DESTINATIONS[theme],width=rows[0].length*2,height=rows.length*2;
       return [Math.max(0,clockX-width-4),Math.floor((32-height)/2)];
@@ -1940,23 +1979,24 @@
       return timerPythonRound(13+(end-13)*(index+1)/10)-3;
     }
     function semanticBackground(theme,t){
-      const cols={bedtime:['#000000','#0000ff','#000000','#0000ff','#ffff00','#ffffff','#0000ff','#000000'],
-        leaving:['#000000','#0000ff','#00ff00','#00ff00','#ffff00','#ff0000','#00ffff','#ffffff'],
-        timeout:['#000000','#0000ff','#000000','#0000ff','#00ffff','#ffffff','#0000ff','#000000']};
-      const bg=cols[theme];
+      const family=['bedtime','timeout'].includes(theme)?theme:'leaving';
+      const cols={bedtime:['#000000','#000055','#000000','#000055','#ffaa00','#ffffff','#0000aa','#000000'],
+        leaving:['#000000','#000055','#005500','#00aa00','#ffaa00','#ff0000','#00aaff','#ffffff'],
+        timeout:['#000000','#000055','#000000','#000055','#00aaff','#ffffff','#0000aa','#000000']};
+      const bg=cols[family];
       for(let y=0;y<32;y++)for(let x=0;x<194;x++){
         let idx=0;
-        if(theme==='bedtime')idx=y>=29?6:(x*11+y*17)%113===0?5:1;
-        else if(theme==='leaving')idx=y>=27?2:y>=5&&y<=25&&(x%55===0||x%55===1)?7:y>=22?3:1;
+        if(family==='bedtime')idx=y>=29?6:(x*11+y*17)%113===0?5:1;
+        else if(family==='leaving')idx=y>=27?2:y>=5&&y<=25&&(x%55===0||x%55===1)?7:y>=22?3:1;
         else idx=y>=29?6:(x*17+y*11)%127===0?4:1;
         context.fillStyle=bg[idx];context.fillRect(x*FONT_PIXEL_SCALE,y*FONT_PIXEL_SCALE,FONT_PIXEL_SCALE,FONT_PIXEL_SCALE);
       }
       const tick=Math.floor(t*4);
-      const positions=theme==='bedtime'?[[19+tick%7,5],[92+tick%5,13]]:
-        theme==='leaving'?[[26+tick%10,8],[103+tick%10,14]]:
+      const positions=family==='bedtime'?[[19+tick%7,5],[92+tick%5,13]]:
+        family==='leaving'?[[26+tick%10,8],[103+tick%10,14]]:
         [[26+tick%7,10],[107-tick%7,17]];
-      const accents=theme==='leaving'?['SSSS','SSSS']:['..S..','.SSS.','SSSSS','.SSS.','..S..'];
-      for(const [x,y] of positions)drawAlexaTimerSprite(accents,{S:theme==='bedtime'?'#ffffff':'#00ffff'},x,y);
+      const accents=family==='leaving'?['SSSS','SSSS']:['..S..','.SSS.','SSSSS','.SSS.','..S..'];
+      for(const [x,y] of positions)drawAlexaTimerSprite(accents,{S:family==='bedtime'?'#ffffff':'#00aaff'},x,y);
     }
     function drawSemanticTimer(theme,progress,done,finishElapsed,clockX){
       if(done)semanticBackground(theme,finishElapsed);
@@ -1979,6 +2019,10 @@
         '#ffff00','#00ff00','#ffffff','#ffffff'];
       context.fillStyle=steps[Math.floor(Math.max(0,t)*3)%steps.length];
       drawLedText('Timer Started:',5*FONT_PIXEL_SCALE,17*FONT_PIXEL_SCALE);
+    }
+    function timerCaptionText(label){
+      const value=String(label||'Timer').trim()||'Timer';
+      return value.toUpperCase().replace(/[^A-Z0-9 _:/.-]/g,'?').slice(0,23).trimEnd();
     }
     const ALEXA_TIMER_THEMES = ['caterpillar', 'race', 'rocket', 'stars'];
     const ALEXA_TIMER_ACTOR_SCALE = 2;
@@ -2321,6 +2365,7 @@
         if(pending||semantic){
           if(pending)drawTimerPending(rawPhase);
           else drawSemanticTimer(theme,progress,done,finishElapsed,alexaTimerClockLayout(label).x);
+          drawLedText(timerCaptionText(screen.label),5*FONT_PIXEL_SCALE,0);
           drawAlexaTimerClock(label,done,semantic);
           suppressHeader=true;
           status.dataset.detail='Alexa timer · '+(pending?'classifying':theme)+' · '+label;
@@ -2332,6 +2377,7 @@
             {S:ALEXA_ACCENT_COLOR[theme],R:'#f46464',W:ALEXA_ACCENT_COLOR[theme]},x,y);
         }
         const clockX=drawAlexaTimerClock(label,done);
+        drawLedText(timerCaptionText(screen.label),5*FONT_PIXEL_SCALE,0);
         if(!done){
           const eaten=alexaTimerApplesEaten(remaining,total);
           for(let i=eaten;i<10;i++){
@@ -2938,27 +2984,32 @@
       status.dataset.detail = 'Football fixture preview · PRE, UK-local kick-off and pinned ball';
     });
     document.getElementById('timer-preview').addEventListener('click', () => {
-      screens=['bedtime','leaving','timeout','generic'].map(theme=>({
+      screens=['bedtime','leaving','timeout','generic','school','hygiene','meal','study','screen_time','cooking'].map(theme=>({
         id:'alexa-'+theme+'-preview',kind:'alexa_timer',source:'simulator',
         timer_id:'preview-'+theme,device:'living-room-alexa',state:'running',
-        title:'Living room Alexa timer',
+        title:'Living room Alexa timer',label:({bedtime:'Brush your teeth',leaving:'Put shoes on',
+          timeout:'Naughty step',generic:'Boil pasta',school:'School run',hygiene:'Brush teeth',
+          meal:'Dinner is ready',study:'Finish homework',screen_time:'Tablet time',cooking:'Boil pasta'})[theme],
         theme,preview_ai_pending:true,duration_seconds:15,timer_duration_seconds:10
       }));
       screenOffset=0;
       paused=false;
       pauseStarted=performance.now();
-      status.dataset.detail='Living room Alexa · four timer themes (semantic) · 2s pending, 10s countdown, 5s finish';
+      status.dataset.detail='Living room Alexa · ten timer themes · pending, 50% progress, and complete scenes';
     });
     document.getElementById('hall-timer-preview').addEventListener('click', () => {
-      screens=['bedtime','leaving','timeout','generic'].map(theme=>({
+      screens=['bedtime','leaving','timeout','generic','school','hygiene','meal','study','screen_time','cooking'].map(theme=>({
         id:'alexa-hall-'+theme+'-preview',kind:'alexa_timer',source:'simulator',
         timer_id:'hall-preview-'+theme,device:'hall-alexa',state:'running',
-        title:'Hall Alexa timer',theme,preview_ai_pending:true,duration_seconds:15,timer_duration_seconds:10
+        title:'Hall Alexa timer',label:({bedtime:'Brush your teeth',leaving:'Put shoes on',
+          timeout:'Naughty step',generic:'Boil pasta',school:'School run',hygiene:'Brush teeth',
+          meal:'Dinner is ready',study:'Finish homework',screen_time:'Tablet time',cooking:'Boil pasta'})[theme],
+        theme,preview_ai_pending:true,duration_seconds:15,timer_duration_seconds:10
       }));
       screenOffset=0;
       paused=false;
       pauseStarted=performance.now();
-      status.dataset.detail='Hall Alexa · four timer themes (semantic) · 2s pending, 10s countdown, 5s finish';
+      status.dataset.detail='Hall Alexa · ten timer themes · pending, 50% progress, and complete scenes';
     });
     document.getElementById('sl7-preview').addEventListener('click', () => {
       const now = Date.now();

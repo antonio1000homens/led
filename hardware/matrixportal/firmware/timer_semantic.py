@@ -1,9 +1,12 @@
-"""Compact 1-bit-per-channel semantic timer pixel sprites for 256x32 HUB75.
+"""Compact indexed semantic timer pixel sprites for 256x32 HUB75.
 
 The destinations remain pinned just left of the right-aligned clock; no
 full-frame animation buffers, floating point gradients or runtime rotations.
 """
-SEMANTIC_THEMES = ("bedtime", "leaving", "timeout")
+SEMANTIC_THEMES = (
+    "bedtime", "leaving", "timeout", "school", "hygiene", "meal",
+    "study", "screen_time", "cooking",
+)
 # Eight distinct frames, restricted to the seven *visible* 1-bit RGB colours.
 # Black is omitted because black text on a black panel disappears.
 PENDING_COLOURS = (
@@ -114,6 +117,90 @@ SEMANTIC_ACCENT_ROWS = {
     "timeout": ("..S..", ".SSS.", "SSSSS", ".SSS.", "..S.."),
 }
 
+# Compact additions share the same indexed 2x renderer and bounded palettes as
+# the original three scenes. Each icon has an explicit 13x13 actor and small
+# destination marker; the browser simulator mirrors these rows below.
+_EXTRA_SCENES = {
+    "school": (
+        (".............", "....RRRRR....", "...RRRRRRR...", "..RRYYYYYRR..",
+         "..RRYYYYYRR..", "..RRYYYYYRR..", "..RRYYYYYRR..", "..RRYYYYYRR..",
+         "..RRYYYYYRR..", "..RRR...RRR..", "..RRR...RRR..", "..RRR...RRR..",
+         "...RR...RR..."),
+        ("........", ".WWWWWW.", "W......W", "W.Y..Y.W", "W......W",
+         "W......W", "W......W", ".WWWWWW."),
+        "R", "Y", 1, 2,
+    ),
+    "hygiene": (
+        (".............", ".....WW......", ".....WW......", ".....WW......",
+         ".....WW......", ".....WW......", "....BB.......", "....BB.......",
+         "....BB.......", "...BBB.......", "..BBBB.......", ".BBBBB.......",
+         "..BBB........"),
+        ("........", "..WWWW..", ".W....W.", "W......W", "W......W",
+         ".W....W.", "..WWWW..", "........"),
+        "B", "W", 3, 1,
+    ),
+    "meal": (
+        (".............", "....WWWWW....", "..WW.....WW..", ".W..RRRRR..W.",
+         "W..RRRRRRR..W", "W.RRYYYYRRR.W", "W.RRYYYYYRR.W", "W.RRYYYYRRR.W",
+         "W..RRRRRRR..W", ".W..RRRRR..W.", "..WW.....WW..", "....WWWWW....",
+         "............."),
+        ("........", ".WWWWWW.", "W......W", "W.RR...W", "W......W",
+         "W......W", ".WWWWWW.", "........"),
+        "R", "Y", 4, 2,
+    ),
+    "study": (
+        (".............", "..BBBBB......", "..B...B......", "..BBBBB......",
+         "..B...B......", "..BBBBB......", "....GGGGG....", "....G...G....",
+         "....GGGGG....", "....G...G....", "....GGGGG....", ".............",
+         "............."),
+        ("........", ".WWWWWW.", "W......W", "W.B..B.W", "W......W",
+         "W......W", ".WWWWWW.", "........"),
+        "B", "G", 3, 2,
+    ),
+    "screen_time": (
+        (".............", ".............", "...BBBBBBB...", "..B.......B..",
+         ".B..RR..RR..B", "B...RR..RR..B", "B.....YY....B", "B...YY..YY..B",
+        ".B..YY..YY..B", "..B.......B..", "...BBBBBBB...", ".............",
+         "............."),
+        ("........", "..BBBB..", ".B....B.", "B......B", "B..RR..B",
+         ".B....B.", "..BBBB..", "........"),
+        "B", "R", 3, 4,
+    ),
+    "cooking": (
+        (".............", ".............", "..YYYYYYY....", "..Y.....Y....",
+         "..Y.....Y....", "..YYYYYYY....", "..RRRRRRR....", ".RRRRRRRRR...",
+         ".RRRRRRRRR...", "..RRRRRRR....", "..BB...BB....", "..BB...BB....",
+         "............."),
+        ("........", "..WWWW..", ".W....W.", "W......W", "W......W",
+         "W......W", ".WWWWWW.", "........"),
+        "R", "Y", 4, 2,
+    ),
+}
+
+for _theme, (_actor, _destination, _primary, _secondary, _color1, _color2) in _EXTRA_SCENES.items():
+    CHARACTER_ROWS[_theme] = _actor
+    DESTINATION_ROWS[_theme] = _destination
+    CHARACTER_SYMBOLS[_theme] = {".": 0, "R": 1, "Y": 2, "B": 3,
+                                 "G": 4, "W": 5}
+    DESTINATION_SYMBOLS[_theme] = {".": 0, "W": 1, "B": 2, "R": 2, "Y": 2}
+    CHARACTER_COLORS[_theme] = (0, 0xFF0000, 0xFFFF00, 0x0000FF,
+                                0x00FF00, 0xFFFFFF)
+    CHARACTER_COLORS_2BIT[_theme] = (0, 0xFF5555, 0xFFAA00, 0x0000AA,
+                                     0x55AA55, 0xFFFFFF)
+    DESTINATION_COLORS[_theme] = (0, 0xFFFFFF, 0x0000FF)
+    DESTINATION_COLORS_2BIT[_theme] = (0, 0xFFFFFF, 0x00AAFF)
+    SEMANTIC_BACKGROUND_COLORS[_theme] = SEMANTIC_BACKGROUND_COLORS["leaving"]
+    SEMANTIC_BACKGROUND_COLORS_2BIT[_theme] = SEMANTIC_BACKGROUND_COLORS_2BIT["leaving"]
+    SEMANTIC_ACCENT_COLORS[_theme] = 0xFFFF00
+    SEMANTIC_ACCENT_COLORS_2BIT[_theme] = 0xFFAA00
+    SEMANTIC_ACCENT_ROWS[_theme] = ("..S..", ".SSS.", "SSSSS", ".SSS.", "..S..")
+
+
+def _semantic_family(theme):
+    if theme in ("bedtime", "timeout"):
+        return theme
+    return "leaving"
+
 
 def destination_position(theme, clock_x):
     """Keep the fixed item safely next to the clock even with HH:MM:SS."""
@@ -141,6 +228,7 @@ def semantic_marker_x(theme, clock_x, index):
 
 def semantic_background_index(theme, x, y):
     """Static scene rasterized only after completion; eight colour indices."""
+    theme = _semantic_family(theme)
     if theme == "bedtime":
         if y >= 29:
             return 6
@@ -160,6 +248,7 @@ def semantic_background_index(theme, x, y):
 
 def semantic_accent_positions(theme, seconds):
     tick = int(max(0, seconds) * 4)
+    theme = _semantic_family(theme)
     if theme == "bedtime":
         return ((19 + tick % 7, 5), (92 + tick % 5, 13))
     if theme == "leaving":

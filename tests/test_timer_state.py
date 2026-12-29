@@ -48,6 +48,29 @@ class AlexaTimerStateTests(unittest.TestCase):
                     "living-room-alexa",
                 )
 
+    def test_extended_theme_enum_and_legacy_theme_absence(self):
+        themes = ("bedtime", "leaving", "timeout", "generic", "school",
+                  "hygiene", "meal", "study", "screen_time", "cooking")
+        now = iso_epoch("2026-10-31T15:00:00Z")
+        for index, theme in enumerate(themes):
+            state = TimerState()
+            timer = {"timer_id": "theme-{}".format(index), "state": "running",
+                     "ends_at": "2026-10-31T15:05:00Z", "duration_seconds": 300,
+                     "label": "label", "theme_status": "ready", "theme": theme}
+            self.assertEqual(state.accept(self.snapshot("2026-10-31T15:00:01Z", [timer]),
+                                          now, 10), (True, "accepted"))
+            self.assertEqual(state.selected(now, 10)["theme"], theme)
+        legacy = TimerState()
+        old_timer = {"timer_id": "old", "state": "running",
+                     "ends_at": "2026-10-31T15:05:00Z", "label": "Stars"}
+        self.assertTrue(legacy.accept(self.snapshot("2026-10-31T15:00:01Z", [old_timer]),
+                                      now, 10)[0])
+        self.assertEqual(legacy.selected(now, 10)["label"], "Stars")
+        self.assertIsNone(legacy.selected(now, 10)["theme"])
+        invalid = dict(old_timer, theme="emoji:bed")
+        self.assertFalse(TimerState().accept(
+            self.snapshot("2026-10-31T15:00:01Z", [invalid]), now, 10)[0])
+
     def test_countdown_format_and_finish_position(self):
         self.assertEqual(format_countdown(3599), "59:59")
         self.assertEqual(format_countdown(3600), "1:00:00")
@@ -104,7 +127,7 @@ class AlexaTimerStateTests(unittest.TestCase):
     def test_browser_simulator_keeps_last_apple_until_zero(self):
         html = (Path(__file__).resolve().parents[1] / "simulator/index.html").read_text()
         self.assertIn('id="hall-timer-preview"', html)
-        self.assertIn("Hall Alexa · four timer themes", html)
+        self.assertIn("Hall Alexa · ten timer themes", html)
         functions = html[html.index("function alexaTimerRemaining"):
                          html.index("function drawCalendarDue")]
         harness = functions + """

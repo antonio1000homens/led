@@ -7,7 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "hardware" / "matrixportal" / "firmware"))
 from timer_state import TimerState, validate_snapshot
-from timer_visuals import finish_pose, clock_layout
+from timer_visuals import (finish_pose, clock_layout, resolve_timer_theme,
+                           timer_caption_text)
 from timer_semantic import (
     SEMANTIC_THEMES, PENDING_COLOURS, CHARACTER_ROWS, DESTINATION_ROWS,
     CHARACTER_COLORS, CHARACTER_SYMBOLS, DESTINATION_COLORS,
@@ -35,8 +36,8 @@ class SemanticTimerTests(unittest.TestCase):
             ):
                 self.assertTrue(all(set(row) <= set(symbols) for row in rows))
                 self.assertLessEqual(max(symbols.values()), len(colors) - 1)
-                # The actual board has one bit per RGB channel.
-                self.assertTrue(all(channel in (0, 255)
+                # Actual hardware palettes use the 2-bit-per-channel cube.
+                self.assertTrue(all(channel in (0, 85, 170, 255)
                     for color in colors for channel in
                     ((color >> 16) & 255, (color >> 8) & 255, color & 255)))
             for text in ("00:00", "9:59:59", "10:00:00"):
@@ -94,6 +95,7 @@ class SemanticTimerTests(unittest.TestCase):
                     renderer.font = object()
                     renderer.label_type = lambda *_args, **kwargs: types.SimpleNamespace(**kwargs)
                     screen = {"kind": "alexa_timer", "timer_id": "abc",
+                              "id": "alexa-timer-living-room-alexa-abc",
                               "theme_status": "pending", "remaining_seconds": 120,
                               "state": "running", "progress": 0.0}
                     renderer._show_alexa_timer(screen, 0)
@@ -140,6 +142,7 @@ class SemanticTimerTests(unittest.TestCase):
                     renderer._pixel = lambda x, y, rgb: pixels.append((x, y, rgb))
                     renderer._text = lambda text, x, y, rgb: labels.append((text, rgb))
                     screen = {"kind": "alexa_timer", "theme": theme,
+                              "id": "alexa-timer-living-room-alexa-abc",
                               "timer_id": "abc", "state": ("running" if state == "pending"
                                                           else "complete"),
                               "theme_status": state, "remaining_seconds": 0,
@@ -158,7 +161,30 @@ class SemanticTimerTests(unittest.TestCase):
         self.assertIn("timerPythonRound(-width+(target+width)", simulator)
         self.assertIn("return timerPythonRound(13+(end-13)", simulator)
         self.assertIn("done,semantic)", simulator)
-        self.assertIn("'#0000ff','#ff00ff','#ff0000'", simulator)
+
+    def test_extended_theme_contract_and_caption_bounds(self):
+        themes = ("bedtime", "leaving", "timeout", "generic", "school",
+                  "hygiene", "meal", "study", "screen_time", "cooking")
+        for index, theme in enumerate(themes):
+            item = {"timer_id": "theme-{}".format(index), "state": "running",
+                    "ends_at": "2026-10-31T15:05:00Z", "theme": theme}
+            snapshot = {"schema_version": 1, "event": "upsert",
+                        "source": "homeassistant", "device": "living-room-alexa",
+                        "published_at": "2026-10-31T15:00:00Z", "timers": [item]}
+            self.assertEqual(validate_snapshot(snapshot, "living-room-alexa")
+                             ["timers"][0]["theme"], theme)
+        for theme in themes:
+            if theme != "generic":
+                self.assertEqual(resolve_timer_theme("same-id", "anything", theme), theme)
+        self.assertEqual(resolve_timer_theme("same-id", "Stars", "generic"), "stars")
+        self.assertEqual(resolve_timer_theme("same-id", "Stars"), "stars")
+        self.assertEqual(timer_caption_text("  Brush your teeth  "), "BRUSH YOUR TEETH")
+        self.assertEqual(timer_caption_text("A very long timer label with details"),
+                         "A VERY LONG TIMER LABEL")
+        self.assertEqual(timer_caption_text("Go 🪥"), "GO ?")
+        simulator = (ROOT / "simulator/index.html").read_text()
+        self.assertIn("'school','hygiene','meal','study','screen_time','cooking'", simulator)
+        self.assertIn("function timerCaptionText(label)", simulator)
 
     @staticmethod
     def snapshot(timestamp, timers):

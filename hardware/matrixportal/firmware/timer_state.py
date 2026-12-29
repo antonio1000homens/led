@@ -10,7 +10,10 @@ PREHEAT_STALE_AFTER_SECONDS = 24 * 60 * 60
 COMPLETION_HOLD_SECONDS = 5
 UPSTREAM_STALE_AFTER_SECONDS = 600
 THEME_PENDING_TIMEOUT_SECONDS = 5
-SEMANTIC_THEMES = ("bedtime", "leaving", "timeout", "generic")
+SEMANTIC_THEMES = (
+    "bedtime", "leaving", "timeout", "generic", "school", "hygiene",
+    "meal", "study", "screen_time", "cooking",
+)
 MAX_PAYLOAD_CHARACTERS = 4096
 TIMER_ID_PUNCTUATION_CODES = (45, 46, 58, 95)  # - . : _
 
