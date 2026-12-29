@@ -658,8 +658,8 @@ class DisplayLayoutTests(unittest.TestCase):
     def test_visible_today_root_keeps_its_date_animation_state(self):
         display = object.__new__(led_display.MatrixDisplay)
         visible = object()
-        palette = object()
-        states = [0, 2, 3]
+        palette = [0] * 13
+        states = [-1] * 3
         display.display = types.SimpleNamespace(root_group=visible)
         display._static_group = visible
         display._static_key = ("today", "visible")
@@ -673,6 +673,9 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIs(display._static_group, visible)
         self.assertIs(display._today_date_palette, palette)
         self.assertIs(display._today_date_column_states, states)
+        self.assertTrue(display._update_today_date_colors(0.0))
+        self.assertTrue(all(state >= 0 for state in states))
+        self.assertTrue(any(palette[1:]))
 
         display.display.root_group = object()
         display.evict_inactive_scenes([])
