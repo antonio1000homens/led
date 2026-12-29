@@ -932,3 +932,14 @@ screens and no evictions. Free heap rose from 1,003,488 to 1,158,032 bytes
 415 successful fetches, and 321 MQTT poll summaries. No additional rail gap
 above 200 ms had appeared since 07:05:38. This sample remains candidate-only
 and does not replace the matched retained-heap comparison.
+
+At 07:15:09 UTC, the capture remained live with 691 successful presentations,
+421 successful fetches, and 326 MQTT poll summaries. A seventeenth
+one-second-plus gap occurred at 07:14:41 (1,141 ms) after a 646 ms cold rail
+build with a 309,328-byte heap drop; scene-ready-to-first-refresh was 695 ms
+and refresh took 31 ms. At 07:14:59, an eighth critical-heap collection
+during rail motion took 127 ms, raised free heap from 194,960 to 1,169,952
+bytes, and coincided with a 322 ms gap. Rail pacing totals 179 gaps above
+200 ms, twenty-two above 500 ms, and seventeen above 1,000 ms; the maximum
+remains 1,400 ms. No error markers appeared. These candidate-only events do
+not establish regression without the pending matched physical A/B.
