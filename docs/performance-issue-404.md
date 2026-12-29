@@ -509,6 +509,9 @@ failures. No `Traceback`, `ERROR`, or `FAIL` marker had appeared. This is still
 not evidence of 24-hour stability or matched heap improvement; the run
 continues.
 
+
+At the 03:03:38 UTC checkpoint, the candidate soak had run for about seventy-eight minutes. The 03:00:03 HP flash rendered successfully and ended after 21.2 seconds. Inventory rose to 1,154 objects during the flash, then reported 1,175 twice during subsequent scene rotation before returning to 1,149 in three consecutive inventories from 03:03:04 through 03:03:38. This confirms return to a previously observed count after that transition; it does not establish a general leak-free bound. Across 26 lifecycle reports from 02:28 through 03:03 UTC, retained owners remained at 14 and cumulative evictions at 12. At this checkpoint the capture had 181 successful screen presentations and 106 successful fetches. No `Traceback`, `ERROR`, or `FAIL` marker had appeared.
+
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
@@ -520,7 +523,7 @@ continues.
 - Full repository tests passed (904 tests), including 69 display-layout tests
   and 11 matrix-runtime tests. CircuitPython compilation and staging passed;
   CI passed on inventory code `c7be3a5` (run 52425230229), total-count code
-  `9951782` (run 52425675309), and docs head `16fa2b2` (run 52425847756).
+  `9951782` (run 52425675309), and docs head `b1de13e` (run 52437451562).
 - 2-bit current-master control and corrected-candidate observations are
   recorded above. The current candidate emits post-GC object counts and bitmap
   payload bytes, but matched baseline values and object-overhead bytes remain
