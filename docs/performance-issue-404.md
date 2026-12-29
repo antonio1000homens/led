@@ -604,3 +604,16 @@ first refreshes took 24–29 ms. This ties the six largest gaps to cold rail
 transitions; the timing breakdown still does not account for every millisecond,
 and without a matched control it does not establish whether transition pacing
 regressed. The 24-hour soak remains in progress.
+
+At 04:32:13 UTC, the candidate capture had run about 2 hours 46 minutes. It
+recorded 358 successful presentations across all 16 screen kinds, 214
+successful fetches, and 163 MQTT summaries, with no second MQTT disconnect or
+serial timestamp gap. One additional long rail transition occurred at 04:31:10:
+a 1,035 ms frame gap immediately after a cold build that took 544 ms and
+reached first refresh in 593 ms; refresh itself took 28 ms. The cumulative
+rail log now contains 60 gaps above 200 ms, seven above 500 ms, and two above
+1,000 ms. All seven gaps above 500 ms coincide with first rail frames after
+cold builds. Across these seven builds, build duration was 308–544 ms and
+scene-ready-to-first-refresh was 356–593 ms. This is a transition-time pattern,
+but matched control remains necessary to assess regression. The 24-hour run is
+still in progress.
