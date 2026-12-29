@@ -424,17 +424,17 @@ state (`_oven_preheat_current`, `_oven_preheat_target`, `_oven_preheat_stale`,
 and `_oven_preheat_text`). Commit `5df70a2` adds all five fields to the timer
 release set, and the timer-completion lifecycle test verifies they clear after
 the timer becomes inactive. The display suite and full repository suite pass;
-CI passes on this head. This code is not in the deployed `1f9d75b` firmware,
+CI passes on code head `4c312fb`. This code is not in the deployed `1f9d75b` firmware,
 which remains under the read-only 24-hour soak above.
 
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
-  shared object identity, cache bounds, lifecycle pins/pairs, and football
-  clock/score updates.
-- Full repository tests passed (898 tests), including 63 display-layout tests
+  shared object identity, cache bounds, lifecycle pins/pairs, football
+  clock/score updates, and moving the brightness overlay off the prior root.
+- Full repository tests passed (899 tests), including 64 display-layout tests
   and 11 matrix-runtime tests. CircuitPython compilation and staging passed;
-  CI passed on `5df70a2`.
+  CI passed on `4c312fb`.
 - 2-bit current-master control and corrected-candidate observations are
   recorded above. Candidate-only post-GC heap values are now logged, but the
   matched post-GC comparison remains pending. The controlled identical-payload
