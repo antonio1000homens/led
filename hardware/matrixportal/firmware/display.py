@@ -5089,6 +5089,130 @@ class MatrixDisplay:
             return True
         return False
 
+    def _retained_scene_groups(self):
+        """Return unique groups currently retained by known scene owners."""
+        owners = []
+        for name in (
+            "_diagnostic_group", "_static_group", "_flash_group", "_todoist_group", "_novelty_group",
+            "_football_group", "_football_event_group", "_rail_group",
+            "_steam_train_group", "_bus_intro_group", "_christmas_group",
+            "_christmas_intro_group", "_scouts_intro_group", "_scouts_events_group",
+            "_sun_group", "_bin_group", "_timer_group", "_hp_printer_group",
+        ):
+            owner = getattr(self, name, None)
+            if owner is not None:
+                owners.append(owner)
+        owners.extend(getattr(self, "_weather_groups", {}).values())
+        for scene in getattr(self, "_rail_scenes", {}).values():
+            if isinstance(scene, dict) and scene.get("group") is not None:
+                owners.append(scene["group"])
+        for scene in getattr(self, "_football_slots", ()) or ():
+            if isinstance(scene, dict) and scene.get("group") is not None:
+                owners.append(scene["group"])
+        scene = getattr(self, "_new_malden_bus_scene", None)
+        if isinstance(scene, (tuple, list)) and len(scene) > 1 and scene[1] is not None:
+            owners.append(scene[1])
+        unique = []
+        seen = set()
+        for owner in owners:
+            token = id(owner)
+            if token not in seen:
+                seen.add(token)
+                unique.append(owner)
+        return unique
+
+    def retained_display_memory(self):
+        """Count retained display objects and unique row-aligned bitmap bytes.
+
+        This is a payload and object-count inventory, not an object-overhead
+        estimate. CircuitPython's heap measurement remains the authority for
+        total retained bytes.
+        """
+        bitmap_ids = set()
+        palette_ids = set()
+        tilegrid_ids = set()
+        group_ids = set()
+        label_ids = set()
+        bitmap_payload_bytes = 0
+        visited = set()
+
+        def visit(value):
+            nonlocal bitmap_payload_bytes
+            if value is None:
+                return
+            token = id(value)
+            if token in visited:
+                return
+            visited.add(token)
+            class_name = type(value).__name__
+            if (hasattr(value, "width") and hasattr(value, "height")
+                    and hasattr(value, "bits_per_value")):
+                if token not in bitmap_ids:
+                    bitmap_ids.add(token)
+                    width = int(value.width)
+                    height = int(value.height)
+                    bits = int(value.bits_per_value)
+                    row_bytes = ((width * bits + 31) // 32) * 4
+                    bitmap_payload_bytes += row_bytes * height
+                return
+            if class_name == "Palette" or hasattr(value, "make_transparent"):
+                palette_ids.add(token)
+                return
+            if hasattr(value, "bitmap") and hasattr(value, "pixel_shader"):
+                tilegrid_ids.add(token)
+                visit(getattr(value, "bitmap", None))
+                visit(getattr(value, "pixel_shader", None))
+                return
+            label_type = getattr(self, "label_type", ())
+            is_label = class_name == "Label" or isinstance(value, label_type)
+            if is_label:
+                label_ids.add(token)
+            if class_name == "Group":
+                group_ids.add(token)
+            if class_name == "Group" or is_label:
+                try:
+                    for child in value:
+                        visit(child)
+                except TypeError:
+                    pass
+
+        for group in self._retained_scene_groups():
+            visit(group)
+        visit(getattr(getattr(self, "display", None), "root_group", None))
+        visit(getattr(self, "_brightness_overlay", None))
+
+        # Include bounded immutable assets while they are retained in module
+        # caches, even when no current scene has a TileGrid for them.
+        for name in (
+            "_ENERGY_ICON_ASSETS", "_BLACK_MASK_ASSETS", "_TIMER_SPRITE_ASSETS",
+            "_WEATHER_ICON_ASSETS", "_CHRISTMAS_SLEIGH_ASSET",
+        ):
+            assets = globals().get(name)
+            if isinstance(assets, dict):
+                for asset in assets.values():
+                    if isinstance(asset, (tuple, list)):
+                        for item in asset:
+                            visit(item)
+            elif isinstance(assets, (tuple, list)):
+                for asset in assets:
+                    if isinstance(asset, (tuple, list)):
+                        for item in asset:
+                            visit(item)
+
+        object_count = (
+            len(group_ids) + len(label_ids) + len(tilegrid_ids)
+            + len(bitmap_ids) + len(palette_ids)
+        )
+        return {
+            "display_objects": object_count,
+            "groups": len(group_ids),
+            "labels": len(label_ids),
+            "tilegrids": len(tilegrid_ids),
+            "bitmaps": len(bitmap_ids),
+            "palettes": len(palette_ids),
+            "bitmap_payload_bytes": bitmap_payload_bytes,
+        }
+
     def evict_inactive_scenes(self, active_screens, pinned_kinds=()):
         """Drop inactive scene owners at a scheduler maintenance boundary.
 
@@ -5101,32 +5225,8 @@ class MatrixDisplay:
             screen for screen in (active_screens or ()) if isinstance(screen, dict)
         )
 
-        def scene_owner_ids():
-            owners = []
-            for name in (
-                "_diagnostic_group", "_static_group", "_flash_group", "_todoist_group", "_novelty_group",
-                "_football_group", "_football_event_group", "_rail_group",
-                "_steam_train_group", "_bus_intro_group", "_christmas_group",
-                "_christmas_intro_group", "_scouts_intro_group", "_scouts_events_group",
-                "_sun_group", "_bin_group", "_timer_group", "_hp_printer_group",
-            ):
-                owner = getattr(self, name, None)
-                if owner is not None:
-                    owners.append(owner)
-            owners.extend(getattr(self, "_weather_groups", {}).values())
-            for scene in getattr(self, "_rail_scenes", {}).values():
-                if isinstance(scene, dict) and scene.get("group") is not None:
-                    owners.append(scene["group"])
-            for scene in getattr(self, "_football_slots", ()) or ():
-                if isinstance(scene, dict) and scene.get("group") is not None:
-                    owners.append(scene["group"])
-            scene = getattr(self, "_new_malden_bus_scene", None)
-            if isinstance(scene, (tuple, list)) and len(scene) > 1 and scene[1] is not None:
-                owners.append(scene[1])
-            return set(id(owner) for owner in owners)
-
         previous_owners = set(getattr(self, "_scene_lifecycle_owner_ids", ()))
-        current_owners = scene_owner_ids()
+        current_owners = set(id(owner) for owner in self._retained_scene_groups())
         self._scene_lifecycle_builds = getattr(self, "_scene_lifecycle_builds", 0) + len(
             current_owners - previous_owners
         )
@@ -5322,7 +5422,7 @@ class MatrixDisplay:
         if "today" not in keep and not visible_today_root:
             self._today_date_palette = None
             self._today_date_column_states = []
-        retained_owners = scene_owner_ids()
+        retained_owners = set(id(owner) for owner in self._retained_scene_groups())
         if evicted:
             self._scene_lifecycle_evictions = (
                 getattr(self, "_scene_lifecycle_evictions", 0) + len(evicted)

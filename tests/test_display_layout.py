@@ -114,6 +114,60 @@ def today_blocks():
 
 
 class DisplayLayoutTests(unittest.TestCase):
+    def test_retained_display_memory_counts_shared_bitmap_once_with_row_padding(self):
+        class Bitmap:
+            def __init__(self):
+                self.width = 1
+                self.height = 32
+                self.bits_per_value = 1
+
+        class Palette:
+            def make_transparent(self, index):
+                del index
+
+        class TileGrid:
+            def __init__(self, bitmap, pixel_shader):
+                self.bitmap = bitmap
+                self.pixel_shader = pixel_shader
+
+        class Group(list):
+            pass
+
+        cache_names = (
+            "_ENERGY_ICON_ASSETS", "_BLACK_MASK_ASSETS", "_TIMER_SPRITE_ASSETS",
+            "_WEATHER_ICON_ASSETS", "_CHRISTMAS_SLEIGH_ASSET",
+        )
+        previous_caches = {name: getattr(led_display, name) for name in cache_names}
+        try:
+            bitmap = Bitmap()
+            palette = Palette()
+            root = Group((TileGrid(bitmap, palette),))
+            led_display._ENERGY_ICON_ASSETS = ((bitmap, palette, 127),)
+            led_display._BLACK_MASK_ASSETS = {}
+            led_display._TIMER_SPRITE_ASSETS = {}
+            led_display._WEATHER_ICON_ASSETS = {}
+            led_display._CHRISTMAS_SLEIGH_ASSET = None
+
+            display = object.__new__(led_display.MatrixDisplay)
+            display.label_type = CapturingLabel
+            display.display = types.SimpleNamespace(root_group=root)
+            display._static_group = root
+
+            stats = display.retained_display_memory()
+
+            self.assertEqual(stats, {
+                "display_objects": 4,
+                "groups": 1,
+                "labels": 0,
+                "tilegrids": 1,
+                "bitmaps": 1,
+                "palettes": 1,
+                "bitmap_payload_bytes": 128,
+            })
+        finally:
+            for name, value in previous_caches.items():
+                setattr(led_display, name, value)
+
     def test_electricity_layout_cycles_today_and_week_views(self):
         screen = {"duration_seconds": 10, "costs_include_standing_charge": True}
         self.assertEqual(led_display._electricity_layout(screen, 0)[0][0], "TODAY COST")

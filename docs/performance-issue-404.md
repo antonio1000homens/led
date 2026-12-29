@@ -23,7 +23,11 @@ transient allocation changes remain separate from this candidate.
   totals, and the reason at eviction or at most once per minute. At the
   maintenance boundary, the existing collection reports eligible screen
   count, evicted scene names, free heap before and after collection, reclaimed
-  bytes, and collection duration.
+  bytes, and collection duration. The candidate also reports unique retained
+  Group, Label, TileGrid, Bitmap, and Palette counts, plus row-aligned Bitmap
+  payload bytes across scene roots and bounded shared-asset caches. This is
+  object-count and bitmap-payload evidence; CircuitPython's before/after GC
+  heap values remain the total retained-memory measure.
 
 The retained owner inventory is explicit in `MatrixDisplay.evict_inactive_scenes`:
 

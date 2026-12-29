@@ -1453,6 +1453,26 @@ while True:
                         elapsed_seconds(scene_gc_started),
                     )
                 )
+                scene_display = getattr(display, "base", display)
+                memory_reporter = getattr(scene_display, "retained_display_memory", None)
+                if callable(memory_reporter):
+                    try:
+                        display_memory = memory_reporter()
+                        print(
+                            "SCENE DISPLAY MEMORY groups={} labels={} tilegrids={} "
+                            "bitmaps={} palettes={} bitmap_payload_bytes={}".format(
+                                display_memory.get("groups"),
+                                display_memory.get("labels"),
+                                display_memory.get("tilegrids"),
+                                display_memory.get("bitmaps"),
+                                display_memory.get("palettes"),
+                                display_memory.get("bitmap_payload_bytes"),
+                            )
+                        )
+                    except Exception as error:
+                        print("SCENE DISPLAY MEMORY unavailable: {}".format(
+                            type(error).__name__
+                        ))
     # Screen API refreshes replace payload objects and can require a complete
     # departures-scene rebuild. Keep synchronous fetches out of all live
     # animations; the next static slot is soon enough to apply new data.
