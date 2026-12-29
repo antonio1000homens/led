@@ -1339,3 +1339,15 @@ bytes (median 1,158,736; latest 1,154,416). Display inventory ranged
 recent >500 ms gap remained the 1,021 ms cold-build gap at 09:39:03. No
 Traceback, ERROR, or FAIL markers appeared. Candidate-only; matched physical
 A/B remains pending per owner instruction.
+
+At 09:48:36 UTC, the capture reached 1,000 successful presentations across
+the mixed rotation, with 617 successful fetches and 479 MQTT poll summaries.
+A cold rail build at 09:48:34–35 took 592 ms and reduced free heap by 266,480
+bytes; first refresh began 643 ms after build start and took 27 ms. The
+following rail frame gap was 1,099 ms. Across 37 cold builds, duration ranged
+308–908 ms (median 546 ms, mean 570 ms); first-refresh latency ranged
+356–956 ms (median 595 ms). Rail totals are 274 gaps above 200 ms, 37 above
+500 ms, and 31 above 1,000 ms (1,400 ms maximum). Across 686 maintenance
+collections, post-GC free heap ranged 1,051,504–1,198,352 bytes (median
+1,158,696; latest 1,139,616). No Traceback, ERROR, or FAIL markers appeared.
+Candidate-only; matched A/B remains pending per owner instruction.
