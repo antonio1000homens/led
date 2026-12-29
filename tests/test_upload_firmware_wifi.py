@@ -38,6 +38,18 @@ class UploadFirmwareTests(unittest.TestCase):
             (stage / "a.pem").write_text("pem")
             self.assertEqual([p.name for p in MODULE.staged_files(stage)], ["a.pem", "z.py", "code.py"])
 
+    def test_manifest_digest_is_stable_and_tracks_names_and_contents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stage = Path(directory)
+            first = stage / "a.py"
+            second = stage / "b.py"
+            first.write_bytes(b"a")
+            second.write_bytes(b"b")
+            expected = MODULE.manifest_digest([second, first])
+            self.assertEqual(expected, MODULE.manifest_digest([first, second]))
+            first.write_bytes(b"changed")
+            self.assertNotEqual(expected, MODULE.manifest_digest([first, second]))
+
     def test_upload_and_readback_hash(self):
         with tempfile.TemporaryDirectory() as directory:
             stage = Path(directory)

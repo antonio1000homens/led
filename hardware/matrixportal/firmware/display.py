@@ -9,6 +9,7 @@ from matrix_config import (
     MATRIX_ANIMATION_PROFILES,
     MATRIX_BIT_DEPTH,
     MATRIX_DIAGNOSTIC_COLOR_COUNTER,
+    MATRIX_SCENE_DIAGNOSTICS_ENABLED,
     MATRIX_EXPERIMENT_PRESET,
     MATRIX_RAIL_AUTO_REFRESH_EXPERIMENT,
     MATRIX_RAIL_POST_BUILD_GC_EXPERIMENT,
@@ -1528,10 +1529,11 @@ class MatrixDisplay:
         )
         self._brightness_overlay_parent = None
         self._render_brightness_overlay()
-        self._scene_lifecycle_last_report = ticks_ms()
-        self._scene_lifecycle_owner_ids = ()
-        self._scene_lifecycle_evictions = 0
-        self._scene_lifecycle_builds = 0
+        if MATRIX_SCENE_DIAGNOSTICS_ENABLED:
+            self._scene_lifecycle_last_report = ticks_ms()
+            self._scene_lifecycle_owner_ids = ()
+            self._scene_lifecycle_evictions = 0
+            self._scene_lifecycle_builds = 0
         self._static_kind = None
 
         self.label_type = label.Label
@@ -1670,6 +1672,7 @@ class MatrixDisplay:
         self._rail_pause_seconds_cached = None
         self._rail_static_rows_bitmap_cached = None
         self._rail_prebuilt_pending = False
+        self._rail_last_discard_reason = None
         self._rail_static_row_bitmap_count = 0
         self._rail_retained_heap_cost = None
         self._rail_calling_labels = []
@@ -3411,30 +3414,69 @@ class MatrixDisplay:
             group.append(fixed_group)
         self._rail_phase = state
 
+    def _rail_cache_mismatch_reason(self, screen):
+        """Return the first content or renderer setting that invalidates rail."""
+        if self._rail_group is None:
+            return "no_cached_scene"
+        if self._rail_services != screen.get("services"):
+            return "departures_changed"
+        if self._rail_title != screen.get("title"):
+            return "title_changed"
+        if self._rail_stale != bool(screen.get("stale")):
+            return "stale_state_changed"
+        if _rail_weather_key(self._rail_weather) != _rail_weather_key(screen.get("weather")):
+            return "weather_render_data_changed"
+        if self._rail_presentation != screen.get("rail_presentation"):
+            return "calling_presentation_changed"
+        if self._rail_calling_seconds_cached != screen.get(
+            "calling_seconds", RAIL_CALLING_SECONDS
+        ):
+            return "calling_duration_changed"
+        if self._rail_summary_seconds_cached != screen.get(
+            "summary_seconds", RAIL_SUMMARY_SECONDS
+        ):
+            return "summary_duration_changed"
+        if self._rail_station_speed_cached != screen.get("station_scroll_speed"):
+            return "station_scroll_speed_changed"
+        if self._rail_station_spacing_cached != screen.get("station_list_spacing"):
+            return "station_spacing_changed"
+        if self._rail_rows_scroll_cached != MATRIX_RAIL_ROWS_SCROLL:
+            return "row_scroll_setting_changed"
+        if self._rail_static_rows_bitmap_cached != MATRIX_RAIL_STATIC_ROW_BITMAP_EXPERIMENT:
+            return "row_renderer_setting_changed"
+        if self._rail_pause_seconds_cached != screen.get(
+            "upcoming_train_pause_seconds", 2
+        ):
+            return "upcoming_train_pause_changed"
+        return None
+
     def _rail_cache_matches(self, screen):
-        return (
-            self._rail_group is not None
-            and self._rail_services == screen.get("services")
-            and self._rail_title == screen.get("title")
-            and self._rail_stale == bool(screen.get("stale"))
-            and _rail_weather_key(self._rail_weather) == _rail_weather_key(screen.get("weather"))
-            and self._rail_presentation == screen.get("rail_presentation")
-            and self._rail_calling_seconds_cached
-            == screen.get("calling_seconds", RAIL_CALLING_SECONDS)
-            and self._rail_summary_seconds_cached
-            == screen.get("summary_seconds", RAIL_SUMMARY_SECONDS)
-            and self._rail_station_speed_cached == screen.get("station_scroll_speed")
-            and self._rail_station_spacing_cached == screen.get("station_list_spacing")
-            and self._rail_rows_scroll_cached == MATRIX_RAIL_ROWS_SCROLL
-            and self._rail_static_rows_bitmap_cached
-            == MATRIX_RAIL_STATIC_ROW_BITMAP_EXPERIMENT
-            and self._rail_pause_seconds_cached
-            == screen.get("upcoming_train_pause_seconds", 2)
+        return self._rail_cache_mismatch_reason(screen) is None
+
+    def _refresh_rail_snapshot_refs(self, screen):
+        """Drop older equal HTTP snapshots while reusing the matching scene."""
+        services = screen.get("services")
+        weather = screen.get("weather")
+        presentation = screen.get("rail_presentation")
+        replaced = (
+            services is not getattr(self, "_rail_services", None)
+            or weather is not getattr(self, "_rail_weather", None)
+            or presentation is not getattr(self, "_rail_presentation", None)
         )
+        self._rail_services = services
+        self._rail_title = screen.get("title")
+        self._rail_stale = bool(screen.get("stale"))
+        self._rail_weather = weather
+        self._rail_presentation = presentation
+        return replaced
 
     def rail_scene_ready(self, screen):
         """Report whether the persistent rail scene already matches this payload."""
         return self._rail_cache_matches(screen)
+
+    def rail_scene_invalidation_reason(self, screen):
+        """Return a low-cost reason when this payload needs a cold rail scene."""
+        return self._rail_cache_mismatch_reason(screen)
 
     def rail_scene_prebuilt(self, screen):
         """Report whether a valid hidden scene is waiting for its paired handoff."""
@@ -3565,6 +3607,7 @@ class MatrixDisplay:
         self._rail_rows_scroll_cached = MATRIX_RAIL_ROWS_SCROLL
         self._rail_static_rows_bitmap_cached = MATRIX_RAIL_STATIC_ROW_BITMAP_EXPERIMENT
         self._rail_pause_seconds_cached = screen.get("upcoming_train_pause_seconds", 2)
+        self._rail_last_discard_reason = None
         heap_after_build = self._heap_free()
         self._rail_build_started_ms = build_started
         self._select_rail_scene(phase, calling_seconds, summary_seconds)
@@ -3702,6 +3745,7 @@ class MatrixDisplay:
         """Release a hidden prepared scene, preserving a currently visible rail root."""
         if self._rail_group is not None and self.display.root_group is self._rail_group:
             return False
+        self._rail_last_discard_reason = reason
         had_scene = self._rail_group is not None
         heap_before = self._heap_free() if had_scene else None
         self._rail_scenes = {}
@@ -3945,10 +3989,21 @@ class MatrixDisplay:
         state = rail_phase(phase, summary_seconds, calling_seconds)
         prebuilt_for_handoff = self.rail_scene_prebuilt(screen)
         scene_built = False
-        if not self._rail_cache_matches(screen):
+        cache_mismatch_reason = self._rail_cache_mismatch_reason(screen)
+        if cache_mismatch_reason is not None:
             # A mismatched prepared payload is an on-demand fallback, never a
             # prepared handoff for a later unchanged cycle.
             self._rail_prebuilt_pending = False
+            if cache_mismatch_reason == "no_cached_scene":
+                cache_mismatch_reason = getattr(
+                    self, "_rail_last_discard_reason", None
+                ) or cache_mismatch_reason
+            print(
+                "RAIL CACHE INVALIDATE reason={} cached_scene={}".format(
+                    cache_mismatch_reason,
+                    getattr(self, "_rail_group", None) is not None,
+                )
+            )
             heap_before_build = self._heap_free()
             build_started = ticks_ms()
             try:
@@ -3966,11 +4021,16 @@ class MatrixDisplay:
             if MATRIX_RAIL_POST_BUILD_GC_EXPERIMENT:
                 self._collect_rail_build_garbage(heap_before_build, build_started)
             phase_changed = False
-        elif self._rail_phase != state:
-            self._select_rail_scene(phase, calling_seconds, summary_seconds)
-            phase_changed = True
         else:
-            phase_changed = False
+            if self._refresh_rail_snapshot_refs(screen):
+                print(
+                    "RAIL CACHE REUSE reason=equal_snapshot_replacement content_changed=false"
+                )
+            if self._rail_phase != state:
+                self._select_rail_scene(phase, calling_seconds, summary_seconds)
+                phase_changed = True
+            else:
+                phase_changed = False
         if self._rail_first_refresh_pending and not scene_built:
             # A prepared scene can sit hidden throughout the static slot.
             # Measure transition-to-present latency separately from its build.
@@ -5225,11 +5285,12 @@ class MatrixDisplay:
             screen for screen in (active_screens or ()) if isinstance(screen, dict)
         )
 
-        previous_owners = set(getattr(self, "_scene_lifecycle_owner_ids", ()))
-        current_owners = set(id(owner) for owner in self._retained_scene_groups())
-        self._scene_lifecycle_builds = getattr(self, "_scene_lifecycle_builds", 0) + len(
-            current_owners - previous_owners
-        )
+        if MATRIX_SCENE_DIAGNOSTICS_ENABLED:
+            previous_owners = set(getattr(self, "_scene_lifecycle_owner_ids", ()))
+            current_owners = set(id(owner) for owner in self._retained_scene_groups())
+            self._scene_lifecycle_builds = getattr(
+                self, "_scene_lifecycle_builds", 0
+            ) + len(current_owners - previous_owners)
         keep = set(pinned_kinds or ())
         keep.update(screen.get("kind") for screen in active_screens)
         keep.discard(None)
@@ -5422,24 +5483,25 @@ class MatrixDisplay:
         if "today" not in keep and not visible_today_root:
             self._today_date_palette = None
             self._today_date_column_states = []
-        retained_owners = set(id(owner) for owner in self._retained_scene_groups())
-        if evicted:
-            self._scene_lifecycle_evictions = (
-                getattr(self, "_scene_lifecycle_evictions", 0) + len(evicted)
-            )
-        now = ticks_ms()
-        last_report = getattr(self, "_scene_lifecycle_last_report", now)
-        if evicted or elapsed_seconds(last_report, now) >= 60:
-            reason = "inactive_scheduled_scene" if evicted else "periodic"
-            print(
-                "SCENE LIFECYCLE retained={} builds={} evictions={} reason={}".format(
-                    len(retained_owners), self._scene_lifecycle_builds,
-                    self._scene_lifecycle_evictions, reason,
+        if MATRIX_SCENE_DIAGNOSTICS_ENABLED:
+            retained_owners = set(id(owner) for owner in self._retained_scene_groups())
+            if evicted:
+                self._scene_lifecycle_evictions = (
+                    getattr(self, "_scene_lifecycle_evictions", 0) + len(evicted)
                 )
-            )
-            self._scene_lifecycle_builds = 0
-            self._scene_lifecycle_last_report = now
-        self._scene_lifecycle_owner_ids = tuple(retained_owners)
+            now = ticks_ms()
+            last_report = getattr(self, "_scene_lifecycle_last_report", now)
+            if evicted or elapsed_seconds(last_report, now) >= 60:
+                reason = "inactive_scheduled_scene" if evicted else "periodic"
+                print(
+                    "SCENE LIFECYCLE retained={} builds={} evictions={} reason={}".format(
+                        len(retained_owners), self._scene_lifecycle_builds,
+                        self._scene_lifecycle_evictions, reason,
+                    )
+                )
+                self._scene_lifecycle_builds = 0
+                self._scene_lifecycle_last_report = now
+            self._scene_lifecycle_owner_ids = tuple(retained_owners)
         return tuple(evicted)
 
 

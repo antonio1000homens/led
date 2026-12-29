@@ -41,6 +41,16 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def manifest_digest(files: list[Path], exclude: tuple[str, ...] = ()) -> str:
+    """Hash a stable filename-and-content manifest for the staged app."""
+    entries = [
+        f"{path.name} {digest(path.read_bytes())}"
+        for path in sorted(files, key=lambda item: item.name)
+        if path.name not in exclude
+    ]
+    return digest(("\n".join(entries) + "\n").encode("utf-8"))
+
+
 class WebWorkflowClient:
     def __init__(self, host: str, password: str, opener=urlopen):
         self.base = host.rstrip("/") + "/"
@@ -441,6 +451,24 @@ def main(argv: list[str] | None = None) -> int:
         print(primary, file=sys.stderr)
         print(recovery, file=sys.stderr)
         return 1
+    files = staged_files(args.stage_dir)
+    for path in files:
+        print(
+            "READBACK VERIFIED filename={} sha256={}".format(
+                path.name, digest(path.read_bytes())
+            )
+        )
+    print(
+        "SOURCE MANIFEST files={} sha256={}".format(
+            sum(path.name != "build_identity.py" for path in files),
+            manifest_digest(files, exclude=("build_identity.py",)),
+        )
+    )
+    print(
+        "STAGED MANIFEST files={} sha256={}".format(
+            len(files), manifest_digest(files)
+        )
+    )
     print(f"Uploaded and verified {len(names)} application files to {host}")
     if not args.resume_after_upload:
         print("Press Ctrl-D in the Web Workflow serial console to return to standard mode.")

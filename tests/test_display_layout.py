@@ -114,6 +114,13 @@ def today_blocks():
 
 
 class DisplayLayoutTests(unittest.TestCase):
+    def setUp(self):
+        self._scene_diagnostics_enabled = led_display.MATRIX_SCENE_DIAGNOSTICS_ENABLED
+        led_display.MATRIX_SCENE_DIAGNOSTICS_ENABLED = True
+
+    def tearDown(self):
+        led_display.MATRIX_SCENE_DIAGNOSTICS_ENABLED = self._scene_diagnostics_enabled
+
     def test_retained_display_memory_counts_shared_bitmap_once_with_row_padding(self):
         class Bitmap:
             def __init__(self):
@@ -167,6 +174,24 @@ class DisplayLayoutTests(unittest.TestCase):
         finally:
             for name, value in previous_caches.items():
                 setattr(led_display, name, value)
+
+    def test_scene_diagnostics_disabled_skips_owner_walk_but_keeps_eviction(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+        display._retained_scene_groups = mock.Mock(
+            side_effect=AssertionError("detailed owner walk must be disabled")
+        )
+
+        with mock.patch.object(led_display, "MATRIX_SCENE_DIAGNOSTICS_ENABLED", False):
+            evicted = display.evict_inactive_scenes([])
+
+        self.assertEqual(evicted, ())
+        self.assertFalse(hasattr(display, "_scene_lifecycle_owner_ids"))
+        self.assertFalse(hasattr(display, "_scene_lifecycle_builds"))
+        display.discard_prepared_rail_scene.assert_called_once_with(
+            reason="inactive_screen"
+        )
 
     def test_electricity_layout_cycles_today_and_week_views(self):
         screen = {"duration_seconds": 10, "costs_include_standing_charge": True}
@@ -1314,6 +1339,7 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIsNone(display._rail_group)
         self.assertEqual(display._rail_scenes, {})
         self.assertIsNone(display._rail_services)
+        self.assertEqual(display._rail_last_discard_reason, "changed")
         self.assertFalse(display._rail_prebuilt_pending)
 
         display._rail_group = hidden_rail
@@ -1378,13 +1404,27 @@ class DisplayLayoutTests(unittest.TestCase):
             "upcoming_train_pause_seconds": 2,
         }
         self.assertTrue(display.rail_scene_ready(screen))
+        self.assertIsNone(display.rail_scene_invalidation_reason(screen))
+        original_services = display._rail_services
+        self.assertIsNot(original_services, screen["services"])
+        self.assertTrue(display._refresh_rail_snapshot_refs(screen))
+        self.assertIs(display._rail_services, screen["services"])
+        self.assertIsNone(display._rail_cache_mismatch_reason(screen))
         with mock.patch.object(led_display, "MATRIX_RAIL_STATIC_ROW_BITMAP_EXPERIMENT", False):
             self.assertFalse(display.rail_scene_ready(screen))
         screen["services"] = [{"id": "changed"}]
         self.assertFalse(display.rail_scene_ready(screen))
+        self.assertEqual(
+            display.rail_scene_invalidation_reason(screen), "departures_changed"
+        )
+        self.assertEqual(display._rail_cache_mismatch_reason(screen), "departures_changed")
         screen["services"] = [{"id": "one"}]
         screen["station_scroll_speed"] = 24
         self.assertFalse(display.rail_scene_ready(screen))
+        self.assertEqual(
+            display._rail_cache_mismatch_reason(screen),
+            "station_scroll_speed_changed",
+        )
 
     def test_rail_prebuild_reuses_equivalent_cached_scene(self):
         display = led_display.MatrixDisplay.__new__(led_display.MatrixDisplay)
@@ -1492,7 +1532,9 @@ class DisplayLayoutTests(unittest.TestCase):
         sys.modules["gc"] = fake_gc
         try:
             display = led_display.MatrixDisplay.__new__(led_display.MatrixDisplay)
-            display._rail_cache_matches = mock.Mock(return_value=False)
+            display._rail_cache_mismatch_reason = mock.Mock(
+                return_value="departures_changed"
+            )
             display._rail_prebuilt_pending = True
             display._heap_free = mock.Mock(return_value=1000)
             display._build_rail_scene = mock.Mock(side_effect=MemoryError("full"))
@@ -1514,7 +1556,7 @@ class DisplayLayoutTests(unittest.TestCase):
         display.display = types.SimpleNamespace(root_group=visible_root)
         display._rail_group = rail_root
         display._rail_prebuilt_pending = True
-        display._rail_cache_matches = mock.Mock(return_value=True)
+        display._rail_cache_mismatch_reason = mock.Mock(return_value=None)
         display._rail_phase = "calling"
         display._rail_first_refresh_pending = False
         display._rail_update_phase = 0

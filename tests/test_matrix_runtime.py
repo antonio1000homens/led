@@ -125,6 +125,10 @@ class RuntimeModeTests(unittest.TestCase):
         self.assertLess(heap_after, heap_record)
         self.assertIn("free_after_gc={}", code[heap_record:])
         self.assertLess(heap_record, memory_inventory)
+        self.assertIn(
+            "if MATRIX_SCENE_DIAGNOSTICS_ENABLED and callable(memory_reporter):",
+            code[memory_inventory:],
+        )
         self.assertIn("SCENE DISPLAY MEMORY objects={} groups={}", code[memory_inventory:])
 
         fetch_update = code.rindex("rotation.update_sources(")
@@ -134,6 +138,24 @@ class RuntimeModeTests(unittest.TestCase):
         self.assertLess(fetch_evict, intro_loop)
         self.assertIn("rotation.is_scheduled_active(item)", code[fetch_update:intro_loop])
         self.assertIn("prepare_intro(intro", code[intro_loop:])
+
+    def test_scene_inventory_is_opt_in_and_runtime_build_identity_is_reported(self):
+        from pathlib import Path
+
+        code = (Path(__file__).resolve().parents[1] / "code.py").read_text()
+        config = (
+            Path(__file__).resolve().parents[1]
+            / "hardware"
+            / "matrixportal"
+            / "firmware"
+            / "matrix_config.py"
+        ).read_text()
+        self.assertIn("MATRIX_SCENE_DIAGNOSTICS_ENABLED = False", config)
+        self.assertIn("if MATRIX_SCENE_DIAGNOSTICS_ENABLED and callable(memory_reporter):", code)
+        self.assertIn("MATRIX BUILD ID commit={} dirty={} source_manifest_sha256={}", code)
+        self.assertIn("doublebuffer=True preset={}", code)
+        self.assertIn("scene_diagnostics={}", code)
+        self.assertIn("rail_scene_invalidation_reason", code)
 
     def test_prebuilt_rail_entry_suppresses_gc_without_collecting(self):
         collector = FakeGarbageCollector()

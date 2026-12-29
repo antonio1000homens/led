@@ -32,6 +32,46 @@ if local:
         if not name.startswith("_"):
             setattr(settings, name, getattr(local, name))
 
+from matrix_config import (
+    MATRIX_BIT_DEPTH,
+    MATRIX_DIAGNOSTIC_COLOR_COUNTER,
+    MATRIX_EXPERIMENT_PRESET,
+    MATRIX_SCENE_DIAGNOSTICS_ENABLED,
+    MATRIX_MQTT_TEMPORARILY_DISABLED,
+    MATRIX_PRESENTATION_MODE,
+    MATRIX_RAIL_PREBUILD_EXPERIMENT,
+    MATRIX_RAIL_PREBUILD_MAX_SCENE_BYTES,
+    MATRIX_RAIL_PREBUILD_MIN_FREE_BYTES,
+    MATRIX_REFRESH_FPS,
+    MATRIX_RAIL_POST_BUILD_GC_EXPERIMENT,
+    MATRIX_STATS_INTERVAL_SECONDS,
+    MATRIX_TELEMETRY_ENABLED,
+)
+try:
+    from build_identity import (
+        MATRIX_BUILD_COMMIT,
+        MATRIX_BUILD_SOURCE_MANIFEST_SHA256,
+        MATRIX_BUILD_TREE_DIRTY,
+    )
+except ImportError:
+    MATRIX_BUILD_COMMIT = "unstaged"
+    MATRIX_BUILD_SOURCE_MANIFEST_SHA256 = "unknown"
+    MATRIX_BUILD_TREE_DIRTY = True
+
+if settings.DISPLAY_BACKEND == "matrix":
+    print(
+        "MATRIX BUILD ID commit={} dirty={} source_manifest_sha256={} "
+        "bit_depth={} width=256 height=32 doublebuffer=True preset={} "
+        "scene_diagnostics={}".format(
+            MATRIX_BUILD_COMMIT,
+            MATRIX_BUILD_TREE_DIRTY,
+            MATRIX_BUILD_SOURCE_MANIFEST_SHA256,
+            MATRIX_BIT_DEPTH,
+            MATRIX_EXPERIMENT_PRESET,
+            MATRIX_SCENE_DIAGNOSTICS_ENABLED,
+        )
+    )
+
 from wifi_startup import start_wifi
 
 start_wifi(settings)
@@ -64,18 +104,6 @@ from timer_state import (TimerState, OvenTimerState, TimerRotation,
                          accept_timer_message)
 from presentation_priority import select_presentation
 from football_screens import next_live_football_team
-from matrix_config import (
-    MATRIX_DIAGNOSTIC_COLOR_COUNTER,
-    MATRIX_MQTT_TEMPORARILY_DISABLED,
-    MATRIX_PRESENTATION_MODE,
-    MATRIX_RAIL_PREBUILD_EXPERIMENT,
-    MATRIX_RAIL_PREBUILD_MAX_SCENE_BYTES,
-    MATRIX_RAIL_PREBUILD_MIN_FREE_BYTES,
-    MATRIX_REFRESH_FPS,
-    MATRIX_RAIL_POST_BUILD_GC_EXPERIMENT,
-    MATRIX_STATS_INTERVAL_SECONDS,
-    MATRIX_TELEMETRY_ENABLED,
-)
 from diagnostic_counter import colour_at, collect as diagnostic_collect
 
 MQTT_RECONNECT_ANIMATION_DEFERRAL_SECONDS = 30
@@ -1455,7 +1483,7 @@ while True:
                 )
                 scene_display = getattr(display, "base", display)
                 memory_reporter = getattr(scene_display, "retained_display_memory", None)
-                if callable(memory_reporter):
+                if MATRIX_SCENE_DIAGNOSTICS_ENABLED and callable(memory_reporter):
                     try:
                         display_memory = memory_reporter()
                         print(
@@ -1859,11 +1887,20 @@ while True:
     if gc is not None and rail_screen and not rail_gc_suspended:
         disable = getattr(gc, "disable", None)
         enable = getattr(gc, "enable", None)
-        scene_ready = (
-            hasattr(display, "rail_scene_ready")
-            and display.rail_scene_ready(screen)
+        rail_renderer = getattr(display, "base", display)
+        invalidation_reason = getattr(
+            rail_renderer, "rail_scene_invalidation_reason", None
         )
-        cold_build = not scene_ready
+        if callable(invalidation_reason):
+            cache_mismatch_reason = invalidation_reason(screen)
+            cold_build = cache_mismatch_reason is not None
+        else:
+            scene_ready = (
+                hasattr(display, "rail_scene_ready")
+                and display.rail_scene_ready(screen)
+            )
+            cold_build = not scene_ready
+            cache_mismatch_reason = "on_demand_rebuild" if cold_build else None
         prebuilt_scene = (
             hasattr(display, "rail_scene_prebuilt")
             and display.rail_scene_prebuilt(screen)
@@ -1877,7 +1914,9 @@ while True:
             # Drop an obsolete hidden generation before the entry collection
             # or automatic-GC build so old and replacement scenes do not peak
             # together in the heap.
-            display.discard_prepared_rail_scene(reason="on_demand_rebuild")
+            display.discard_prepared_rail_scene(
+                reason=cache_mismatch_reason or "on_demand_rebuild"
+            )
         gc_entry_started = ticks_ms()
         entry_collect = not allow_build_gc and not prebuilt_scene
         try:
