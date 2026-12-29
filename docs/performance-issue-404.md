@@ -592,3 +592,15 @@ post-gap `max_poll_ms=79` as evidence that the failing poll was short. The
 current run has not repeated the gap through 04:15 UTC. A future reproduction
 needs exception text and elapsed time on the failing MQTT poll to distinguish
 broker/network timeout from other application or serial-capture causes.
+
+At 04:23:46 UTC, the live capture had advanced to 340 successful
+presentations across all 16 screen kinds, 203 successful fetches, and 155 MQTT
+summaries. The MQTT exception at 04:07:41 remains the only disconnect; there
+has been no second serial timestamp gap through this checkpoint. Rail-gap
+review now shows that all six of the 51 recorded gaps above 500 ms coincide
+with the first rail frame after a cold scene build. Those builds took
+308–501 ms, scene-ready-to-first-refresh took 356–550 ms, and the associated
+first refreshes took 24–29 ms. This ties the six largest gaps to cold rail
+transitions; the timing breakdown still does not account for every millisecond,
+and without a matched control it does not establish whether transition pacing
+regressed. The 24-hour soak remains in progress.
