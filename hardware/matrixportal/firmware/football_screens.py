@@ -14,7 +14,7 @@ def _clock_progress(value):
     """Comparable elapsed match minutes; leave provider-specific text alone."""
     if not isinstance(value, str):
         return None
-    match = re.fullmatch(r"\s*(\d{1,3})(?:\+(\d{1,2}))?['’]?\s*", value)
+    match = re.match(r"^\s*(\d{1,3})(?:\+(\d{1,2}))?['’]?\s*$", value)
     return int(match.group(1)) + int(match.group(2) or 0) if match else None
 FOOTBALL_TEAM_NAMES = {
     "sporting_cp": "Sporting CP", "millwall": "Millwall FC",
