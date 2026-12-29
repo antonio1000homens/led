@@ -389,14 +389,26 @@ eviction record, so this physical check covers startup and ordinary lifecycle
 work but not the new layout-specific branch. The schedule-aware release and
 visible-root protection are covered by deterministic tests.
 
+### Diagnostic scene follow-up (`1f9d75b`)
+
+After CI passed, commit `1f9d75b` was uploaded; all 38 application files
+passed SHA-256 readback. A 30-second serial capture has SHA-256
+`1a1832508ad2aa7ff0b488a21078952eb0bbf580ab67e4e14639f5745624a16b`. It
+reported a successful 16-screen fetch, two active MQTT screens, lifecycle
+summaries, and a maintenance collection evicting Todoist and rail. Today and
+Electricity presented with `refresh=True`, and no traceback or error marker
+appeared. Hardware diagnostic mode was not active during this capture, so the
+diagnostic release transition is covered by its deterministic test rather
+than this physical run.
+
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
   shared object identity, cache bounds, lifecycle pins/pairs, and football
   clock/score updates.
-- Full repository tests passed (897 tests), including 62 display-layout tests
+- Full repository tests passed (898 tests), including 63 display-layout tests
   and 11 matrix-runtime tests. CircuitPython compilation and staging passed;
-  CI passed on `1c9813d`.
+  CI passed on `1f9d75b`.
 - 2-bit current-master control and corrected-candidate observations are
   recorded above. Candidate-only post-GC heap values are now logged, but the
   matched post-GC comparison remains pending. The controlled identical-payload
