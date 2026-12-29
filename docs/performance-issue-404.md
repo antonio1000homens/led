@@ -307,8 +307,11 @@ disconnected. That run has no valid workload or performance measurements and
 is not an A/B result. The original board URL, `http://led.alf-broadcast.co.uk`,
 was restored and read back. The corrected candidate was then re-uploaded with
 all 38 files verified; it fetched the production API successfully with HTTP
-200 and 16 screens. The board is currently running the latest candidate at
-2-bit; see the latest capture below.
+200 and 16 screens. The deployed firmware is `1f9d75b` at 2-bit; see the
+latest completed capture below. The branch has since gained a timer cleanup
+fix that is not part of this deployed build. A read-only 24-hour serial soak
+of `1f9d75b` started on 2026-12-29 at 00:33:19 UTC and is still in progress;
+its log is local to the workstation.
 
 ### Latest candidate capture (`370f844`, candidate-only)
 
@@ -413,6 +416,17 @@ appeared. Hardware diagnostic mode was not active during this capture, so the
 diagnostic release transition is covered by its deterministic test rather
 than this physical run.
 
+### Oven preheat owner audit (`5df70a2`)
+
+A field-level owner audit found that timer eviction cleared the timer group,
+countdown, and actors but retained the oven preheat label and its comparison
+state (`_oven_preheat_current`, `_oven_preheat_target`, `_oven_preheat_stale`,
+and `_oven_preheat_text`). Commit `5df70a2` adds all five fields to the timer
+release set, and the timer-completion lifecycle test verifies they clear after
+the timer becomes inactive. The display suite and full repository suite pass;
+CI passes on this head. This code is not in the deployed `1f9d75b` firmware,
+which remains under the read-only 24-hour soak above.
+
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
@@ -420,11 +434,12 @@ than this physical run.
   clock/score updates.
 - Full repository tests passed (898 tests), including 63 display-layout tests
   and 11 matrix-runtime tests. CircuitPython compilation and staging passed;
-  CI passed on `1f9d75b`.
+  CI passed on `5df70a2`.
 - 2-bit current-master control and corrected-candidate observations are
   recorded above. Candidate-only post-GC heap values are now logged, but the
   matched post-GC comparison remains pending. The controlled identical-payload
-  A/B, candidate follow-up visual review, mixed-screen soak, and 24-hour soak
-  also remain pending. The earlier corrected-candidate visual review was
+  A/B, candidate follow-up visual review, and mixed-screen soak remain pending.
+  The 24-hour soak of deployed `1f9d75b` is in progress. The earlier
+  corrected-candidate visual review was
   positive but predates `68372d7`; a fresh check of the Today animation and
   current visuals is pending.
