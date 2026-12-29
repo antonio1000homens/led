@@ -943,3 +943,14 @@ bytes, and coincided with a 322 ms gap. Rail pacing totals 179 gaps above
 200 ms, twenty-two above 500 ms, and seventeen above 1,000 ms; the maximum
 remains 1,400 ms. No error markers appeared. These candidate-only events do
 not establish regression without the pending matched physical A/B.
+
+Follow-up at 07:17:13 UTC: the live capture had 694 successful presentations,
+424 successful fetches, and 328 MQTT poll summaries. A ninth critical-heap
+collection during rail motion occurred at 07:15:25; it took 128 ms, raised
+free heap from 190,960 to 1,168,128 bytes, and coincided with a 318 ms frame
+gap. Three additional rail gaps of 202, 233, and 328 ms were recorded from
+07:15:08 to 07:15:32; no new gap exceeded 500 ms. The 07:16:58 maintenance
+sample had 15 eligible screens, no evictions, and reclaimed 69,808 bytes in
+152 ms. Rail pacing totals 183 gaps above 200 ms, twenty-two above 500 ms,
+and seventeen above 1,000 ms (1,400 ms maximum). This remains candidate-only
+evidence pending matched physical A/B.
