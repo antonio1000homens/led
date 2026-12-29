@@ -867,3 +867,12 @@ plus gap and two active-motion critical-heap collections are described above.
 No `Traceback`, `ERROR`, or `FAIL` marker appeared through this checkpoint.
 The 24-hour soak continues; matched physical A/B remains pending per owner
 instruction.
+
+Follow-up at 06:47:51 UTC: the capture remained live with 636 successful
+presentations, 388 successful fetches, and 299 MQTT poll summaries. A third
+critical-heap collection during rail motion occurred at 06:44:10; it took
+128 ms, raised free heap from 194,512 to 1,163,632 bytes, and coincided with a
+316 ms frame gap. Rail-gap totals remained 159 above 200 ms, nineteen above
+500 ms, and fourteen above 1,000 ms since the five-hour checkpoint. No error
+markers were present. This remains candidate-only evidence pending matched
+control and completion of the 24-hour soak.
