@@ -1286,3 +1286,17 @@ remain 259 gaps above 200 ms, 34 above 500 ms, and 28 above 1,000 ms; no new
 rail gap was recorded after 09:21:34. No Traceback, ERROR, or FAIL markers
 appeared. This is another candidate-only transient-memory observation, not
 the matched retained-heap comparison; matched A/B remains pending.
+
+Follow-up at 09:31:46 UTC: the capture had 963 successful presentations,
+597 successful fetches, and 462 MQTT poll summaries. Another cold rail build
+at 09:30:09 took 534 ms and dropped free heap by 229,312 bytes; first refresh
+began after 583 ms and took 30 ms. The following frame gap was 1,079 ms.
+Critical-heap collections during rail motion at 09:30:29 (128 ms, 192,832 to
+1,165,504 bytes free) and 09:30:55 (127 ms, 196,192 to 1,165,504 bytes free)
+were 26 seconds apart and coincided with 321 ms and 316 ms frame gaps.
+Across 35 cold builds, duration ranged 308–908 ms (median 546 ms, mean 570
+ms); first-refresh latency ranged 356–956 ms (median 595 ms). Across 664
+maintenance collections, post-GC free heap ranged 1,051,504–1,198,352 bytes
+(median 1,158,960; latest 1,157,280). Rail totals are 266 gaps above 200 ms,
+35 above 500 ms, and 29 above 1,000 ms (1,400 ms maximum). No Traceback,
+ERROR, or FAIL markers appeared. Candidate-only; matched A/B remains pending.
