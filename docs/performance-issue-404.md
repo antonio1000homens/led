@@ -719,3 +719,14 @@ reports from 01:46:53 through 05:15:19, retained-owner count was 14 in 62 and
 increase in the reported eviction total or inventory range so far, but the
 candidate-only run is not a matched retained-heap comparison and is not yet a
 24-hour repeated-cycle result.
+
+At 05:23:08 UTC, the live capture had 463 successful presentations across all
+16 screen kinds, 279 successful fetches, and 214 MQTT poll summaries. A sixth
+rail gap above one second occurred at 05:22:08 (1,099 ms) after a 603 ms cold
+build with a 278,464-byte heap drop; scene-ready-to-first-refresh was 652 ms
+and refresh itself was 29 ms. Six active-frame gaps of 217–320 ms followed.
+Rail pacing now totals 98 gaps above 200 ms, eleven above 500 ms, and six
+above 1,000 ms. All six one-second-plus gaps so far follow cold builds. The
+latest build's larger heap drop and longer first-present path strengthen the
+need for matched control data; this candidate-only capture does not prove
+regression. The 24-hour soak remains in progress.
