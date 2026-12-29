@@ -707,3 +707,15 @@ above 1,000 ms. Six further 232–316 ms active-frame gaps followed the
 adds the same pattern of a one-second cold transition followed by several
 shorter active-frame gaps. This remains candidate-only evidence pending a
 matched control comparison.
+
+At 05:16:58 UTC, the 2-bit soak was still live. Across 302 post-GC inventory
+records from 01:46:05 through 05:15:05, display-object counts ranged from
+1,125 to 1,256 and bitmap payload bytes from 33,568 to 41,264; the variation
+tracks scene state and is not by itself a retained-byte measurement. The 302
+post-GC heap records ranged from 1,051,504 to 1,198,352 free bytes, 6,272 to
+987,520 reclaimed bytes, and 117–158 ms collection time. Across 145 lifecycle
+reports from 01:46:53 through 05:15:19, retained-owner count was 14 in 62 and
+15 in 83; cumulative evictions remained 12 in every report. This shows no
+increase in the reported eviction total or inventory range so far, but the
+candidate-only run is not a matched retained-heap comparison and is not yet a
+24-hour repeated-cycle result.
