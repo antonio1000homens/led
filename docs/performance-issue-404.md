@@ -482,22 +482,23 @@ UTC in `/tmp/led-404-candidate-24h-serial.log` and is still running. The prior
 `1f9d75b` capture remains a 63-minute partial run, not the current candidate's
 soak. Matched A/B and owner visual confirmation remain pending.
 
-At the 02:04:06 UTC checkpoint (about eighteen minutes into the current-candidate
+At the 02:08:27 UTC checkpoint (about twenty-three minutes into the current-candidate
 soak), maintenance records reported 15 eligible screens and `evicted=none`;
 fetches continued to return HTTP 200 and the MQTT poll summaries reported zero
 connection failures. The object inventory rose from 1,131 to
-1,149 during scene warm-up, then held at 1,149 objects (109 Groups, 69 Labels,
-709 TileGrids, 133 Bitmaps, 129 Palettes) with 38,076 Bitmap payload bytes for
-thirteen consecutive post-GC records from 01:54:14 through 02:04:06 UTC.
-Collection took 143–146 ms in those records; post-GC free heap ranged from
-1,176,832 to 1,195,392 bytes. During a weather screen, the heap trace briefly
-reported 269,456 free bytes and the screen ended at 540,352 bytes free; the next
-maintenance GC reclaimed 103,296 bytes and returned free heap to 1,192,224 bytes
-without an inventory change. A later GC reclaimed 264,128 bytes and returned
-free heap to 1,192,112 bytes, again with the same inventory. No `Traceback`,
-`ERROR`, or `FAIL` marker has appeared in this capture. This is still a short
-soak, not evidence of 24-hour stability or a matched heap improvement; the run
-remains in progress.
+1,149 during scene warm-up. Of twenty post-GC inventories from 01:54:14 through
+02:08:27 UTC, nineteen reported 1,149 objects and one reported 1,175 at
+02:07:06. The next three were back at 1,149, with a changed composition: 110
+Groups, 70 Labels, 703 TileGrids, 136 Bitmaps, and 130 Palettes; Bitmap payload
+was 38,160 bytes. Earlier 1,149-object records had different per-type counts
+and payload, so the short run does not establish an invariant inventory during
+rotation. Collection took 143–150 ms; post-GC free heap ranged from 1,176,176
+to 1,195,392 bytes. Heap traces briefly reported 269,456 and 252,048 free bytes
+during screen activity. Subsequent maintenance collections reclaimed 103,296
+and 730,976 bytes, returning free heap to 1,192,224 and 1,191,888 bytes
+respectively. No `Traceback`, `ERROR`, or `FAIL` marker has appeared in this
+capture. This is still a short soak, not evidence of 24-hour stability or a
+matched heap improvement; the run remains in progress.
 
 ## Verification state
 
