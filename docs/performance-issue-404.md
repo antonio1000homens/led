@@ -1033,9 +1033,8 @@ control.
 At 08:08:15 UTC, the capture had 796 successful screen presentations, 488
 successful fetches, and 379 MQTT poll summaries. Across 542 maintenance
 collections since 01:46:04, post-GC free heap ranged from 1,051,504 to
-1,198,352 bytes (median 1,161,256); this candidate-only repeated-cycle sample
-shows no downward drift in the observed post-GC range. It does not replace an
-identical-workload baseline. Rail pacing totals 214 gaps above 200 ms, 27
+1,198,352 bytes (median 1,161,256). This candidate-only repeated-cycle sample
+does not replace an identical-workload baseline. Rail pacing totals 214 gaps above 200 ms, 27
 above 500 ms, and 21 above 1,000 ms, with a 1,400 ms maximum. The latest
 one-second-plus gap was 1,077 ms at 08:07:04 after a cold rail rebuild; the
 rebuild took 585 ms and dropped free heap by 265,392 bytes, scene-ready-to-first
@@ -1045,3 +1044,14 @@ gaps. The latest display inventory was 1,232 objects
 and 41,740 bitmap payload bytes. No error markers appeared. These candidate
 measurements do not establish a regression or improvement without matched
 physical control.
+
+At 08:11:12 UTC, the same capture had 801 successful screen presentations,
+493 successful fetches, and 382 MQTT poll summaries. The post-GC heap sample
+grew to 549 collections; its overall median was 1,161,072 bytes. Hourly
+medians since capture start were 1,188,672, 1,177,144, 1,162,568, 1,157,600,
+1,157,376, 1,153,040, and 1,152,104 bytes (the last is a partial hour). The
+linear trend across all samples is about -6,003 bytes/hour. This is a modest
+candidate-only decline that needs continued observation; screen mix and
+warm-up variation prevent attributing it to retained-scene growth. The
+matched workload comparison remains pending. Rail totals and maximum were
+unchanged since 08:08:15, and no error markers appeared.
