@@ -728,7 +728,13 @@ class DisplayLayoutTests(unittest.TestCase):
         display.display = types.SimpleNamespace(root_group=None)
         timer_group = object()
         timer_bitmap = object()
+        multi_timer_group = object()
+        multi_timer_bitmap = object()
         display._timer_group = timer_group
+        display._multi_timer_group = multi_timer_group
+        display._multi_timer_bitmap = multi_timer_bitmap
+        display._multi_timer_key = 3
+        display._multi_timer_cache = [object(), None, object()]
         display._timer_scene_key = ("kitchen", "timer-1")
         display._timer_clock_bitmap = timer_bitmap
         display._timer_actor_frames = [object(), object()]
@@ -747,6 +753,8 @@ class DisplayLayoutTests(unittest.TestCase):
 
         self.assertNotIn("alexa_timer", evicted_while_active)
         self.assertIs(display._timer_group, timer_group)
+        self.assertIs(display._multi_timer_group, multi_timer_group)
+        self.assertIn(multi_timer_group, display._retained_scene_groups())
         self.assertIs(display._timer_clock_bitmap, timer_bitmap)
         self.assertEqual(len(display._timer_actor_frames), 2)
 
@@ -754,6 +762,10 @@ class DisplayLayoutTests(unittest.TestCase):
 
         self.assertIn("alexa_timer", evicted_after_completion)
         self.assertIsNone(display._timer_group)
+        self.assertIsNone(display._multi_timer_group)
+        self.assertIsNone(display._multi_timer_bitmap)
+        self.assertIsNone(display._multi_timer_key)
+        self.assertEqual(display._multi_timer_cache, [])
         self.assertIsNone(display._timer_scene_key)
         self.assertIsNone(display._timer_clock_bitmap)
         self.assertEqual(display._timer_actor_frames, [])

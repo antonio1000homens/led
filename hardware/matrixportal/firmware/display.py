@@ -5644,7 +5644,8 @@ class MatrixDisplay:
             "_football_group", "_football_event_group", "_rail_group",
             "_steam_train_group", "_bus_intro_group", "_christmas_group",
             "_christmas_intro_group", "_scouts_intro_group", "_scouts_events_group",
-            "_sun_group", "_bin_group", "_timer_group", "_hp_printer_group",
+            "_sun_group", "_bin_group", "_timer_group", "_multi_timer_group",
+            "_hp_printer_group",
             "_electricity_group",
         ):
             owner = getattr(self, name, None)
@@ -5964,7 +5965,8 @@ class MatrixDisplay:
             "_timer_accents[]", "_timer_markers_eaten", "_timer_pose", "_timer_pending_label",
             "_timer_pending_color", "_oven_waves", "_oven_preheat_current",
             "_oven_preheat_target", "_oven_preheat_stale", "_oven_preheat_text",
-            "_oven_preheat_label",
+            "_oven_preheat_label", "_multi_timer_group", "_multi_timer_bitmap",
+            "_multi_timer_key", "_multi_timer_cache[]",
         )):
             evicted.append("alexa_timer")
 
