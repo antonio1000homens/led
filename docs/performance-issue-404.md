@@ -834,3 +834,17 @@ presentations, 376 successful fetches, and 290 MQTT poll summaries; rail-gap
 totals were unchanged from the previous checkpoint. Matching object/payload
 counts are only a short-window observation, not a matched retained-heap
 comparison or proof of 24-hour stability.
+
+At 06:43:58 UTC (4h58m into the candidate soak), totals were 628 successful
+presentations, 382 successful fetches, and 295 MQTT poll summaries. Rail
+pacing had reached 159 gaps above 200 ms, nineteen above 500 ms, and fourteen
+above 1,000 ms; the maximum remained 1,400 ms. A fourteenth one-second-plus
+gap occurred at 06:43:03 (1,143 ms), following a 650 ms cold build with a
+312,784-byte heap drop; scene-ready-to-first-refresh was 699 ms and refresh
+took 28 ms. At 06:43:20 and 06:43:46, critical-heap collections during active
+rail motion each took 128 ms and coincided with 321 ms frame gaps. The
+collections raised free heap from 194,704 to 1,163,776 bytes and from 191,248
+to 1,163,776 bytes, respectively. These candidate-only cold-build and
+active-motion observations warrant matched control evidence before attributing
+regression; the matched physical A/B remains pending. No `Traceback`, `ERROR`,
+or `FAIL` marker had appeared in the capture through this checkpoint.
