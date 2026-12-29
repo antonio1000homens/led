@@ -1409,13 +1409,14 @@ After #408 validation, restore #407 from this worktree's branch
 ```sh
 cd /home/windsor/github/.worktrees/led-issue-404
 python3 scripts/upload-firmware-wifi.py \
-  --host http://192.168.8.88 \
+  --host "$BOARD_HOST" \
   --password-stdin \
   --pause-before-upload \
   --resume-after-upload
 ```
 
-Supply the Web Workflow password through stdin. The staging allowlist does
-not include `settings_local.py`, so the verified board-local 2-bit/B8 setting
-is preserved. PR #407 remains draft; matched 2-bit memory/performance,
+Set `BOARD_HOST` to the assigned board LAN host and supply the Web Workflow
+password through stdin. The staging allowlist does not include
+`settings_local.py`, so the verified board-local 2-bit/B8 setting is
+preserved. PR #407 remains draft; matched 2-bit memory/performance,
 visual-parity, and combined #408/#407 regression gates remain open.
