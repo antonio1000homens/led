@@ -482,28 +482,28 @@ UTC in `/tmp/led-404-candidate-24h-serial.log` and is still running. The prior
 `1f9d75b` capture remains a 63-minute partial run, not the current candidate's
 soak. Matched A/B and owner visual confirmation remain pending.
 
-At the one-hour checkpoint, the current-candidate soak had run from 01:45:46
-through 02:45:46 UTC and remained active. At the 02:46:07 inventory record,
-maintenance logged 15 eligible screens and `evicted=none`; HTTP fetches were
-still returning 200 and MQTT summaries reported zero connection failures. Of
-81 post-GC inventories from 01:54:14 through 02:46:07 UTC, 63 reported 1,149
-objects, 16 reported 1,125, one reported 1,175 at 02:07:06, and one reported
-1,151 at 02:16:07. The latest five had three inventories at 1,149 and two at
-1,125. The latest 1,125 state had 109 Groups, 69 Labels, 683 TileGrids, 135
-Bitmaps, 129 Palettes, and 38,132 Bitmap payload bytes. The 1,149 state
-continued to appear with two component mixes: 109 Groups, 69 Labels, 709
-TileGrids, 133 Bitmaps, 129 Palettes, and 38,076 payload bytes; or 110 Groups,
-70 Labels, 703 TileGrids, 136 Bitmaps, 130 Palettes, and 38,160 payload bytes.
-The run shows multiple inventory states during mixed rotation, not one
-invariant inventory. Across these post-GC records, collection took 143–151 ms
-and free heap ranged from 1,170,704 to 1,198,352 bytes. Heap traces briefly
-reported 269,456 and 252,048 free bytes during screen activity. Maintenance
-collections reclaimed 103,296 and 730,976 bytes, returning free heap to
-1,192,224 and 1,191,888 bytes respectively; a football collection recovered
-from 164,800 to 1,192,064 free bytes. By 02:46:10 UTC, the capture had 139
-successful screen presentations and 82 successful fetches. No `Traceback`,
-`ERROR`, or `FAIL` marker had appeared. This one-hour sample is not evidence
-of 24-hour stability or matched heap improvement; the run continues.
+At the 02:50:28 UTC inventory checkpoint, the current-candidate soak had run
+for about sixty-five minutes and remained active. Maintenance records reported
+15 eligible screens and `evicted=none`. Fetches continued to return HTTP 200
+and MQTT poll summaries reported zero connection failures. Of 86 post-GC
+inventories from 01:54:14 through 02:50:28 UTC, 68 reported 1,149 objects, 16
+reported 1,125, one reported 1,175 at 02:07:06, and one reported 1,151 at
+02:16:07. The latest five inventories all reported 1,149 objects. Their
+component mix changed once: four had 109 Groups, 69 Labels, 709 TileGrids, 133
+Bitmaps, 129 Palettes, and 38,076 Bitmap payload bytes; the latest had 110
+Groups, 70 Labels, 703 TileGrids, 136 Bitmaps, 130 Palettes, and 38,160 bytes.
+The 1,125 state had 109 Groups, 69 Labels, 683 TileGrids, 135 Bitmaps, 129
+Palettes, and 38,132 payload bytes. This run shows multiple inventory states
+during mixed rotation, with repeated returns to 1,149. Across these post-GC
+records, collection took 143–151 ms and free heap ranged from 1,170,704 to
+1,198,352 bytes. Heap traces briefly reported 269,456 and 252,048 free bytes
+during screen activity. Maintenance collections reclaimed 103,296 and 730,976
+bytes, returning free heap to 1,192,224 and 1,191,888 bytes respectively; a
+football collection recovered from 164,800 to 1,192,064 free bytes. By
+02:50:46 UTC, the capture had 151 successful screen presentations and 88
+successful fetches. No `Traceback`, `ERROR`, or `FAIL` marker had appeared.
+This is still not evidence of 24-hour stability or matched heap improvement;
+the run continues.
 
 ## Verification state
 
