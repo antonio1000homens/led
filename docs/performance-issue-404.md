@@ -885,3 +885,12 @@ gap. Cumulative rail pacing is now 166 gaps above 200 ms, twenty above
 500 ms, and fifteen above 1,000 ms; the maximum remains 1,400 ms. No error
 markers were present. Matched control remains pending, so this candidate-only
 event does not establish regression.
+
+Follow-up at 06:56:11 UTC: the capture remained live with 650 successful
+presentations, 398 successful fetches, and 307 MQTT poll summaries. A fifth
+critical-heap collection during rail motion occurred at 06:54:54, 26 seconds
+after the prior collection; it took 128 ms, raised free heap from 193,408 to
+1,160,176 bytes, and was followed by a 271 ms frame gap at 06:54:57. Rail
+pacing now totals 167 gaps above 200 ms, twenty above 500 ms, and fifteen
+above 1,000 ms; maximum remains 1,400 ms. No error markers were present. The
+matched physical A/B remains pending, so this is candidate-only evidence.
