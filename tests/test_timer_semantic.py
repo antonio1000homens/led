@@ -213,6 +213,65 @@ class SemanticTimerTests(unittest.TestCase):
         self.assertEqual(json.loads(simulator[glyph_start:glyph_end]),
                          {key: list(value) for key, value in CAPTION_GLYPHS.items()})
 
+    def test_legacy_caption_clears_caterpillar_top_row_in_renderer_and_simulator(self):
+        # Keep the compact 3x5 cell, with its fifth row blank because the
+        # legacy 28x14 caterpillar is bottom-aligned at y=4 on the 32-row panel.
+        self.assertTrue(all(rows[4] == "000" for rows in CAPTION_GLYPHS.values()))
+        allocated = []
+        class Bitmap:
+            def __init__(self, width, height, count):
+                self.width, self.height, self.values = width, height, {}
+                allocated.append(self)
+            def __setitem__(self, key, value):
+                self.values[key] = value
+            def fill(self, value):
+                self.values.clear()
+        class Palette(list):
+            def __init__(self, count):
+                super().__init__([0] * count)
+            def make_transparent(self, index):
+                pass
+        class Grid:
+            def __init__(self, bitmap, pixel_shader, x=0, y=0):
+                self.bitmap, self.pixel_shader = bitmap, pixel_shader
+                self.x, self.y = x, y
+        fake = types.SimpleNamespace(Group=list, Bitmap=Bitmap,
+                                     Palette=Palette, TileGrid=Grid)
+        with patch.dict(sys.modules, {"displayio": fake}):
+            from display import MatrixDisplay
+            renderer = MatrixDisplay.__new__(MatrixDisplay)
+            renderer.display = types.SimpleNamespace(root_group=None)
+            renderer._present = lambda group: setattr(renderer.display, "root_group", group)
+            renderer._refresh = lambda *_args: True
+            renderer.font = object()
+            renderer.label_type = lambda *_args, **kwargs: types.SimpleNamespace(**kwargs)
+            renderer._show_alexa_timer({
+                "kind": "alexa_timer", "timer_id": "legacy", "label": "Brush teeth",
+                "theme": "caterpillar", "state": "running", "progress": .5,
+                "remaining_seconds": 60,
+            }, 0)
+            caption = next(tile for tile in renderer.display.root_group
+                           if isinstance(tile, Grid) and tile.bitmap.height == 5)
+            actor = renderer._timer_actor_frames[0]
+            self.assertEqual((actor.bitmap.width, actor.bitmap.height, actor.y), (56, 28, 4))
+            self.assertEqual(caption.y, 0)
+            self.assertTrue(caption.bitmap.values)
+            self.assertLess(max(y for _, y in caption.bitmap.values), actor.y)
+
+        simulator = (ROOT / "simulator/index.html").read_text()
+        glyph_start = simulator.index("const TIMER_CAPTION_GLYPHS=") + len("const TIMER_CAPTION_GLYPHS=")
+        glyph_end = simulator.index(";", glyph_start)
+        self.assertTrue(all(rows[4] == "000" for rows in
+                            json.loads(simulator[glyph_start:glyph_end]).values()))
+        start = simulator.index("const ALEXA_ACTOR_SOURCE_SIZES")
+        end = simulator.index("const ALEXA_TIMER_FONT", start)
+        geometry = simulator[start:end] + """
+process.stdout.write(JSON.stringify(alexaTimerActorPosition('caterpillar',195,100)));
+"""
+        result = subprocess.run(["node", "-e", geometry], capture_output=True,
+                                text=True, check=True)
+        self.assertEqual(json.loads(result.stdout)[1], 4)
+
     def test_simulator_preview_has_pending_midpoint_and_completion_for_all_themes(self):
         simulator = (ROOT / "simulator/index.html").read_text()
         start = simulator.index("function alexaTimerThemePreviewScreens(device)")
