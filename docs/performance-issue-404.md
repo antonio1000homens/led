@@ -766,3 +766,14 @@ and refresh took 31 ms. Rail pacing now contains 100 gaps above 200 ms, twelve
 above 500 ms, and seven above 1,000 ms. The gap again coincided with a cold
 build; matched control is still required to determine whether the cold-path
 latency regressed. The 24-hour candidate soak continues.
+
+At 05:53:53 UTC, the candidate capture remained live at 4h08m, with 525
+successful presentations, 318 successful fetches, and 245 MQTT poll summaries.
+A ninth one-second-plus rail gap was recorded at 05:52:59: 1,214 ms after a
+721 ms cold build with a 367,024-byte heap drop; scene-ready-to-first-refresh
+was 770 ms and refresh took 28 ms. Rail pacing now totals 118 gaps above
+200 ms, fourteen above 500 ms, and nine above 1,000 ms. All nine
+one-second-plus gaps so far followed cold builds. This additional cold-path
+stall and large allocation drop strengthen the need for matched control; the
+candidate-only evidence does not establish regression. The 24-hour soak
+continues.
