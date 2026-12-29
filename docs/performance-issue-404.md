@@ -1234,3 +1234,31 @@ maintenance collections, post-GC free heap ranged 1,051,504–1,198,352 bytes
 (median 1,159,520; latest 1,151,008). Rail totals remain 247 gaps above
 200 ms, 32 above 500 ms, and 26 above 1,000 ms (1,400 ms maximum). No error
 markers appeared. Candidate-only; matched control remains pending.
+
+At 09:21:43 UTC, the 2-bit candidate-only capture had 942 successful screen
+presentations across all 16 configured screen kinds, 585 successful HTTP
+fetches, and 452 MQTT poll summaries. The sample includes the paired rail,
+bus, Scouts, and HP printer flash paths. One MQTT disconnect was logged at
+04:07:41 (`MMQTTException`); the board resubscribed at 04:07:44. MQTT poll
+summaries report zero connection failures. This establishes recovery in this
+capture, not the cause or whether messages were missed. Two timer snapshots
+were rejected as out of order at 04:07:42; no causal relationship is assumed.
+
+A cold rail build at 09:20:39 took 600 ms and reduced free heap by 275,632
+bytes (1,175,504 to 899,872). The first refresh began 649 ms after build
+start and took 30 ms; the frame gap at 09:20:40 was 1,095 ms. Across 34 cold
+rail builds, duration ranged 308–908 ms (median 565.5 ms, mean 571 ms); the
+first-refresh latency ranged 356–956 ms (median 614.5 ms). A critical-heap
+collection during rail motion at 09:20:59 took 127 ms (194,048 to 1,166,384
+bytes free) and coincided with a 322 ms frame gap. Another at 09:21:24 took
+127 ms (191,872 to 1,164,992 bytes free) and coincided with a 317 ms gap, 25
+seconds later. Across 649 maintenance collections, post-GC free heap ranged
+1,051,504–1,198,352 bytes (median 1,159,184; latest 1,158,864). Display
+object counts ranged 1,125–1,277 and Bitmap payload ranged 33,568–43,168
+bytes; the latest sample was 1,232 objects and 42,408 payload bytes. Rail
+totals are 259 gaps above 200 ms, 34 above 500 ms, and 28 above 1,000 ms
+(1,400 ms maximum). No traceback, ERROR, or FAIL markers appeared. This is
+candidate-only soak evidence: it verifies mixed-screen runtime coverage and
+records the recurring cold-build and motion-GC pauses, but does not establish
+improvement or regression without the matched control. Matched A/B remains
+pending per owner instruction.
