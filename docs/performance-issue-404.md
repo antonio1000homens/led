@@ -903,3 +903,14 @@ start. The capture had 665 successful presentations, 405 successful fetches,
 and 313 MQTT poll summaries; rail-gap totals remained 167 >200 ms, twenty
 >500 ms, and fifteen >1,000 ms. This is a candidate-only sample, not a matched
 retained-heap comparison.
+
+At 07:04:41 UTC, the live capture had 670 successful presentations, 408
+successful fetches, and 315 MQTT poll summaries. A sixteenth one-second-plus
+gap occurred at 07:04:24 (1,194 ms) after a 675 ms cold rail build with a
+334,272-byte heap drop; scene-ready-to-first-refresh was 724 ms and refresh
+took 30 ms. At 07:04:39, a sixth critical-heap collection during rail motion
+took 126 ms, raised free heap from 194,432 to 1,158,064 bytes, and coincided
+with a 317 ms gap. Rail pacing totals 169 gaps above 200 ms, twenty-one above
+500 ms, and sixteen above 1,000 ms; maximum remains 1,400 ms. No error markers
+were present. These candidate-only events reinforce that matched control is
+needed to attribute regressions; the physical A/B remains pending.
