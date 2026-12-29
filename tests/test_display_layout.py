@@ -692,6 +692,32 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIsNone(display._flash_motion)
         self.assertIsNone(display._flash_key)
 
+    def test_repeated_flash_scene_cycles_do_not_accumulate_scene_owners(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        for cycle in range(20):
+            group = object()
+            display._flash_group = group
+            display._flash_motion = object()
+            display._flash_key = ("message-{}".format(cycle),)
+
+            active = display.evict_inactive_scenes([{"kind": "flash"}])
+            self.assertNotIn("flash", active)
+            self.assertIn(id(group), display._scene_lifecycle_owner_ids)
+
+            display.display.root_group = group
+            visible = display.evict_inactive_scenes([])
+            self.assertNotIn("flash", visible)
+            self.assertIs(display._flash_group, group)
+
+            display.display.root_group = object()
+            expired = display.evict_inactive_scenes([])
+            self.assertIn("flash", expired)
+            self.assertIsNone(display._flash_group)
+            self.assertNotIn(id(group), display._scene_lifecycle_owner_ids)
+
     def test_hp_printer_scene_stays_pinned_then_releases_after_screen_inactive(self):
         display = object.__new__(led_display.MatrixDisplay)
         display.display = types.SimpleNamespace(root_group=None)
