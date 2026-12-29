@@ -105,57 +105,59 @@ class SemanticTimerTests(unittest.TestCase):
         sys.modules.setdefault("board", types.SimpleNamespace(GP0=0))
         with patch.dict(sys.modules, {"displayio": fake}):
             from display import MatrixDisplay
-            for theme in SEMANTIC_THEMES:
-                with self.subTest(theme=theme):
-                    renderer = MatrixDisplay.__new__(MatrixDisplay)
-                    renderer.display = types.SimpleNamespace(root_group=None)
-                    renderer._present = lambda group: setattr(renderer.display, "root_group", group)
-                    renderer._refresh = lambda *_args: True
-                    renderer.font = object()
-                    renderer.label_type = lambda *_args, **kwargs: types.SimpleNamespace(**kwargs)
-                    screen = {"kind": "alexa_timer", "timer_id": "abc",
-                              "device": "living-room-alexa",
-                              "theme_status": "pending", "remaining_seconds": 120,
-                              "state": "running", "progress": 0.0}
-                    renderer._show_alexa_timer(screen, 0)
-                    self.assertFalse(renderer._timer_actor_frames)
-                    self.assertIsNotNone(renderer._timer_pending_label)
-                    self.assertEqual(renderer._timer_clock_grid.x, 195)
-                    screen.update(theme_status="ready", theme=theme,
-                                  remaining_seconds=60, progress=.5)
-                    renderer._show_alexa_timer(screen, 1)
-                    self.assertEqual(renderer._timer_pending_label, None)
-                    self.assertEqual(len(renderer._timer_actor_frames), 1)
-                    self.assertEqual(sum(tile.x == -20
-                                         for tile in renderer._timer_markers), 5)
-                    marker_color = renderer._timer_markers[0].pixel_shader[1]
-                    self.assertEqual(marker_color, 0xFFFF00)
-                    actor = renderer._timer_actor_frames[0]
-                    self.assertEqual((actor.x, actor.y),
-                                     semantic_character_position(theme, 195, .5))
-                    ready_group = renderer.display.root_group
-                    bitmap_count = len(allocated_bitmaps)
-                    previous_x = actor.x
-                    screen.update(remaining_seconds=50, progress=.8)
-                    renderer._show_alexa_timer(screen, 1.1)
-                    self.assertIs(renderer.display.root_group, ready_group)
-                    self.assertEqual(len(allocated_bitmaps), bitmap_count)
-                    self.assertGreater(renderer._timer_actor_frames[0].x, previous_x)
-                    dx, dy = destination_position(theme, 195)
-                    destination_tiles = [item for item in renderer.display.root_group
-                                         if isinstance(item, Grid) and item.x == dx and item.y == dy]
-                    self.assertTrue(destination_tiles)
-                    self.assertFalse(any(isinstance(item, Grid)
-                        and (item.bitmap.width, item.bitmap.height) == (194, 32)
-                        for item in renderer.display.root_group))
-                    ready_group = renderer.display.root_group
-                    screen.update(state="complete", remaining_seconds=0,
-                                  progress=1.0, completion_elapsed_seconds=0)
-                    renderer._show_alexa_timer(screen, 0)
-                    self.assertIsNot(renderer.display.root_group, ready_group)
-                    self.assertTrue(any(isinstance(item, Grid) and
-                        (item.bitmap.width, item.bitmap.height) == (194, 32)
-                        for item in renderer.display.root_group))
+            for bit_depth in (1, 2):
+                for theme in SEMANTIC_THEMES:
+                    with self.subTest(theme=theme, bit_depth=bit_depth), \
+                            patch("display.MATRIX_BIT_DEPTH", bit_depth):
+                        renderer = MatrixDisplay.__new__(MatrixDisplay)
+                        renderer.display = types.SimpleNamespace(root_group=None)
+                        renderer._present = lambda group: setattr(renderer.display, "root_group", group)
+                        renderer._refresh = lambda *_args: True
+                        renderer.font = object()
+                        renderer.label_type = lambda *_args, **kwargs: types.SimpleNamespace(**kwargs)
+                        screen = {"kind": "alexa_timer", "timer_id": "abc",
+                                  "device": "living-room-alexa",
+                                  "theme_status": "pending", "remaining_seconds": 120,
+                                  "state": "running", "progress": 0.0}
+                        renderer._show_alexa_timer(screen, 0)
+                        self.assertFalse(renderer._timer_actor_frames)
+                        self.assertIsNotNone(renderer._timer_pending_label)
+                        self.assertEqual(renderer._timer_clock_grid.x, 195)
+                        screen.update(theme_status="ready", theme=theme,
+                                      remaining_seconds=60, progress=.5)
+                        renderer._show_alexa_timer(screen, 1)
+                        self.assertEqual(renderer._timer_pending_label, None)
+                        self.assertEqual(len(renderer._timer_actor_frames), 1)
+                        self.assertEqual(sum(tile.x == -20
+                                             for tile in renderer._timer_markers), 5)
+                        marker_color = renderer._timer_markers[0].pixel_shader[1]
+                        self.assertEqual(marker_color, 0xFFFF00)
+                        actor = renderer._timer_actor_frames[0]
+                        self.assertEqual((actor.x, actor.y),
+                                         semantic_character_position(theme, 195, .5))
+                        ready_group = renderer.display.root_group
+                        bitmap_count = len(allocated_bitmaps)
+                        previous_x = actor.x
+                        screen.update(remaining_seconds=50, progress=.8)
+                        renderer._show_alexa_timer(screen, 1.1)
+                        self.assertIs(renderer.display.root_group, ready_group)
+                        self.assertEqual(len(allocated_bitmaps), bitmap_count)
+                        self.assertGreater(renderer._timer_actor_frames[0].x, previous_x)
+                        dx, dy = destination_position(theme, 195)
+                        destination_tiles = [item for item in renderer.display.root_group
+                                             if isinstance(item, Grid) and item.x == dx and item.y == dy]
+                        self.assertTrue(destination_tiles)
+                        self.assertFalse(any(isinstance(item, Grid)
+                            and (item.bitmap.width, item.bitmap.height) == (194, 32)
+                            for item in renderer.display.root_group))
+                        ready_group = renderer.display.root_group
+                        screen.update(state="complete", remaining_seconds=0,
+                                      progress=1.0, completion_elapsed_seconds=0)
+                        renderer._show_alexa_timer(screen, 0)
+                        self.assertIsNot(renderer.display.root_group, ready_group)
+                        self.assertTrue(any(isinstance(item, Grid) and
+                            (item.bitmap.width, item.bitmap.height) == (194, 32)
+                            for item in renderer.display.root_group))
 
     def test_software_fallback_completion_and_pending_stale_marker(self):
         # Exercise both early-return branches; completion must initialize
