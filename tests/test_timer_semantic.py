@@ -49,6 +49,7 @@ class SemanticTimerTests(unittest.TestCase):
                 clock_x = clock_layout(text)[0]
                 dx, dy = destination_position(theme, clock_x)
                 dest_rows = DESTINATION_ROWS[theme]
+                self.assertTrue(all(len(row) == len(dest_rows[0]) for row in dest_rows))
                 width, height = len(dest_rows[0]) * 2, len(dest_rows) * 2
                 self.assertLessEqual(dx + width, clock_x - 4)
                 self.assertGreaterEqual(dy, 0)
@@ -56,6 +57,7 @@ class SemanticTimerTests(unittest.TestCase):
                 end_x = dx - 3
                 for progress in (0, .25, .5, .75, 1):
                     x, y = semantic_character_position(theme, clock_x, progress)
+                    self.assertGreaterEqual(x, 0)
                     self.assertLessEqual(x + 26, end_x)
                     self.assertGreaterEqual(y, 0)
                     self.assertLessEqual(y + 26, 32)
@@ -183,7 +185,7 @@ class SemanticTimerTests(unittest.TestCase):
     def test_simulator_loading_and_rounding_match_hardware(self):
         simulator = (ROOT / "simulator/index.html").read_text()
         self.assertIn("function timerPythonRound(n)", simulator)
-        self.assertIn("timerPythonRound(-width+(target+width)", simulator)
+        self.assertIn("timerPythonRound(target*Math.max", simulator)
         self.assertIn("return timerPythonRound(13+(end-13)", simulator)
         self.assertIn("done,semantic)", simulator)
         self.assertIn("'#0000aa','#00aaff','#00aa00','#ffaa00'", simulator)
@@ -207,7 +209,8 @@ class SemanticTimerTests(unittest.TestCase):
         self.assertEqual(embedded, expected)
         self.assertEqual(tuple(TIMER_THEME_IDS), (
             "bedtime", "leaving", "timeout", "generic", "school", "hygiene",
-            "meal", "study", "screen_time", "cooking"))
+            "meal", "study", "screen_time", "cooking",
+            "tidying", "exercise", "playtime", "laundry", "travel"))
         glyph_start = simulator.index("const TIMER_CAPTION_GLYPHS=") + len("const TIMER_CAPTION_GLYPHS=")
         glyph_end = simulator.index(";", glyph_start)
         self.assertEqual(json.loads(simulator[glyph_start:glyph_end]),
@@ -366,6 +369,13 @@ process.stdout.write(JSON.stringify(alexaTimerThemePreviewScreens('living-room-a
                 screen = {"kind": "alexa_timer", "state": "running", "theme": theme}
                 self.assertEqual(renderer.animation_cadence(screen, 0),
                                  display.MATRIX_REFRESH_FPS)
+
+    def test_expanded_theme_ids_are_accepted_in_one_snapshot(self):
+        themes = ("tidying", "exercise", "playtime", "laundry", "travel")
+        timers = [{"timer_id": theme, "state": "paused", "remaining_seconds": 20,
+                   "theme_status": "ready", "theme": theme} for theme in themes]
+        validate_snapshot(self.snapshot("2026-11-02T20:00:00Z", timers),
+                          "living-room-alexa")
 
     def test_invalid_theme_values_are_rejected_without_mutation(self):
         base = {"timer_id": "abc", "state": "paused",
