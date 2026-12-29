@@ -730,3 +730,12 @@ above 1,000 ms. All six one-second-plus gaps so far follow cold builds. The
 latest build's larger heap drop and longer first-present path strengthen the
 need for matched control data; this candidate-only capture does not prove
 regression. The 24-hour soak remains in progress.
+
+At 05:32:09 UTC, the live capture had 484 successful presentations across all
+16 screen kinds, 292 successful fetches, and 223 MQTT poll summaries. A seventh
+one-second-plus rail gap set a new maximum of 1,286 ms. It followed a 795 ms
+cold build (173,344-byte heap drop); scene-ready-to-first-refresh was 843 ms
+and refresh took 31 ms. Rail pacing now contains 100 gaps above 200 ms, twelve
+above 500 ms, and seven above 1,000 ms. The gap again coincided with a cold
+build; matched control is still required to determine whether the cold-path
+latency regressed. The 24-hour candidate soak continues.
