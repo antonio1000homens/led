@@ -605,16 +605,6 @@ transitions; the timing breakdown still does not account for every millisecond,
 and without a matched control it does not establish whether transition pacing
 regressed. The 24-hour soak remains in progress.
 
-At 06:14:21 UTC, the candidate capture remained live at 4h28m with 567
-successful presentations across all 16 screen kinds, 344 successful fetches,
-and 265 MQTT poll summaries. An eleventh one-second-plus rail gap occurred at
-06:13:50 (1,122 ms) after a 628 ms cold build with a 294,848-byte heap drop;
-scene-ready-to-first-refresh was 677 ms and refresh took 30 ms. Rail pacing
-now totals 132 gaps above 200 ms, sixteen above 500 ms, and eleven above
-1,000 ms; the maximum remains 1,400 ms. The latest long gap again followed a
-cold build. Matched control remains necessary to determine regression; the
-soak continues.
-
 At 04:32:13 UTC, the candidate capture had run about 2 hours 46 minutes. It
 recorded 358 successful presentations across all 16 screen kinds, 214
 successful fetches, and 163 MQTT summaries, with no second MQTT disconnect or
@@ -741,6 +731,15 @@ latest build's larger heap drop and longer first-present path strengthen the
 need for matched control data; this candidate-only capture does not prove
 regression. The 24-hour soak remains in progress.
 
+At 05:32:09 UTC, the live capture had 484 successful presentations across all
+16 screen kinds, 292 successful fetches, and 223 MQTT poll summaries. A seventh
+one-second-plus rail gap set a new maximum of 1,286 ms. It followed a 795 ms
+cold build (173,344-byte heap drop); scene-ready-to-first-refresh was 843 ms
+and refresh took 31 ms. Rail pacing now contains 100 gaps above 200 ms, twelve
+above 500 ms, and seven above 1,000 ms. The gap again coincided with a cold
+build; matched control is still required to determine whether the cold-path
+latency regressed. The 24-hour candidate soak continues.
+
 ### Four-hour current-candidate checkpoint (05:45:58 UTC)
 
 The live 2-bit candidate soak crossed four hours at 05:45:46 UTC and was still
@@ -768,15 +767,6 @@ pattern; matched control is required to determine regression. The 24-hour
 soak remains in progress and matched physical A/B remains pending per owner
 instruction.
 
-At 05:32:09 UTC, the live capture had 484 successful presentations across all
-16 screen kinds, 292 successful fetches, and 223 MQTT poll summaries. A seventh
-one-second-plus rail gap set a new maximum of 1,286 ms. It followed a 795 ms
-cold build (173,344-byte heap drop); scene-ready-to-first-refresh was 843 ms
-and refresh took 31 ms. Rail pacing now contains 100 gaps above 200 ms, twelve
-above 500 ms, and seven above 1,000 ms. The gap again coincided with a cold
-build; matched control is still required to determine whether the cold-path
-latency regressed. The 24-hour candidate soak continues.
-
 At 05:53:53 UTC, the candidate capture remained live at 4h08m, with 525
 successful presentations, 318 successful fetches, and 245 MQTT poll summaries.
 A ninth one-second-plus rail gap was recorded at 05:52:59: 1,214 ms after a
@@ -797,3 +787,21 @@ fifteen above 500 ms, and ten above 1,000 ms; the maximum remains 1,400 ms.
 All ten one-second-plus gaps recorded so far followed cold builds. Matched
 control is needed to determine whether this repeated cold-transition latency
 regressed. The 24-hour soak remains in progress.
+
+At 06:14:21 UTC, the candidate capture remained live at 4h28m with 567
+successful presentations across all 16 screen kinds, 344 successful fetches,
+and 265 MQTT poll summaries. An eleventh one-second-plus rail gap occurred at
+06:13:50 (1,122 ms) after a 628 ms cold build with a 294,848-byte heap drop;
+scene-ready-to-first-refresh was 677 ms and refresh took 30 ms. Rail pacing
+now totals 132 gaps above 200 ms, sixteen above 500 ms, and eleven above
+1,000 ms; the maximum remains 1,400 ms. The latest long gap again followed a
+cold build. Matched control remains necessary to determine regression; the
+soak continues.
+
+At 06:24:58 UTC, the capture remained live at 4h39m with 589 successful
+presentations, 358 successful fetches, and 276 MQTT poll summaries. Rail pacing
+had advanced to 144 gaps above 200 ms, seventeen above 500 ms, and twelve above
+1,000 ms; the maximum remained 1,400 ms. No new gap above 500 ms appeared
+after 06:23:22, but active rail intervals continued to add gaps above 200 ms.
+The 24-hour soak remains in progress, and matched control is still needed to
+assess whether the repeated cold-transition stalls regressed.
