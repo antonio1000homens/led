@@ -924,3 +924,11 @@ eligible screens and no evictions; free heap rose from 403,408 to 1,150,032
 bytes (746,624 reclaimed in 153 ms). Rail pacing totals 175 gaps above
 200 ms, twenty-one above 500 ms, and sixteen above 1,000 ms; maximum remains
 1,400 ms. No error markers were present; this is candidate-only evidence.
+
+At 07:10:20 UTC, another maintenance-boundary sample reported 15 eligible
+screens and no evictions. Free heap rose from 1,003,488 to 1,158,032 bytes
+(154,544 reclaimed in 153 ms); the inventory had 1,193 display objects and
+42,496 bytes of bitmap payload. The capture had 682 successful presentations,
+415 successful fetches, and 321 MQTT poll summaries. No additional rail gap
+above 200 ms had appeared since 07:05:38. This sample remains candidate-only
+and does not replace the matched retained-heap comparison.
