@@ -998,3 +998,14 @@ inventory returned to 1,196 display objects and 41,292 bytes of bitmap
 payload, consistent with earlier candidate inventories. This distinguishes
 large transient allocations from retained heap for these samples; it is still
 candidate-only evidence and does not provide the matched baseline comparison.
+
+At 07:47:17 UTC, the live candidate capture had 753 successful presentations,
+462 successful fetches, and 358 MQTT poll summaries. A twentieth
+one-second-plus rail gap occurred at 07:46:07 (1,099 ms) after a 590 ms cold
+rail build with a 263,568-byte heap drop; scene-ready-to-first-refresh was
+639 ms and refresh took 31 ms. Critical-heap collections during rail motion
+at 07:46:26 and 07:46:52 took 128 and 127 ms and coincided with 316 and 317
+ms gaps. Rail pacing totals 203 gaps above 200 ms, twenty-five above 500 ms,
+and twenty above 1,000 ms; maximum remains 1,400 ms. No error markers
+appeared. These are candidate-only observations and do not establish
+regression; matched physical A/B remains pending.
