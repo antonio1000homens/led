@@ -10,7 +10,7 @@ sys.path.insert(0, str(FIRMWARE))
 
 from timer_state import (TimerState, caterpillar_position, timer_apples_eaten,
                          timer_apple_center, format_countdown, iso_epoch,
-                         select_timer, validate_snapshot)
+                         select_timer, validate_snapshot, timer_page_index)
 
 
 class AlexaTimerStateTests(unittest.TestCase):
@@ -67,6 +67,55 @@ class AlexaTimerStateTests(unittest.TestCase):
         self.assertRaises(ValueError, timer_apple_center, 164, 10)
         self.assertEqual(iso_epoch("2026-10-31T15:00:00.125Z"),
                          iso_epoch("2026-10-31T15:00:00Z"))
+
+    def test_active_views_are_read_only_and_independent(self):
+        state = TimerState("living-room-alexa")
+        now = iso_epoch("2027-01-15T08:00:00Z")
+        accepted, _ = state.accept(self.snapshot("2027-01-15T08:00:01Z", [
+            {"timer_id": "running", "state": "running",
+             "ends_at": "2027-01-15T08:05:00Z", "duration_seconds": 300,
+             "label": "Brush teeth", "theme_status": "pending"},
+            {"timer_id": "paused", "state": "paused", "remaining_seconds": 45,
+             "duration_seconds": 180, "label": "Read book", "theme": "study",
+             "theme_status": "ready"},
+        ]), now, 0)
+        self.assertTrue(accepted)
+        before = [(item["timer_id"], item["state"]) for item in state.timers]
+        views = state.active_views(now, 2)
+        self.assertEqual([view["timer_id"] for view in views], ["paused", "running"])
+        paused, running = views
+        self.assertEqual((paused["remaining_seconds"], paused["progress"]), (45, 0.75))
+        self.assertEqual(running["remaining_seconds"], 298)
+        self.assertAlmostEqual(running["progress"], 2 / 300)
+        self.assertEqual((running["theme_status"], running["theme"]), ("pending", None))
+        state.active_views(now, 3)
+        self.assertEqual(before, [(item["timer_id"], item["state"]) for item in state.timers])
+        self.assertIsNone(state.completed_id)
+
+    def test_timer_page_index_cycles_fairly_and_stays_stable_for_small_sets(self):
+        self.assertEqual([timer_page_index(8, second) for second in (0, 5, 6, 11, 12)],
+                         [0, 0, 1, 1, 2])
+        self.assertEqual(timer_page_index(3, 600), 0)
+        self.assertEqual(timer_page_index(0, 600), 0)
+
+    def test_shared_ha_fixture_handoff_preserves_all_timer_identity_and_deadline(self):
+        fixtures = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
+        pending = json.loads((fixtures / "alexa_timer_themes_pending.json").read_text())
+        ready = json.loads((fixtures / "alexa_timer_themes_ready.json").read_text())
+        state = TimerState("living-room-alexa")
+        now = iso_epoch("2030-01-01T12:00:00Z")
+        self.assertTrue(state.accept(pending, now, 0)[0])
+        pending_views = state.active_views(now, 0)
+        self.assertEqual(len(pending_views), 2)
+        before = {view["timer_id"]: view["remaining_seconds"] for view in pending_views}
+        self.assertTrue(state.accept(ready, now + 2, 2)[0])
+        ready_views = state.active_views(now + 2, 2)
+        self.assertEqual([view["timer_id"] for view in ready_views],
+                         [view["timer_id"] for view in pending_views])
+        self.assertEqual(ready_views[0]["theme"], "bedtime")
+        self.assertEqual(ready_views[1]["theme"], "leaving")
+        self.assertEqual(ready_views[1]["remaining_seconds"], before["def456"])
+        self.assertEqual(ready_views[0]["remaining_seconds"], before["abc123"] - 2)
 
     def test_selects_nearest_running_timer_and_tracks_progress(self):
         state = TimerState()

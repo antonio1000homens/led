@@ -49,6 +49,7 @@
       <button id="hp-printer-flash-preview" type="button">Preview HP allowance notification</button>
       <button id="timer-preview" type="button">Preview themed Alexa timers</button>
       <button id="hall-timer-preview" type="button">Preview Hall themed timers</button>
+      <button id="multi-timer-preview" type="button">Preview concurrent timers</button>
       <button id="football-preview" type="button">Preview football</button>
       <button id="sl7-preview" type="button">Preview New Malden buses</button>
       <button id="flash-preview" type="button">Preview reminder flash</button>
@@ -2290,6 +2291,67 @@
           drawLedText('STALE', 0, 1 * FONT_PIXEL_SCALE);
         }
         suppressHeader = true; status.dataset.detail = 'Today: current conditions';
+      } else if (screen.kind === 'alexa_timer' && Array.isArray(screen.timers) && screen.timers.length > 1) {
+        const timers=screen.timers;
+        const pageCount=Math.ceil(timers.length/3);
+        const page=timers.length>3?Math.max(0,Number(screen.timer_page)||Math.floor(Math.max(0,rawPhase)/6)%pageCount):0;
+        const visible=timers.slice(page*3,page*3+3);
+        const paneCount=timers.length===2?2:3;
+        visible.forEach((timer,index)=>{
+          const two=paneCount===2;
+          const x0=two?index*128:0, rowY=two?0:index*11;
+          const label=String(timer.display_label||timer.label||'Timer');
+          const prefix=(timer.theme_status==='pending'?'WAIT ':'')+
+            (timer.stale?'~':'')+(timer.state==='paused'?'PAUSED ':'');
+          const caption=(prefix+label).toUpperCase().replace(/[^A-Z0-9 /:~\-]/g,' ').replace(/\s+/g,' ').trim();
+          const maxChars=two?30:50, clipped=caption.length>maxChars?caption.slice(0,maxChars-1)+'~':caption;
+          const capX=two?x0+3:10, capY=two?0:rowY+1;
+          for(let ci=0;ci<clipped.length;ci++){
+            const glyph=TIMER_CAPTION_GLYPHS[clipped[ci]]||TIMER_CAPTION_GLYPHS[' '];
+            for(let y=0;y<5;y++)for(let x=0;x<3;x++)if(glyph[y][x]==='1'){
+              context.fillStyle=timer.stale?'#ff5555':'#ffffff';
+              context.fillRect((capX+ci*4+x)*FONT_PIXEL_SCALE,(capY+y)*FONT_PIXEL_SCALE,
+                FONT_PIXEL_SCALE,FONT_PIXEL_SCALE);
+            }
+          }
+          const remaining=Math.max(0,Number(timer.remaining_seconds)||0);
+          const h=Math.floor(remaining/3600),m=Math.floor((remaining%3600)/60),s=Math.floor(remaining%60);
+          const clock=h?`${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`:
+            `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+          const clockX=two?x0+88:220,clockY=two?23:rowY+2;
+          for(let ci=0;ci<clock.length;ci++){
+            const glyph=ALEXA_TIMER_FONT[clock[ci]];
+            for(let y=0;y<7;y++)for(let x=0;x<3;x++)if(glyph[y][x]==='1'){
+              context.fillStyle='#ffffff';
+              context.fillRect((clockX+ci*4+x)*FONT_PIXEL_SCALE,(clockY+y)*FONT_PIXEL_SCALE,
+                FONT_PIXEL_SCALE,FONT_PIXEL_SCALE);
+            }
+          }
+          const progress=Math.max(0,Math.min(1,Number(timer.progress)||0));
+          const barX=two?x0+5:10,barY=two?30:rowY+9,barWidth=two?76:210;
+          context.fillStyle='#ffaa00';
+          context.fillRect(barX*FONT_PIXEL_SCALE,barY*FONT_PIXEL_SCALE,
+            Math.floor(progress*barWidth)*FONT_PIXEL_SCALE,FONT_PIXEL_SCALE);
+          if(timer.theme_status==='pending')return;
+          const theme=SEMANTIC_TIMER_THEMES.includes(timer.theme)?timer.theme:
+            ALEXA_TIMER_THEMES.includes(timer.theme)?timer.theme:alexaTimerTheme(timer.timer_id,timer.label);
+          const semantic=TIMER_THEME_ASSETS[theme]&&theme!=='generic';
+          const rows=semantic?TIMER_THEME_ASSETS[theme].character_rows:
+            theme==='rocket'?ALEXA_ROCKET_ROWS:theme==='stars'?ALEXA_STAR_ROWS:ALEXA_CAR_ROWS;
+          const colors=semantic?timerAssetColors(theme,'character_rows','character_colors_2bit','character_symbols'):
+            theme==='rocket'?{W:'#ffffff',B:'#00aaff',R:'#ff5555'}:
+            theme==='stars'?{Y:'#ffaa00'}:{R:'#ff5555',B:'#55aaff',D:'#000055',Y:'#ffaa00'};
+          const progressX=two?x0+4+Math.floor(progress*44):1;
+          const spriteY=two?8:rowY+2;
+          if(two)drawAlexaTimerSprite(rows,colors,progressX,spriteY);
+          else {
+            const mini=Array.from({length:7},(_,y)=>Array.from({length:7},(_,x)=>rows[Math.floor(y*rows.length/7)][Math.floor(x*rows[0].length/7)]).join(''));
+            drawAlexaTimerSprite(mini,colors,progressX,spriteY);
+          }
+        });
+        if(paneCount===2){context.fillStyle='#555555';context.fillRect(127*FONT_PIXEL_SCALE,0,FONT_PIXEL_SCALE,32*FONT_PIXEL_SCALE);}
+        suppressHeader=true;
+        status.dataset.detail=`Alexa timers · ${timers.length} active · page ${page+1}/${pageCount}`;
       } else if (screen.kind === 'alexa_timer') {
         const total=Math.max(1,Number(screen.timer_duration_seconds || screen.duration_seconds)||300);
         const done=screen.state==='complete' || (screen.source==='simulator' && rawPhase>=total);
@@ -2962,6 +3024,36 @@
       paused=false;
       pauseStarted=performance.now();
       status.dataset.detail='Hall Alexa · ten allowed theme values · pending, 50% and completed 00:00 previews';
+    });
+    document.getElementById('multi-timer-preview').addEventListener('click', () => {
+      const makeTimer=(index,options={})=>{
+        const timer={
+        device:index%2?'hall-alexa':'living-room-alexa',timer_id:`multi-${index}`,
+        label:index<2?'Tea':`Timer ${index+1}`,theme:['meal','school','hygiene','study','screen_time','cooking','bedtime','leaving'][index],
+        theme_status:'ready',state:index===4?'paused':'running',
+        remaining_seconds:index===4?240:360-index*27,duration_seconds:420,
+        progress:index===4 ? .25 : (60+index*27)/420,...options
+        };
+        if(timer.theme_status==='pending')delete timer.theme;
+        return timer;
+      };
+      const two=[makeTimer(0),makeTimer(1)];
+      const eight=Array.from({length:8},(_,index)=>makeTimer(index));
+      screens=[
+        {id:'alexa-multi-two',kind:'alexa_timer',source:'simulator',state:'running',timers:two},
+        {id:'alexa-multi-eight-page-1',kind:'alexa_timer',source:'simulator',state:'running',timers:eight,timer_page:0},
+        {id:'alexa-multi-eight-page-2',kind:'alexa_timer',source:'simulator',state:'running',timers:eight,timer_page:1},
+        {id:'alexa-multi-eight-page-3',kind:'alexa_timer',source:'simulator',state:'running',timers:eight,timer_page:2},
+        {id:'alexa-multi-complete',kind:'alexa_timer',source:'simulator',state:'complete',
+          timer_id:'multi-0',device:'living-room-alexa',label:'Tea',theme:'meal',
+          theme_status:'ready',remaining_seconds:0,duration_seconds:420,progress:1,
+          completion_elapsed_seconds:2},
+        {id:'alexa-multi-return',kind:'alexa_timer',source:'simulator',state:'running',timers:eight,timer_page:0},
+        {id:'alexa-multi-pending',kind:'alexa_timer',source:'simulator',state:'running',timers:[
+          makeTimer(0,{theme_status:'pending',theme:undefined}),makeTimer(1)]}
+      ];
+      screenOffset=0;paused=false;pauseStarted=performance.now();
+      status.dataset.detail='Concurrent Alexa timers · two panes, eight timers across three fair pages, completion hold, pending and paused';
     });
     document.getElementById('sl7-preview').addEventListener('click', () => {
       const now = Date.now();

@@ -36,6 +36,14 @@ def format_minute_countdown(remaining_seconds):
     return "{:02d}".format(minutes)
 
 
+def timer_page_index(timer_count, now_monotonic, page_size=3, dwell_seconds=6):
+    """Fairly page bounded timer overviews using monotonic time only."""
+    page_count = (max(0, int(timer_count)) + max(1, int(page_size)) - 1) // max(1, int(page_size))
+    if page_count <= 1:
+        return 0
+    return int(max(0.0, float(now_monotonic or 0)) / max(1, int(dwell_seconds))) % page_count
+
+
 # Ten apples are eaten at evenly spaced milestones of the actual timer.
 # The final apple is reserved for the explicit completed state.
 TIMER_APPLE_COUNT = 10
@@ -239,6 +247,7 @@ class TimerState:
         self.received_at = None
         self.selection = {}
         self.pending_started = {}
+        self.revision = 0
 
     def accept(self, payload, now_epoch, now_monotonic=None):
         import json
@@ -274,6 +283,7 @@ class TimerState:
                         timer["ends_monotonic"] = now_monotonic + (timer["ends_epoch"] - reference_epoch)
         self.published_at = snapshot["published_at"]
         self.timers = snapshot["timers"]
+        self.revision += 1
         self.received_at = now_monotonic
         # Reconciliations must not restart the initial pending timeout.
         self.pending_started = {
@@ -434,6 +444,59 @@ class TimerState:
         result["stale"] = stale
         return result
 
+    def active_views(self, now_epoch, now_monotonic=None):
+        """Project every active timer without changing lifecycle or selection state.
+
+        Expiry transitions remain owned by ``selected`` and are advanced once
+        by TimerRotation. This projection is safe to use for pane rendering.
+        """
+        stale = (self.received_at is not None and now_monotonic is not None
+                 and now_monotonic - self.received_at >= UPSTREAM_STALE_AFTER_SECONDS)
+        views = []
+        for timer in self.timers:
+            if timer["state"] == "running":
+                end = timer.get("ends_monotonic")
+                current = now_monotonic
+                if end is None or current is None:
+                    end, current = timer.get("ends_epoch"), now_epoch
+                if end is None or current is None:
+                    continue
+                remaining = max(0.0, end - current)
+            else:
+                remaining = timer["remaining_seconds"]
+            duration = timer.get("duration_seconds")
+            if duration is None:
+                duration = self.observed_durations.get(timer["timer_id"])
+            if duration is None:
+                duration = max(1.0, remaining)
+            progress = min(1.0, max(0.0, 1.0 - remaining / duration))
+            if timer["state"] == "running" and remaining > 0:
+                progress = min(progress, 0.999999)
+            status = timer.get("theme_status")
+            theme = timer.get("theme")
+            if status == "pending":
+                started = self.pending_started.get(timer["timer_id"])
+                if (started is None or now_monotonic is None or
+                        now_monotonic - started >= THEME_PENDING_TIMEOUT_SECONDS):
+                    status, theme = "ready", "generic"
+                else:
+                    theme = None
+            views.append({
+                "device": self.device,
+                "timer_id": timer["timer_id"],
+                "state": timer["state"],
+                "remaining_seconds": remaining,
+                "duration_seconds": duration,
+                "progress": progress,
+                "label": timer.get("label", ""),
+                "theme": theme,
+                "theme_status": status,
+                "stale": stale,
+                "completion_elapsed_seconds": 0.0,
+            })
+        views.sort(key=lambda view: (view["device"], view["timer_id"]))
+        return views
+
 
 def select_timer(timer_states, now_epoch, now_monotonic=None):
     """Select a visible timer across independent device snapshot stores."""
@@ -471,6 +534,7 @@ class OvenTimerState:
         self.preheat_target = None
         self.preheat_observed_at = None
         self.selection = {}
+        self.revision = 0
 
     def accept(self, payload, now_epoch, now_monotonic=None):
         import json
@@ -534,6 +598,7 @@ class OvenTimerState:
             self.preheat_current = current
             self.preheat_target = target
             self.preheat_observed_at = observed_at if preheat_active else None
+            self.revision += 1
             self.selected(now_epoch, now_monotonic)
             return True, "accepted"
         except (ValueError, TypeError, UnicodeError, OverflowError) as error:
@@ -638,8 +703,18 @@ class TimerRotation:
         self.key = None
         self.until = None
         self.hidden_since = None
+        self.completion_queue = []
+        self._cache_key = None
+        self._cache_result = None
 
     def select(self, states, oven, now_epoch, now_monotonic, oven_epoch=None, hidden=False, kitchen=None):
+        cache_key = (now_epoch, now_monotonic, bool(hidden),
+                     tuple((device, getattr(store, "revision", 0))
+                           for device, store in sorted(states.items())),
+                     getattr(oven, "revision", 0),
+                     getattr(kitchen, "revision", 0) if kitchen is not None else 0)
+        if cache_key == self._cache_key:
+            return self._cache_result
         # Count dwell only while timers are visible.
         if hidden and self.hidden_since is None:
             self.hidden_since = now_monotonic
@@ -648,20 +723,66 @@ class TimerRotation:
                 self.until += now_monotonic - self.hidden_since
             self.hidden_since = None
         keys = []
-        urgent = []
-        first = []
+        urgent = {}
+        views = []
         for device, store in states.items():
+            queued_key = (device, store.completed_id)
+            if (store.completed_id is not None and queued_key in self.completion_queue
+                    and (self.completion_queue[0] != queued_key or hidden)
+                    and now_monotonic is not None):
+                # Keep not-yet-visible completions alive while an earlier
+                # finish or a higher-priority overlay owns the display.
+                store.completed_until_monotonic = max(
+                    store.completed_until_monotonic or 0,
+                    now_monotonic + COMPLETION_HOLD_SECONDS)
+            # selected() owns expiry detection and the one-at-a-time completion
+            # hold. Call it once per store; panes consume the read-only views.
             result = store.selected(now_epoch, now_monotonic)
-            if result is None:
-                continue
-            key = (device, result["timer_id"])
-            if result["state"] == "complete":
-                urgent.append(key)
-                keys.append(key)
+            if result is not None and result["state"] == "complete":
+                completed = dict(result)
+                completed["device"] = device
+                completion_key = (device, completed["timer_id"])
+                urgent[completion_key] = completed
             else:
-                first.append(key)
-                for timer in store.timers:
-                    keys.append((device, timer["timer_id"]))
+                views.extend(store.active_views(now_epoch, now_monotonic))
+        for completion_key in sorted(urgent):
+            if completion_key not in self.completion_queue:
+                self.completion_queue.append(completion_key)
+        self.completion_queue = [
+            key for key in self.completion_queue
+            if key[0] in states and states[key[0]].completed_id == key[1]
+        ]
+        if self.completion_queue:
+            current = urgent.get(self.completion_queue[0])
+            if current is not None:
+                self._cache_key, self._cache_result = cache_key, current
+                return current
+        if views:
+            labels = {}
+            rooms = {}
+            for timer in views:
+                normalized = (timer.get("label") or "").strip().upper()
+                labels[normalized] = labels.get(normalized, 0) + 1
+                room = {"living-room-alexa": "Living", "hall-alexa": "Hall"}.get(
+                    timer["device"], timer["device"])
+                room_key = (normalized, room)
+                rooms[room_key] = rooms.get(room_key, 0) + 1
+            duplicates = {}
+            for timer in views:
+                label = timer.get("label") or "Timer"
+                normalized = (timer.get("label") or "").strip().upper()
+                if labels[normalized] > 1:
+                    room = {"living-room-alexa": "Living", "hall-alexa": "Hall"}.get(
+                        timer["device"], timer["device"])
+                    duplicate_key = (normalized, room)
+                    duplicates[duplicate_key] = duplicates.get(duplicate_key, 0) + 1
+                    suffix = room
+                    if rooms[duplicate_key] > 1:
+                        suffix += " {}".format(duplicates[duplicate_key])
+                    timer["display_label"] = "{} {}".format(label, suffix)
+                else:
+                    timer["display_label"] = label
+            keys.append(("alexa", "group"))
         oven_result = oven.selected(oven_epoch, now_monotonic)
         if oven_result is not None:
             keys.append(("oven", "primary"))
@@ -670,24 +791,26 @@ class TimerRotation:
             keys.append(("oven-kitchen", "kitchen"))
         if not keys:
             self.key = self.until = self.hidden_since = None
+            self._cache_key, self._cache_result = cache_key, None
             return None
         keys.sort()
-        if urgent and self.key not in urgent:
-            self.key, self.until = urgent[0], now_monotonic + self.dwell_seconds
-        elif self.key not in keys:
-            self.key = first[0] if self.key is None and first else keys[0]
+        if self.key not in keys:
+            self.key = keys[0]
             self.until = now_monotonic + self.dwell_seconds
         elif not hidden and now_monotonic >= self.until:
             self.key = keys[(keys.index(self.key) + 1) % len(keys)]
             self.until = now_monotonic + self.dwell_seconds
         device, timer_id = self.key
+        if device == "alexa":
+            result = dict(views[0])
+            result["timers"] = views
+            self._cache_key, self._cache_result = cache_key, result
+            return result
         if device == "oven":
+            self._cache_key, self._cache_result = cache_key, oven_result
             return oven_result
         if device == "oven-kitchen":
+            self._cache_key, self._cache_result = cache_key, kitchen_result
             return kitchen_result
-        result = states[device].selected(now_epoch, now_monotonic, preferred_id=timer_id)
-        if result is None:
-            return None
-        result = dict(result)
-        result["device"] = device
-        return result
+        self._cache_key, self._cache_result = cache_key, None
+        return None
