@@ -540,3 +540,19 @@ At 03:46:09 UTC, the current-candidate soak had passed two hours. Across 168 pos
   remain pending. The current candidate's 24-hour mixed-screen soak began at
   01:45:46 UTC and is in progress. The earlier `1f9d75b` run ended after about
   63 minutes and is not a completed 24-hour soak.
+
+At 04:07:41 UTC, the candidate capture showed a roughly three-minute gap in
+serial telemetry after the 04:04:39 heap trace, followed by
+`MQTT disconnected type=MMQTTException`. The next visible screen transition
+was Weather Weekly at 04:07:42; subsequent `SCREEN OK` records and fetches
+continued, and MQTT resubscribed at 04:07:44. A read-only HTTP GET to the
+board root returned 200 during the interval, while the authenticated serial
+WebSocket connection remained established. By 04:09:43, the capture had 312
+successful presentations across all 16 screen kinds, 187 successful fetches,
+and 141 MQTT poll summaries. There were no traceback, `ERROR`, or `FAIL`
+markers and no failed presentation refresh/root assignment. This is a real
+telemetry gap and MQTT disconnect in the candidate-only run, but the evidence
+does not establish whether the cause was MQTT, the application loop, or the
+capture path; the 192.3-second Today screen lifetime alone is not a frame
+stall measurement. Continue the soak and investigate if the symptom recurs.
+Matched A/B remains pending per owner instruction.
