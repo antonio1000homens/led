@@ -612,6 +612,40 @@ class DisplayLayoutTests(unittest.TestCase):
             self.assertIsNone(getattr(display, name))
         self.assertEqual(display._hp_printer_labels, ())
 
+    def test_new_malden_bus_scene_is_counted_pinned_and_evicted(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        scene_root = object()
+        display.display = types.SimpleNamespace(root_group=None)
+        display._new_malden_bus_scene = (("payload", "12:00"), scene_root, [])
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        active = display.evict_inactive_scenes([{
+            "kind": "bus_departures_combined", "bus_layout": "new_malden_j_l",
+        }])
+
+        self.assertNotIn("new_malden_bus", active)
+        self.assertIs(display._new_malden_bus_scene[1], scene_root)
+        self.assertIn(id(scene_root), display._scene_lifecycle_owner_ids)
+
+        evicted = display.evict_inactive_scenes([])
+
+        self.assertIn("new_malden_bus", evicted)
+        self.assertIsNone(display._new_malden_bus_scene)
+
+    def test_visible_new_malden_bus_scene_survives_inactive_eviction(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        scene_root = object()
+        scene = (("payload", "12:00"), scene_root, [])
+        display.display = types.SimpleNamespace(root_group=scene_root)
+        display._new_malden_bus_scene = scene
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        evicted = display.evict_inactive_scenes([])
+
+        self.assertNotIn("new_malden_bus", evicted)
+        self.assertIs(display._new_malden_bus_scene, scene)
+        self.assertIn(id(scene_root), display._scene_lifecycle_owner_ids)
+
     def test_evicted_intro_rebuilds_through_prepare_path_when_reactivated(self):
         display = object.__new__(led_display.MatrixDisplay)
         display.display = types.SimpleNamespace(root_group=None)

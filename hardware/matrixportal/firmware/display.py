@@ -5120,6 +5120,9 @@ class MatrixDisplay:
             for scene in getattr(self, "_football_slots", ()) or ():
                 if isinstance(scene, dict) and scene.get("group") is not None:
                     owners.append(scene["group"])
+            scene = getattr(self, "_new_malden_bus_scene", None)
+            if isinstance(scene, (tuple, list)) and len(scene) > 1 and scene[1] is not None:
+                owners.append(scene[1])
             return set(id(owner) for owner in owners)
 
         previous_owners = set(getattr(self, "_scene_lifecycle_owner_ids", ()))
@@ -5221,6 +5224,25 @@ class MatrixDisplay:
             "_bus_intro_speed",
         )):
             evicted.append("bus_intro")
+
+        new_malden_active = any(
+            screen.get("kind") == "bus_departures_combined"
+            and screen.get("bus_layout") == "new_malden_j_l"
+            for screen in active_screens
+        )
+        new_malden_scene = getattr(self, "_new_malden_bus_scene", None)
+        new_malden_group = (
+            new_malden_scene[1]
+            if isinstance(new_malden_scene, (tuple, list)) and len(new_malden_scene) > 1
+            else None
+        )
+        if (
+            new_malden_scene is not None
+            and not new_malden_active
+            and (new_malden_group is None or new_malden_group is not root)
+        ):
+            self._new_malden_bus_scene = None
+            evicted.append("new_malden_bus")
 
         if not keep.intersection(("christmas_tracker", "christmas_tracker_intro")):
             if release(("_christmas_group", "_christmas_snow_grid", "_christmas_snow_bitmap",

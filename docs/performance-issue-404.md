@@ -36,6 +36,7 @@ The retained owner inventory is explicit in `MatrixDisplay.evict_inactive_scenes
 | Football event scene | No scheduled or pinned football event |
 | Timer scene, countdown bitmap, markers, and actors | No scheduled or pinned Alexa timer |
 | Steam train/bus intro groups | Neither the intro nor its paired departures screen is eligible |
+| New Malden bus root and reusable row groups | No scheduled `bus_departures_combined` screen with `bus_layout="new_malden_j_l"`; preserve while it is the current visible root |
 | Christmas tracker and intro | Neither paired kind is eligible |
 | Scouts intro and events | Neither paired kind is eligible |
 | Sun, bin, novelty, flash, and HP printer groups | Their screen kind is no longer active at maintenance; the two HP printer kinds share one owner |
@@ -54,6 +55,12 @@ active pinning and inactive release. The diagnostic colour group is an
 explicitly invoked hardware diagnostic scene rather than a scheduled screen;
 it remains cached for repeated diagnostic frames and is protected as the
 visible root by the same root guard.
+
+The New Malden bus departure cache is a tuple rather than a `_group` field, so
+the initial owner scan missed it. The scan now counts its root, and maintenance
+clears the tuple when no matching layout is schedule eligible while preserving
+it if it is the visible root. Tests cover eligible pinning, owner accounting,
+inactive release, and visible-root protection.
 
 ## Physical board observation
 
