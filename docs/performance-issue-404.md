@@ -954,3 +954,14 @@ sample had 15 eligible screens, no evictions, and reclaimed 69,808 bytes in
 152 ms. Rail pacing totals 183 gaps above 200 ms, twenty-two above 500 ms,
 and seventeen above 1,000 ms (1,400 ms maximum). This remains candidate-only
 evidence pending matched physical A/B.
+
+At 07:26:10 UTC, the candidate capture remained live with 711 successful
+presentations, 435 successful fetches, and 337 MQTT poll summaries. An
+eighteenth one-second-plus gap occurred at 07:25:26 (1,140 ms) after a 647 ms
+cold rail build with a 309,392-byte heap drop; scene-ready-to-first-refresh
+was 697 ms and refresh took 28 ms. Critical-heap collections during rail
+motion at 07:25:42 and 07:26:09 took 127 and 126 ms and coincided with 321
+and 315 ms gaps. Rail pacing totals 189 gaps above 200 ms, twenty-three above
+500 ms, and eighteen above 1,000 ms; maximum remains 1,400 ms. No error
+markers appeared. These candidate-only stalls do not establish regression;
+matched physical A/B remains pending.
