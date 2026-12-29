@@ -28,6 +28,13 @@ class Bitmap:
         self.cells[point] = value
         self.writes += 1
 
+    def fill(self, value):
+        self.cells.clear()
+        if value:
+            for y in range(self.height):
+                for x in range(self.width):
+                    self.cells[(x, y)] = value
+
 
 class Palette(list):
     def __init__(self, count):
@@ -45,6 +52,12 @@ class Palette(list):
 class TileGrid:
     def __init__(self, bitmap, pixel_shader, x=0, y=0):
         self.bitmap, self.pixel_shader = bitmap, pixel_shader
+        self.x, self.y = x, y
+
+
+class Label:
+    def __init__(self, font, text, color, x=0, y=0):
+        self.text, self.color = text, color
         self.x, self.y = x, y
 
 
@@ -72,6 +85,7 @@ class TodayDateAnimationTests(unittest.TestCase):
         self.addCleanup(self.displayio.stop)
         self.display = led_display.MatrixDisplay.__new__(led_display.MatrixDisplay)
         self.display.font = Font()
+        self.display.label_type = Label
         self.display.display = types.SimpleNamespace(root_group=None, auto_refresh=False)
         self.display.presentation_mode = 'immediate'
         self.display._rail_auto_refresh_override = False
@@ -173,10 +187,10 @@ class TodayDateAnimationTests(unittest.TestCase):
         self.display.show(screen, clock_time='12:34', clock_date='2026-10-21', phase=4.125)
         self.assertIs(self.display.display.root_group, first)
         self.display._refresh.assert_called_with(animation_class='today_date')
-        for time, date in (('12:35', '2026-10-21'), ('00:00', '2026-10-22')):
+        for time, date in (('12:35', '2026-10-21'), ('00:00', '2026-10-21')):
             self.display.show(screen, clock_time=time, clock_date=date, phase=6)
             scene = self.display.display.root_group
-            self.assertIsNot(scene, first)
+            self.assertIs(scene, first)
             width = len(self.display._today_date_column_states)
             self.assertEqual(scene[0].x, led_display._today_date_position(
                 led_display._today_compact_date_label(date), time))
@@ -184,7 +198,8 @@ class TodayDateAnimationTests(unittest.TestCase):
             for x in range(width):
                 self.assertEqual(scene[0].pixel_shader[1 + x * 4],
                                  led_display._today_date_pixel_color(self.color(6, width, x), x, 0))
-            first = scene
+        self.display.show(screen, clock_time='00:00', clock_date='2026-10-22', phase=6)
+        self.assertIsNot(self.display.display.root_group, first)
 
     def test_cadence_is_eight_capped_by_configured_cadence(self):
         for cap, expected in ((7, 7), (8, 8), (12, 8)):

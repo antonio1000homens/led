@@ -1788,6 +1788,25 @@ class DisplayLayoutTests(unittest.TestCase):
             self.assertEqual(start_x, 0)
             self.assertEqual(display._bin_lorry_group.x, 0)
             self.assertLess(len(display._bin_lorry_label.text), len("Mixed recycling " * 5))
+            root = display._bin_group
+            title_label = display._bin_title
+            date_label = display._bin_date
+            lorry_label = display._bin_lorry_label
+            updated = dict(long_screen)
+            updated.update({
+                "title": "COLLECTION UPDATE",
+                "collection_date": "2026-10-20",
+                "stale": True,
+                "weather": {"temperature_c": 18, "icon": "cloudy"},
+            })
+            display._show_bin_collection(updated, "21:01", "2026-10-07", 6)
+            self.assertIs(display._bin_group, root)
+            self.assertIs(display._bin_title, title_label)
+            self.assertIs(display._bin_date, date_label)
+            self.assertIs(display._bin_lorry_label, lorry_label)
+            self.assertEqual(title_label.text, "COLLECTION UPDATE")
+            self.assertNotEqual(date_label.text, "DUE IN 6 DAYS")
+            self.assertEqual(display._bin_stale.x, led_display.STALE_X)
         finally:
             if previous is None:
                 del sys.modules["displayio"]
