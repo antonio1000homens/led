@@ -1450,6 +1450,57 @@ class DisplayLayoutTests(unittest.TestCase):
         build.assert_not_called()
         heap_free.assert_not_called()
 
+    def test_equal_http_snapshot_replacement_reuses_rail_scene(self):
+        display = led_display.MatrixDisplay.__new__(led_display.MatrixDisplay)
+        old_services = [{"id": "one", "scheduled": "12:34"}]
+        old_weather = {"icon": "clear_day", "temperature_c": 16}
+        old_presentation = {"calling_text": "CALLING AT Waterloo"}
+        rail_root = object()
+        display.display = types.SimpleNamespace(root_group=object())
+        display._rail_group = rail_root
+        display._rail_services = old_services
+        display._rail_title = "Departures"
+        display._rail_stale = False
+        display._rail_weather = old_weather
+        display._rail_presentation = old_presentation
+        display._rail_calling_seconds_cached = led_display.RAIL_CALLING_SECONDS
+        display._rail_summary_seconds_cached = led_display.RAIL_SUMMARY_SECONDS
+        display._rail_station_speed_cached = None
+        display._rail_station_spacing_cached = None
+        display._rail_rows_scroll_cached = led_display.MATRIX_RAIL_ROWS_SCROLL
+        display._rail_static_rows_bitmap_cached = led_display.MATRIX_RAIL_STATIC_ROW_BITMAP_EXPERIMENT
+        display._rail_pause_seconds_cached = 2
+        display._rail_prebuilt_pending = False
+        display._rail_phase = "calling"
+        display._rail_first_refresh_pending = False
+        display.telemetry_enabled = False
+        display._update_rail_scene = mock.Mock(return_value=False)
+        display._build_rail_scene = mock.Mock()
+        display._attach_brightness_overlay = mock.Mock()
+        display._animation_class = mock.Mock(return_value="departures_calling")
+        display._record_animation_update = mock.Mock()
+        display._refresh = mock.Mock()
+        display._heap_free = mock.Mock(return_value=None)
+        new_services = [{"id": "one", "scheduled": "12:34"}]
+        new_weather = {"icon": "clear_day", "temperature_c": 16}
+        new_presentation = {"calling_text": "CALLING AT Waterloo"}
+        screen = {
+            "kind": "rail_combined",
+            "services": new_services,
+            "title": "Departures",
+            "stale": False,
+            "weather": new_weather,
+            "rail_presentation": new_presentation,
+        }
+
+        display._show_rail(screen, "12:34", 0)
+
+        display._build_rail_scene.assert_not_called()
+        self.assertIs(display._rail_services, new_services)
+        self.assertIs(display._rail_weather, new_weather)
+        self.assertIs(display._rail_presentation, new_presentation)
+        self.assertIs(display.display.root_group, rail_root)
+
     def test_rail_prebuild_rejects_stale_or_empty_payload(self):
         display = led_display.MatrixDisplay.__new__(led_display.MatrixDisplay)
         display.discard_prepared_rail_scene = mock.Mock()

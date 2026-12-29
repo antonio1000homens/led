@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import argparse
 import base64
 import getpass
@@ -49,6 +50,26 @@ def manifest_digest(files: list[Path], exclude: tuple[str, ...] = ()) -> str:
         if path.name not in exclude
     ]
     return digest(("\n".join(entries) + "\n").encode("utf-8"))
+
+
+def staged_runtime_identity(stage: Path) -> tuple[str, str] | None:
+    """Read the generated commit and manifest identity without executing it."""
+    identity_file = stage / "build_identity.py"
+    if not identity_file.is_file():
+        return None
+    values = {}
+    for line in identity_file.read_text(encoding="utf-8").splitlines():
+        name, separator, value = line.partition("=")
+        if separator and name.strip() in (
+            "MATRIX_BUILD_COMMIT",
+            "MATRIX_BUILD_SOURCE_MANIFEST_SHA256",
+        ):
+            values[name.strip()] = ast.literal_eval(value.strip())
+    commit = values.get("MATRIX_BUILD_COMMIT")
+    manifest_hash = values.get("MATRIX_BUILD_SOURCE_MANIFEST_SHA256")
+    if not isinstance(commit, str) or not isinstance(manifest_hash, str):
+        return None
+    return commit, manifest_hash
 
 
 class WebWorkflowClient:
@@ -268,16 +289,35 @@ def pause_application(host: str, password: str, timeout: float = 8.0) -> None:
     raise RuntimeError("Board did not reach the CircuitPython REPL prompt")
 
 
-def resume_application(host: str, password: str, capture_seconds: float = 5.0) -> None:
+def resume_application(
+    host: str,
+    password: str,
+    capture_seconds: float = 5.0,
+    expected_identity: tuple[str, str] | None = None,
+) -> None:
     """Resume/reload code.py and show the first serial output for verification."""
     serial = WebWorkflowSerial(host, password)
+    startup_output = []
     try:
         serial.send_text(b"\x04")
         print("Reload requested; capturing startup serial output.")
         for message in serial.read_text(capture_seconds):
             print(message, end="" if message.endswith("\n") else "\n")
+            startup_output.append(message)
     finally:
         serial.close()
+    if expected_identity is not None:
+        identity_lines = [
+            line for line in "".join(startup_output).splitlines()
+            if line.startswith("MATRIX BUILD ID ")
+        ]
+        commit, manifest_hash = expected_identity
+        if not any(
+            "commit={}".format(commit) in line
+            and "source_manifest_sha256={}".format(manifest_hash) in line
+            for line in identity_lines
+        ):
+            raise RuntimeError("startup build identity did not match the staged firmware")
 
 
 def remove_temporary_boot_py(client: WebWorkflowClient) -> None:
@@ -443,7 +483,14 @@ def main(argv: list[str] | None = None) -> int:
             pause_application(host, password)
         names = upload(args.stage_dir, client)
         if args.resume_after_upload:
-            resume_application(host, password)
+            expected_identity = staged_runtime_identity(args.stage_dir)
+            if expected_identity is None:
+                raise ValueError(
+                    "staged build_identity.py is missing or invalid; restage before resume"
+                )
+            resume_application(
+                host, password, expected_identity=expected_identity
+            )
     except (HTTPError, URLError, OSError, RuntimeError, ValueError, subprocess.CalledProcessError, KeyboardInterrupt) as exc:
         if isinstance(exc, HTTPError):
             exc.close()
