@@ -688,3 +688,13 @@ recorded refresh times were 8–20 ms, with 2–3 ms update times, so most of
 those intervals are outside refresh/update work. The run still has only one
 MQTT disconnect and no traceback, `ERROR`, or `FAIL` marker. A matched control
 is necessary to determine whether these pacing observations are a regression.
+
+At 05:11:01 UTC, the candidate capture remained live with 441 successful
+presentations across all 16 screen kinds, 264 successful fetches, and 202 MQTT
+poll summaries. A third rail gap above one second was recorded at 05:11:01
+(1,035 ms), after a cold build at 05:11:00 that took 540 ms and reached first
+refresh in 589 ms; refresh itself took 31 ms. Cumulative rail pacing is 85
+gaps above 200 ms, ten above 500 ms, and five above 1,000 ms. All five
+one-second-plus gaps recorded so far coincide with cold rail builds. This
+recurring transition pattern remains a candidate-only observation; matched
+control is needed to decide whether the cold path regressed.
