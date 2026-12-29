@@ -1658,11 +1658,15 @@ class MatrixDisplay:
         group.append(item)
         return item
 
-    def _temperature_label(self, group, text, color, x, y, scale=None):
+    def _temperature_label(self, group, text, color, x, y, scale=None, capacity_chars=None):
         import displayio
 
         scale = WEEKLY_WEATHER_TEXT_SCALE if scale is None else int(scale)
-        bitmap = displayio.Bitmap(len(text) * (WEEKLY_WEATHER_GLYPH_WIDTH + 1) * scale, 5 * scale, 2)
+        # Forecast values can change width while the TileGrid remains attached.
+        # CircuitPython requires a replacement bitmap to keep the same dimensions.
+        capacity = len(str(text)) if capacity_chars is None else int(capacity_chars)
+        bitmap = displayio.Bitmap(max(1, capacity) * (WEEKLY_WEATHER_GLYPH_WIDTH + 1) * scale,
+                                  5 * scale, 2)
         palette = displayio.Palette(2)
         palette[0] = 0x000000
         palette.make_transparent(0)
@@ -1688,13 +1692,7 @@ class MatrixDisplay:
         text = str(text)
         scale = WEEKLY_WEATHER_TEXT_SCALE if scale is None else int(scale)
         bitmap = tile.bitmap
-        width = max(1, len(text) * (WEEKLY_WEATHER_GLYPH_WIDTH + 1) * scale)
-        height = 5 * scale
-        if bitmap.width != width or bitmap.height != height:
-            bitmap = displayio.Bitmap(width, height, 2)
-            tile.bitmap = bitmap
-        else:
-            bitmap.fill(0)
+        bitmap.fill(0)
         palette = tile.pixel_shader
         palette[1] = color
         for index, char in enumerate(text):
@@ -1709,7 +1707,7 @@ class MatrixDisplay:
         tile.x = int(x)
         tile.y = int(y)
 
-    def _scaled_label(self, group, text, color, x, y, scale=3):
+    def _scaled_label(self, group, text, color, x, y, scale=3, min_width=0):
         """Draw font glyphs into a scaled bitmap for the compact train intro."""
         import displayio
 
@@ -1739,7 +1737,7 @@ class MatrixDisplay:
             cursor_x += glyph.shift_x
         width = max(1, max(max_x, cursor_x) - min_x)
         height = max(1, max_y - min_y)
-        bitmap = displayio.Bitmap(width * scale, height * scale, 2)
+        bitmap = displayio.Bitmap(max(width * scale, int(min_width)), height * scale, 2)
         palette = displayio.Palette(2)
         palette[0] = 0x000000
         palette.make_transparent(0)
@@ -1799,7 +1797,7 @@ class MatrixDisplay:
         return tile
 
     def _update_scaled_label(self, tile, text, color, x, y, scale=1):
-        """Update a scaled PCF label in place, resizing only its bitmap if needed."""
+        """Update a scaled PCF label in its fixed-capacity bitmap."""
         text = str(text)
         if not hasattr(self.font, "get_glyph"):
             tile.text = text
@@ -1807,8 +1805,6 @@ class MatrixDisplay:
             tile.x = int(x)
             tile.y = int(y + 9)
             return
-        import displayio
-
         if hasattr(self.font, "load_glyphs"):
             self.font.load_glyphs(set(ord(character) for character in text))
         ascent = getattr(self.font, "ascent", None)
@@ -1833,11 +1829,7 @@ class MatrixDisplay:
         width = max(1, max(max_x, cursor_x) - min_x) * scale
         height = max(1, max_y - min_y) * scale
         bitmap = tile.bitmap
-        if bitmap.width != width or bitmap.height != height:
-            bitmap = displayio.Bitmap(width, height, 2)
-            tile.bitmap = bitmap
-        else:
-            bitmap.fill(0)
+        bitmap.fill(0)
         palette = tile.pixel_shader
         palette[0] = 0x000000
         palette.make_transparent(0)
@@ -5591,7 +5583,8 @@ class MatrixDisplay:
                 icon = displayio.TileGrid(bitmap, pixel_shader=palette)
                 slot_group.append(icon)
                 temperature = self._temperature_label(
-                    slot_group, "--C", 0xAAAAAA if stale else 0xFFFFFF, 0, 0
+                    slot_group, "--C", 0xAAAAAA if stale else 0xFFFFFF, 0, 0,
+                    capacity_chars=16,
                 )
                 slot_group.y = 64
                 root.append(slot_group)
@@ -6076,12 +6069,14 @@ class MatrixDisplay:
                     time_grid = self._scaled_label(
                         group, clock_time, 0xFFAA00, time_x,
                         TODAY_TIME_Y, scale=TODAY_TIME_SCALE,
+                        min_width=5 * 6 * TODAY_TIME_SCALE,
                     )
                     temperature_x = max(0, DISPLAY_WIDTH - len(temperature) * 6 * TODAY_TIME_SCALE)
                     temperature_grid = self._scaled_label(
-                        group, temperature, 0xAAAAAA if stale else 0xFFFFFF,
+                        group, temperature, 0xFFFFFF,
                         temperature_x, TODAY_TEMPERATURE_Y,
                         scale=TODAY_TIME_SCALE,
+                        min_width=8 * 6 * TODAY_TIME_SCALE,
                     )
                     stale_label = self._label(
                         group, "STALE", 0x888888, 0 if stale else DISPLAY_WIDTH, 0
@@ -6090,12 +6085,14 @@ class MatrixDisplay:
                         date_label, group, date_grid, icon_grid, palette,
                         time_grid, temperature_grid, stale_label,
                         icon_name, clock_time, temperature, stale,
+                        bool(weather.get("stale")),
                     )
                     self._today_scene = scene
                 (
                     _date, group, date_grid, icon_grid, palette,
                     time_grid, temperature_grid, stale_label,
                     previous_icon, previous_clock, previous_temperature, previous_stale,
+                    previous_weather_stale,
                 ) = scene
                 changed = built
                 date_x = _today_date_position(date_label, clock_time)
@@ -6110,7 +6107,9 @@ class MatrixDisplay:
                     )
                     changed = True
                 temperature_x = max(0, DISPLAY_WIDTH - len(temperature) * 6 * TODAY_TIME_SCALE)
-                temperature_color = 0xAAAAAA if stale else 0xFFFFFF
+                # The original Today renderer kept temperature text white for
+                # stale and fresh weather; the STALE marker carries the state.
+                temperature_color = 0xFFFFFF
                 if (previous_temperature != temperature or previous_stale != stale
                         or temperature_grid.x != temperature_x):
                     self._update_scaled_label(
@@ -6131,15 +6130,16 @@ class MatrixDisplay:
                             pixel = source_row[column * len(rows[0]) // TODAY_HEADER_ICON_SIZE]
                             bitmap[column, row_index] = WEATHER_SPRITE_CHAR_INDEX[pixel]
                     changed = True
-                if previous_stale != stale:
+                weather_stale = bool(weather.get("stale"))
+                if previous_weather_stale != weather_stale:
                     for symbol, color_index in WEATHER_SPRITE_CHAR_INDEX.items():
                         if symbol != ".":
-                            palette[color_index] = _weather_sprite_color(symbol, stale)
+                            palette[color_index] = _weather_sprite_color(symbol, weather_stale)
                     changed = True
                 scene = (
                     date_label, group, date_grid, icon_grid, palette,
                     time_grid, temperature_grid, stale_label,
-                    icon_name, clock_time, temperature, stale,
+                    icon_name, clock_time, temperature, stale, weather_stale,
                 )
                 self._today_scene = scene
                 date_changed = self._update_today_date_colors(phase)
@@ -6225,20 +6225,34 @@ class MatrixDisplay:
                     icons[x, y - 9] = 1 if color == palette[1] else 2
                 group.append(displayio.TileGrid(icons, pixel_shader=palette, y=9))
                 labels = []
+                label_scales = []
                 for text, color, x, y, scale in layout:
                     label = self.label_type(self.font, text=text, color=color,
                                             x=x, y=y + 3 * scale, scale=scale)
                     group.append(label)
                     labels.append(label)
+                    label_scales.append(scale)
                 self._electricity_group = group
                 self._electricity_slots = tuple(labels)
+                self._electricity_label_scales = list(label_scales)
                 self._electricity_key = key
                 changed = True
             else:
                 group = self._electricity_group
                 changed = False
-                for label, (text, color, x, y, scale) in zip(self._electricity_slots, layout):
-                    if label.text != text:
+                labels = list(self._electricity_slots)
+                for index, (text, color, x, y, scale) in enumerate(layout):
+                    label = labels[index]
+                    if self._electricity_label_scales[index] != scale:
+                        label = self.label_type(
+                            self.font, text=text, color=color,
+                            x=x, y=y + 3 * scale, scale=scale,
+                        )
+                        group[index + 1] = label
+                        labels[index] = label
+                        self._electricity_label_scales[index] = scale
+                        changed = True
+                    elif label.text != text:
                         label.text = text
                         changed = True
                     if label.color != color:
@@ -6249,9 +6263,7 @@ class MatrixDisplay:
                         label.x = x
                         label.y = label_y
                         changed = True
-                    if getattr(label, "scale", scale) != scale:
-                        label.scale = scale
-                        changed = True
+                self._electricity_slots = tuple(labels)
             if self.display.root_group is not group:
                 self._present(group)
             elif changed:
@@ -6349,7 +6361,9 @@ class MatrixDisplay:
         started = ticks_ms()
         notification = screen.get("kind") == "hp_printer_flash"
         layout = _hp_printer_layout(screen)
-        key = screen.get("id") or "hp-printer"
+        # Layout cardinality is the structural boundary for the fixed group;
+        # label contents and geometry can be reconciled in place.
+        key = (screen.get("id") or "hp-printer", len(layout))
         if (getattr(self, "_hp_printer_group", None) is None
                 or getattr(self, "_hp_printer_key", None) != key):
             # Keep the heading baseline clear of the top edge while retaining
@@ -6373,24 +6387,38 @@ class MatrixDisplay:
                 line.fill(1)
                 content.append(displayio.TileGrid(line, pixel_shader=line_palette, x=x, y=y))
             labels = []
+            label_scales = []
             for text, color, x, y, scale in layout:
                 item = self.label_type(self.font, text=text, color=color,
                                        x=x, y=y + 3 * scale, scale=scale)
                 content.append(item)
                 labels.append(item)
+                label_scales.append(scale)
             self._hp_printer_group = group
             self._hp_printer_content = content
             self._hp_printer_bitmap = bitmap
             self._hp_printer_palette = palette
             self._hp_printer_icon = icon
             self._hp_printer_labels = tuple(labels)
+            self._hp_printer_label_scales = list(label_scales)
             self._hp_printer_key = key
             self._hp_printer_paper_height = -1
             changed = True
         else:
             changed = False
-            for label, (text, color, x, y, scale) in zip(self._hp_printer_labels, layout):
-                if label.text != text:
+            labels = list(self._hp_printer_labels)
+            for index, (text, color, x, y, scale) in enumerate(layout):
+                label = labels[index]
+                if self._hp_printer_label_scales[index] != scale:
+                    label = self.label_type(
+                        self.font, text=text, color=color,
+                        x=x, y=y + 3 * scale, scale=scale,
+                    )
+                    self._hp_printer_content[index + 3] = label
+                    labels[index] = label
+                    self._hp_printer_label_scales[index] = scale
+                    changed = True
+                elif label.text != text:
                     label.text = text
                     changed = True
                 if label.color != color:
@@ -6401,9 +6429,7 @@ class MatrixDisplay:
                     label.x = x
                     label.y = label_y
                     changed = True
-                if getattr(label, "scale", scale) != scale:
-                    label.scale = scale
-                    changed = True
+            self._hp_printer_labels = tuple(labels)
         elapsed = max(0.0, float(phase or 0))
         x = max(0, DISPLAY_WIDTH - 24 - int(min(elapsed, 1.5) * 160)) if notification else 0
         if self._hp_printer_icon.x != x:
@@ -6507,6 +6533,10 @@ class MatrixDisplay:
                 if state_label.text != state_text:
                     state_label.text = state_text
                     changed = True
+                state_x = _right_aligned_x(state_text, DISPLAY_WIDTH)
+                if state_label.x != state_x:
+                    state_label.x = state_x
+                    changed = True
                 if name_label.color != color:
                     name_label.color = color
                     changed = True
@@ -6522,6 +6552,13 @@ class MatrixDisplay:
                     state_label.text = ""
                     changed = True
                 slot[3] = None
+            elif values is not None:
+                # Right alignment is geometry, not just row content. Keep it
+                # correct if a slot was rebound after a prior different state.
+                state_x = _right_aligned_x(values[1], DISPLAY_WIDTH)
+                if state_label.x != state_x:
+                    state_label.x = state_x
+                    changed = True
             if row_group.y != y:
                 row_group.y = y
                 changed = True
