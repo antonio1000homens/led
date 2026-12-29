@@ -369,14 +369,27 @@ mix and timing differ, so this is not a matched comparison and does not
 establish a cause, regression, or improvement. The matched A/B remains pending
 per owner instruction.
 
+### New Malden owner follow-up (`1c9813d`)
+
+After CI passed, commit `1c9813d` was uploaded to the board. All 38 application
+files passed SHA-256 readback, and the uploader resumed `code.py`. A 30-second
+serial capture has SHA-256
+`ab0f6d24d6eea580479106bf233cb7687543a207a3372de157880c37c38301df`. The board
+fetched 16 screens, reported two active MQTT screens, emitted a lifecycle
+summary, and logged one maintenance collection evicting `rail_combined`; no
+error marker appeared. The capture did not show a New Malden render or
+eviction record, so this physical check covers startup and ordinary lifecycle
+work but not the new layout-specific branch. The schedule-aware release and
+visible-root protection are covered by deterministic tests.
+
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
   shared object identity, cache bounds, lifecycle pins/pairs, and football
   clock/score updates.
-- Full repository tests passed (895 tests), including 60 display-layout tests
+- Full repository tests passed (897 tests), including 62 display-layout tests
   and 11 matrix-runtime tests. CircuitPython compilation and staging passed;
-  CI passed on `f169fcd`.
+  CI passed on `1c9813d`.
 - 2-bit current-master control and corrected-candidate observations are
   recorded above. Candidate-only post-GC heap values are now logged, but the
   matched post-GC comparison remains pending. The controlled identical-payload
