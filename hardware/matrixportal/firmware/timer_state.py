@@ -248,6 +248,7 @@ class TimerState:
         self.selection = {}
         self.pending_started = {}
         self.revision = 0
+        self.clear_generation = 0
 
     def accept(self, payload, now_epoch, now_monotonic=None):
         import json
@@ -304,12 +305,62 @@ class TimerState:
             self.epoch_anchor = now_epoch
             self.monotonic_anchor = now_monotonic
         if snapshot["event"] == "clear":
+            self.clear_generation += 1
             self.observed_durations = {}
             self.completed_id = self.completed_until = self.completed_until_monotonic = None
             self.completed_label = ""
             self.completed_theme = None
             self.completed_at_epoch = self.completed_at_monotonic = None
         return True, "accepted"
+
+    def advance(self, now_epoch, now_monotonic=None):
+        """Remove and return every running timer that expired this pass.
+
+        Records are detached from the mutable snapshot so selection can queue
+        all finishes observed in one pass. An explicit clear still cancels
+        that device's queued completions through its clear generation.
+        """
+        expired = []
+        remaining = []
+        stale = (self.received_at is not None and now_monotonic is not None
+                 and now_monotonic - self.received_at >= UPSTREAM_STALE_AFTER_SECONDS)
+        for timer in self.timers:
+            if timer["state"] != "running":
+                remaining.append(timer)
+                continue
+            deadline = timer.get("ends_monotonic") if now_monotonic is not None else None
+            current = now_monotonic if deadline is not None else now_epoch
+            if deadline is None:
+                deadline = timer.get("ends_epoch")
+            if deadline is None or current is None or deadline > current:
+                remaining.append(timer)
+                continue
+            theme = timer.get("theme")
+            if timer.get("theme_status") == "pending":
+                theme = "generic"
+            duration = timer.get("duration_seconds")
+            if duration is None:
+                duration = self.observed_durations.get(timer["timer_id"])
+            expired.append({
+                "device": self.device,
+                "timer_id": timer["timer_id"],
+                "label": timer.get("label", ""),
+                "theme": theme,
+                "theme_status": "ready",
+                "state": "complete",
+                "remaining_seconds": 0,
+                "duration_seconds": duration or 1,
+                "progress": 1.0,
+                "completion_elapsed_seconds": 0.0,
+                "stale": stale,
+                "ends_epoch": timer.get("ends_epoch", 0),
+            })
+            self.observed_durations.pop(timer["timer_id"], None)
+            self.pending_started.pop(timer["timer_id"], None)
+        if expired:
+            self.timers = remaining
+            self.revision += 1
+        return expired
 
     def selected(self, now_epoch, now_monotonic=None, preferred_id=None):
         stale = (self.received_at is not None and now_monotonic is not None
@@ -703,6 +754,7 @@ class TimerRotation:
         self.key = None
         self.until = None
         self.hidden_since = None
+        self.completion_hidden_since = None
         self.completion_queue = []
         self._cache_key = None
         self._cache_result = None
@@ -723,40 +775,85 @@ class TimerRotation:
                 self.until += now_monotonic - self.hidden_since
             self.hidden_since = None
         keys = []
-        urgent = {}
         views = []
+        newly_expired = []
         for device, store in states.items():
-            queued_key = (device, store.completed_id)
-            if (store.completed_id is not None and queued_key in self.completion_queue
-                    and (self.completion_queue[0] != queued_key or hidden)
-                    and now_monotonic is not None):
-                # Keep not-yet-visible completions alive while an earlier
-                # finish or a higher-priority overlay owns the display.
-                store.completed_until_monotonic = max(
-                    store.completed_until_monotonic or 0,
-                    now_monotonic + COMPLETION_HOLD_SECONDS)
-            # selected() owns expiry detection and the one-at-a-time completion
-            # hold. Call it once per store; panes consume the read-only views.
-            result = store.selected(now_epoch, now_monotonic)
-            if result is not None and result["state"] == "complete":
-                completed = dict(result)
-                completed["device"] = device
-                completion_key = (device, completed["timer_id"])
-                urgent[completion_key] = completed
-            else:
-                views.extend(store.active_views(now_epoch, now_monotonic))
-        for completion_key in sorted(urgent):
-            if completion_key not in self.completion_queue:
-                self.completion_queue.append(completion_key)
+            # Expiry is a lifecycle step, not a side effect of selecting one
+            # timer. Capture the whole due set before a clear can replace the
+            # store snapshot, then render only its active timers.
+            newly_expired.extend(store.advance(now_epoch, now_monotonic))
+            views.extend(store.active_views(now_epoch, now_monotonic))
+        newly_expired.sort(key=lambda item: (
+            item.get("ends_epoch", 0), item["timer_id"], item["device"]))
+        queued_ids = {(item["device"], item["timer_id"])
+                      for item in self.completion_queue}
+        per_device_counts = {}
+        for item in self.completion_queue:
+            per_device_counts[item["device"]] = per_device_counts.get(item["device"], 0) + 1
+        for item in newly_expired:
+            identity = (item["device"], item["timer_id"])
+            if identity in queued_ids:
+                continue
+            if per_device_counts.get(item["device"], 0) >= MAX_TIMERS * 2:
+                continue
+            queued = dict(item)
+            queued["clear_generation"] = getattr(states[item["device"]], "clear_generation", 0)
+            queued["hold_until_epoch"] = None
+            queued["hold_until_monotonic"] = None
+            self.completion_queue.append(queued)
+            queued_ids.add(identity)
+            per_device_counts[item["device"]] = per_device_counts.get(item["device"], 0) + 1
+
+        # Explicit clears keep their established cancellation behavior. A
+        # completion already promoted by a prior pass is canceled along with
+        # any later records from that device.
         self.completion_queue = [
-            key for key in self.completion_queue
-            if key[0] in states and states[key[0]].completed_id == key[1]
+            item for item in self.completion_queue
+            if item["device"] in states and
+            item.get("clear_generation", 0) ==
+            getattr(states[item["device"]], "clear_generation", 0)
         ]
+
+        if hidden and self.completion_queue and now_monotonic is not None:
+            self.completion_hidden_since = now_monotonic
+        elif self.completion_hidden_since is not None and now_monotonic is not None:
+            paused = max(0, now_monotonic - self.completion_hidden_since)
+            current = self.completion_queue[0] if self.completion_queue else None
+            if current is not None and current["hold_until_monotonic"] is not None:
+                current["hold_until_monotonic"] += paused
+            self.completion_hidden_since = None
         if self.completion_queue:
-            current = urgent.get(self.completion_queue[0])
+            current = self.completion_queue[0]
+            hold_now = now_monotonic if now_monotonic is not None else now_epoch
+            hold_until = (current["hold_until_monotonic"]
+                          if now_monotonic is not None
+                          else current["hold_until_epoch"])
+            if hold_until is not None and hold_now is not None and hold_now >= hold_until:
+                self.completion_queue.pop(0)
+                current = self.completion_queue[0] if self.completion_queue else None
             if current is not None:
-                self._cache_key, self._cache_result = cache_key, current
-                return current
+                if current["hold_until_monotonic"] is None and current["hold_until_epoch"] is None:
+                    current["hold_until_monotonic"] = (
+                        now_monotonic + COMPLETION_HOLD_SECONDS
+                        if now_monotonic is not None else None)
+                    current["hold_until_epoch"] = (
+                        now_epoch + COMPLETION_HOLD_SECONDS
+                        if now_epoch is not None else None)
+                elif hidden:
+                    if now_monotonic is not None:
+                        current["hold_until_monotonic"] = now_monotonic + COMPLETION_HOLD_SECONDS
+                    elif now_epoch is not None:
+                        current["hold_until_epoch"] = now_epoch + COMPLETION_HOLD_SECONDS
+                result = dict(current)
+                origin = (current["hold_until_monotonic"] - COMPLETION_HOLD_SECONDS
+                          if now_monotonic is not None
+                          else current["hold_until_epoch"] - COMPLETION_HOLD_SECONDS)
+                result["completion_elapsed_seconds"] = max(0, hold_now - origin)
+                result.pop("ends_epoch", None)
+                result.pop("hold_until_epoch", None)
+                result.pop("hold_until_monotonic", None)
+                self._cache_key, self._cache_result = cache_key, result
+                return result
         if views:
             labels = {}
             rooms = {}

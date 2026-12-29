@@ -371,6 +371,74 @@ class OvenTests(unittest.TestCase):
                                  now + 6, 6, now + 6)
         self.assertEqual((second["state"], second["timer_id"]), ("complete", "t1"))
 
+    def test_same_room_simultaneous_finishes_get_one_full_width_hold_each(self):
+        now = 1800000000
+        device = "living-room-alexa"
+        store = TimerState(device)
+        self.assertTrue(store.accept({"schema_version": 1, "event": "upsert",
+            "source": "homeassistant", "device": device,
+            "published_at": "2027-01-15T08:00:00Z", "timers": [
+                {"timer_id": "a", "state": "running",
+                 "ends_at": "2027-01-15T08:00:01Z", "duration_seconds": 30,
+                 "label": "First"},
+                {"timer_id": "b", "state": "running",
+                 "ends_at": "2027-01-15T08:00:01Z", "duration_seconds": 30,
+                 "label": "Second"}]}, now, 0)[0])
+        rotation = TimerRotation()
+        states = {device: store}
+
+        first = rotation.select(states, OvenTimerState(), now + 1, 1, now + 1)
+        self.assertEqual((first["state"], first["timer_id"], first["label"]),
+                         ("complete", "a", "First"))
+        self.assertEqual([item["timer_id"] for item in rotation.completion_queue],
+                         ["a", "b"])
+
+        still_first = rotation.select(states, OvenTimerState(), now + 3, 3, now + 3)
+        second = rotation.select(states, OvenTimerState(), now + 6, 6, now + 6)
+        still_second = rotation.select(states, OvenTimerState(), now + 10, 10, now + 10)
+        self.assertEqual(still_first["timer_id"], "a")
+        self.assertEqual((second["timer_id"], second["label"]), ("b", "Second"))
+        self.assertEqual(still_second["timer_id"], "b")
+        self.assertEqual(still_second["completion_elapsed_seconds"], 4)
+        self.assertEqual([item["timer_id"] for item in rotation.completion_queue], ["b"])
+
+    def test_explicit_clear_cancels_queued_completions(self):
+        now = 1800000000
+        device = "living-room-alexa"
+        store = TimerState(device)
+        self.assertTrue(store.accept({"schema_version": 1, "event": "upsert",
+            "source": "homeassistant", "device": device,
+            "published_at": "2027-01-15T08:00:00Z", "timers": [
+                {"timer_id": "a", "state": "running",
+                 "ends_at": "2027-01-15T08:00:01Z", "duration_seconds": 30},
+                {"timer_id": "b", "state": "running",
+                 "ends_at": "2027-01-15T08:00:01Z", "duration_seconds": 30}]}, now, 0)[0])
+        rotation = TimerRotation()
+        states = {device: store}
+        self.assertEqual(rotation.select(states, OvenTimerState(),
+            now + 1, 1, now + 1)["timer_id"], "a")
+        clear = {"schema_version": 1, "event": "clear", "source": "homeassistant",
+                 "device": device, "published_at": "2027-01-15T08:00:02Z"}
+        self.assertTrue(store.accept(clear, now + 2, 2)[0])
+        self.assertIsNone(rotation.select(states, OvenTimerState(), now + 2, 2, now + 2))
+        self.assertEqual(rotation.completion_queue, [])
+
+    def test_clear_before_lifecycle_pass_does_not_invent_completion(self):
+        now = 1800000000
+        device = "living-room-alexa"
+        store = TimerState(device)
+        self.assertTrue(store.accept({"schema_version": 1, "event": "upsert",
+            "source": "homeassistant", "device": device,
+            "published_at": "2027-01-15T08:00:00Z", "timers": [{
+                "timer_id": "a", "state": "running",
+                "ends_at": "2027-01-15T08:00:01Z", "duration_seconds": 30}]}, now, 0)[0])
+        clear = {"schema_version": 1, "event": "clear", "source": "homeassistant",
+                 "device": device, "published_at": "2027-01-15T08:00:02Z"}
+        self.assertTrue(store.accept(clear, now + 2, 2)[0])
+        rotation = TimerRotation()
+        self.assertIsNone(rotation.select({device: store}, OvenTimerState(), now + 2, 2, now + 2))
+        self.assertEqual(rotation.completion_queue, [])
+
     def test_completion_hold_returns_to_unchanged_group_layout(self):
         now = 1800000000
         store = TimerState("living-room-alexa")
@@ -412,6 +480,9 @@ class OvenTests(unittest.TestCase):
         self.assertEqual(held["timer_id"], first["timer_id"])
         self.assertEqual(second["device"], "living-room-alexa")
         self.assertEqual(second["state"], "complete")
+        held_second = rotation.select(stores, OvenTimerState(), now + 10, 10, now + 10)
+        self.assertEqual(held_second["timer_id"], second["timer_id"])
+        self.assertEqual(held_second["completion_elapsed_seconds"], 4)
 
     def test_preheat_only_uses_fair_primary_oven_rotation_slot(self):
         now = 1800000000
