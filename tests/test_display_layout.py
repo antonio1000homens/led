@@ -1018,6 +1018,89 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIsNone(display._today_date_palette)
         self.assertEqual(display._today_date_column_states, [])
 
+    def test_persistent_today_scene_stays_alive_while_visible_then_releases(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        root = object()
+        palette = [0] * 13
+        states = [-1] * 3
+        display.display = types.SimpleNamespace(root_group=root)
+        display._static_group = None
+        display._static_kind = None
+        display._today_scene = ("today-key", root, object())
+        display._today_date_palette = palette
+        display._today_date_column_states = states
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        visible = display.evict_inactive_scenes([])
+
+        self.assertNotIn("today", visible)
+        self.assertIs(display._today_scene[1], root)
+        self.assertIs(display._today_date_palette, palette)
+        self.assertIs(display._today_date_column_states, states)
+
+        display.display.root_group = object()
+        inactive = display.evict_inactive_scenes([])
+
+        # The persistent Today owner has no separate eviction counter entry.
+        self.assertNotIn("today", inactive)
+        self.assertIsNone(display._today_scene)
+        self.assertIsNone(display._today_date_palette)
+        self.assertEqual(display._today_date_column_states, [])
+
+    def test_persistent_forecast_energy_and_queue_owners_follow_visibility_and_schedule(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        forecast_root = object()
+        electricity_root = object()
+        queue_root = object()
+        display.display = types.SimpleNamespace(root_group=forecast_root)
+        display._weather_scenes = {"weather_weekly": (forecast_root, object())}
+        display._weather_keys = {"weather_weekly": "forecast-key"}
+        display._electricity_group = electricity_root
+        display._electricity_slots = (object(),)
+        display._electricity_key = "energy-key"
+        display._electricity_label_scales = [1, 2]
+        display._queue_scene = (queue_root, object(), object(), object(), object(), ())
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        evicted = display.evict_inactive_scenes([
+            {"kind": "electricity"}, {"kind": "theme_park_queues"},
+        ])
+
+        self.assertNotIn("forecast:weather_weekly", evicted)
+        self.assertNotIn("electricity", evicted)
+        self.assertNotIn("theme_park_queues", evicted)
+        self.assertIs(display._weather_scenes["weather_weekly"][0], forecast_root)
+        self.assertIs(display._electricity_group, electricity_root)
+        self.assertIs(display._queue_scene[0], queue_root)
+
+        display.display.root_group = object()
+        inactive = display.evict_inactive_scenes([])
+
+        self.assertIn("forecast:weather_weekly", inactive)
+        self.assertIn("electricity", inactive)
+        self.assertIn("theme_park_queues", inactive)
+        self.assertEqual(display._weather_scenes, {})
+        self.assertEqual(display._weather_keys, {})
+        self.assertIsNone(display._electricity_group)
+        self.assertEqual(display._electricity_slots, ())
+        self.assertIsNone(display._electricity_key)
+        self.assertEqual(display._electricity_label_scales, [])
+        self.assertIsNone(display._queue_scene)
+
+    def test_hp_printer_scale_cache_is_released_with_inactive_scene(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=object())
+        display._hp_printer_group = object()
+        display._hp_printer_labels = (object(), object(), object())
+        display._hp_printer_label_scales = [1, 2, 2]
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        evicted = display.evict_inactive_scenes([])
+
+        self.assertIn("hp_printer", evicted)
+        self.assertEqual(display._hp_printer_labels, ())
+        self.assertEqual(display._hp_printer_label_scales, [])
+
     def test_energy_budget_thresholds_use_displayed_pence_and_neutral_amber(self):
         now = 1791392400
         stamp = "2026-10-07T17:00:00Z"
