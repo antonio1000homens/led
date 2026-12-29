@@ -726,6 +726,35 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIs(display._static_group, visible)
         self.assertEqual(display._static_key, ("today", "visible"))
 
+    def test_brightness_overlay_moves_without_retaining_previous_root(self):
+        class Group:
+            def __init__(self):
+                self.children = []
+
+            def append(self, child):
+                self.children.append(child)
+
+            def remove(self, child):
+                self.children.remove(child)
+
+        display = object.__new__(led_display.MatrixDisplay)
+        overlay = object()
+        old_root = Group()
+        new_root = Group()
+        display._brightness_overlay = overlay
+        display._brightness_overlay_parent = None
+
+        display._attach_brightness_overlay(old_root)
+        self.assertIs(display._brightness_overlay_parent, old_root)
+        self.assertEqual(old_root.children, [overlay])
+
+        new_root.append(object())
+        display._attach_brightness_overlay(new_root, bring_to_front=True)
+
+        self.assertIs(display._brightness_overlay_parent, new_root)
+        self.assertEqual(old_root.children, [])
+        self.assertIs(new_root.children[-1], overlay)
+
     def test_visible_today_root_keeps_its_date_animation_state(self):
         display = object.__new__(led_display.MatrixDisplay)
         visible = object()
