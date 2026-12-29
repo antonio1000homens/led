@@ -324,19 +324,19 @@ disconnected. That run has no valid workload or performance measurements and
 is not an A/B result. The original board URL, `http://led.alf-broadcast.co.uk`,
 was restored and read back. The corrected candidate was then re-uploaded with
 all 38 files verified; it fetched the production API successfully with HTTP
-200 and 16 screens. The deployed firmware is `1f9d75b` at 2-bit; see the
-latest completed capture below. The branch has since gained a timer cleanup
-fix that is not part of this deployed build. A read-only 24-hour serial soak
-of `1f9d75b` started on 2026-12-29 at 00:33:19 UTC and is still in progress;
-its log is local to the workstation. At 01:31:08 UTC, it had 127 successful
-presentations and 87 post-GC records, with sampled low-water at 120,224 bytes
-and no error markers. All post-GC entries had 15 eligible screens and
-`evicted=none`; reclaimed bytes ranged from 6,096 to 1,228,464 and collection
-duration from 144 to 154 ms. The capture recorded 51 rail frame gaps over
-200 ms, with an 811 ms maximum. These timing observations include screen
-transition and rebuild work; they do not isolate animation-only cadence.
-These are observations of scheduled production
-rotation, not a controlled inactive-scene eviction run or matched comparison.
+200 and 16 screens. The deployed firmware was `1f9d75b` at 2-bit. Its
+read-only soak capture ran from 00:33:10 to 01:36:21 UTC, when it was stopped
+to deploy the current #407 candidate. It therefore did not complete 24 hours.
+The saved partial log has SHA-256
+`3b5ab9bdbe2aca9841288271405c50e589bad97bfebecc39f91c402e01904df3`. It
+recorded 137 successful presentations and 98 post-GC records, with sampled
+low-water 120,224 bytes and no error markers. All post-GC records had 15
+eligible screens and no evictions; reclaimed bytes ranged from 5,824 to
+1,228,464, and collection duration ranged from 142 to 154 ms. The capture
+recorded 51 rail frame gaps over 200 ms, with an 811 ms maximum. These timing
+observations include screen transitions and rebuilds; they do not isolate
+animation-only cadence. This is scheduled production rotation, not a matched
+comparison.
 
 ### Latest candidate capture (`370f844`, candidate-only)
 
@@ -450,7 +450,37 @@ and `_oven_preheat_text`). Commit `5df70a2` adds all five fields to the timer
 release set, and the timer-completion lifecycle test verifies they clear after
 the timer becomes inactive. The display suite and full repository suite pass;
 CI passes on code head `4c312fb`. This code is not in the deployed `1f9d75b` firmware,
-which remains under the read-only 24-hour soak above.
+which was under the partial soak recorded above.
+
+### Current candidate inventory capture (`16fa2b2`)
+
+The owner-authorized upload of PR #407 head `16fa2b2` completed after CI passed.
+The uploader staged the application, paused the board, uploaded and SHA-256
+verified all 38 application files, then resumed `code.py`. The board-local
+bit-depth setting was not included in the upload and remained at the previously
+verified 2-bit value.
+
+A six-minute read-only capture has SHA-256
+`0ab287e092ff9d8de438d56f3652507807171727b9c8e00acc82aab1108cdce6`. It
+recorded 16 successful presentations across 13 screen IDs, eight HTTP 200
+fetches, and five MQTT poll summaries with zero connection failures. No
+traceback, `ERROR`, or `FAIL` line appeared. Eleven maintenance GC records
+reported 83–111 ms collection duration and 8,576–359,728 reclaimed bytes. The
+first records included schedule-inactive evictions; later records had all 15
+eligible screens and `evicted=none`.
+
+The new inventory emitted 11 records. After the candidate had built its full
+eligible scene set, the last three records were stable at 854 unique display
+objects (86 Groups, 50 Labels, 553 TileGrids, 94 Bitmaps, 71 Palettes) and
+35,056 row-aligned Bitmap payload bytes. The first full-set GC reclaimed
+359,728 bytes in 104 ms; the next GC reclaimed 19,728 bytes in 104 ms. These
+are candidate observations, not a matched baseline comparison or an object
+overhead measurement.
+
+A new read-only 24-hour capture of the current candidate began at 01:45:46
+UTC in `/tmp/led-404-candidate-24h-serial.log` and is still running. The prior
+`1f9d75b` capture remains a 63-minute partial run, not the current candidate's
+soak. Matched A/B and owner visual confirmation remain pending.
 
 ## Verification state
 
@@ -460,14 +490,14 @@ which remains under the read-only 24-hour soak above.
   moves, and release of expired flashes after root replacement across 20
   repeated cycles without retained-owner growth. Every paired intro is tested
   with only its partner screen active.
-- Full repository tests passed (903 tests), including 68 display-layout tests
+- Full repository tests passed (904 tests), including 69 display-layout tests
   and 11 matrix-runtime tests. CircuitPython compilation and staging passed;
-  CI passed on `4c312fb`.
+  CI passed on inventory code `c7be3a5` (run 52425230229), total-count code
+  `9951782` (run 52425675309), and docs head `16fa2b2` (run 52425847756).
 - 2-bit current-master control and corrected-candidate observations are
-  recorded above. Candidate-only post-GC heap values are now logged, but the
-  matched post-GC comparison remains pending. The controlled identical-payload
-  A/B, candidate follow-up visual review, and mixed-screen soak remain pending.
-  The 24-hour soak of deployed `1f9d75b` is in progress. The earlier
-  corrected-candidate visual review was
-  positive but predates `68372d7`; a fresh check of the Today animation and
-  current visuals is pending.
+  recorded above. The current candidate emits post-GC object counts and bitmap
+  payload bytes, but matched baseline values and object-overhead bytes remain
+  pending. Matched identical-payload A/B and fresh owner visual confirmation
+  remain pending. The current candidate's 24-hour mixed-screen soak began at
+  01:45:46 UTC and is in progress. The earlier `1f9d75b` run ended after about
+  63 minutes and is not a completed 24-hour soak.
