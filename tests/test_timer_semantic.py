@@ -237,7 +237,10 @@ class SemanticTimerTests(unittest.TestCase):
                 self.x, self.y = x, y
         fake = types.SimpleNamespace(Group=list, Bitmap=Bitmap,
                                      Palette=Palette, TileGrid=Grid)
-        with patch.dict(sys.modules, {"displayio": fake}):
+        with patch.dict(sys.modules, {
+            "board": types.SimpleNamespace(GP0=0),
+            "displayio": fake,
+        }):
             from display import MatrixDisplay
             renderer = MatrixDisplay.__new__(MatrixDisplay)
             renderer.display = types.SimpleNamespace(root_group=None)
