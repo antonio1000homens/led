@@ -311,11 +311,11 @@ all 38 files verified; it fetched the production API successfully with HTTP
 latest completed capture below. The branch has since gained a timer cleanup
 fix that is not part of this deployed build. A read-only 24-hour serial soak
 of `1f9d75b` started on 2026-12-29 at 00:33:19 UTC and is still in progress;
-its log is local to the workstation. At 00:58:18 UTC, it had 52 successful
-presentations and 40 post-GC records, with sampled low-water at 120,224 bytes
+its log is local to the workstation. At 01:06:59 UTC, it had 72 successful
+presentations and 50 post-GC records, with sampled low-water at 120,224 bytes
 and no error markers. All post-GC entries had 15 eligible screens and
 `evicted=none`; reclaimed bytes ranged from 18,560 to 1,228,464 and collection
-duration from 144 to 152 ms. The capture also recorded 29 rail frame gaps over
+duration from 144 to 152 ms. The capture recorded 40 rail frame gaps over
 200 ms, with an 806 ms maximum. These are observations of scheduled production
 rotation, not a controlled inactive-scene eviction run or matched comparison.
 
