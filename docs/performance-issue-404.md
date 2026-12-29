@@ -1124,9 +1124,22 @@ establish regression without matched control.
 
 Across the 29 rail cold builds observed by 08:33 UTC, build duration ranged
 from 308 to 908 ms (median 546 ms; mean 569 ms), and the median
-scene-ready-to-first-refresh latency was 595 ms. For the latest eight cold
+scene-ready-to-first-refresh latency was 595 ms. For the latest nine cold
 builds, each was followed within about two seconds by a 991–1,141 ms frame
-gap; seven of those eight gaps exceeded 1,000 ms. This repeated candidate
+gap; eight of those nine gaps exceeded 1,000 ms. This repeated candidate
 cold-path behavior leaves the no-significant-transition-penalty acceptance
 gate unresolved. Without a matched baseline it is not yet evidence of a
 regression, but it requires comparison before approval.
+
+At 08:39:05 UTC, the capture had 857 successful screen presentations, 529
+successful fetches, and 409 MQTT poll summaries. A cold rail build at
+08:38:56 took 531 ms and dropped free heap by 221,776 bytes; first refresh
+began after 580 ms and took 30 ms. The following frame gap was 1,024 ms at
+08:38:57. Across 30 cold builds, duration ranged 308–908 ms (median 545 ms,
+mean 568 ms); median scene-ready-to-first-refresh latency was 594 ms. The
+latest nine builds were followed by 991–1,141 ms gaps, eight above 1,000 ms.
+Rail totals are 229 gaps above 200 ms, 30 above 500 ms, and 24 above 1,000 ms
+(1,400 ms maximum). Across 587 maintenance collections, post-GC free heap
+ranged 1,051,504–1,198,352 bytes (median 1,160,128; latest 1,145,392). No
+error markers appeared. These remain candidate-only observations pending
+matched control.
