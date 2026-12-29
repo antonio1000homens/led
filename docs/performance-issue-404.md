@@ -1068,6 +1068,14 @@ report interval. Object count and bitmap payload vary with screen mix and do
 not measure total heap; the upward object-count trend merits continued
 observation and is not enough to establish a leak. No error markers appeared.
 
+The inventory count varies with the active screen independently of bitmap
+payload: while Today was ending at 08:25:43, inventory was 1,195 objects and
+42,312 bitmap payload bytes; after the rotation into Electricity, the 08:27:06
+inventory was 1,263 objects and 37,888 payload bytes. The 08:27:05 maintenance
+collection reclaimed 741,616 bytes and returned free heap to 1,156,208 bytes.
+This paired candidate observation confirms that display-object count alone
+cannot be treated as retained memory in bytes.
+
 At 08:11:12 UTC, the same capture had 801 successful screen presentations,
 493 successful fetches, and 382 MQTT poll summaries. The post-GC heap sample
 grew to 549 collections; its overall median was 1,161,072 bytes. Hourly
