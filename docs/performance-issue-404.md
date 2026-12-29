@@ -678,3 +678,13 @@ coincide with cold builds, while smaller active-frame gaps also occur; without
 matched control this does not establish candidate regression. The capture
 still has only the single MQTT disconnect from 04:07:41, with no traceback,
 `ERROR`, or `FAIL` marker. The 24-hour soak remains in progress.
+
+At 05:04:51 UTC, the live capture had 428 successful presentations across all
+16 screen kinds, 256 successful fetches, and 196 MQTT poll summaries. Rail
+pacing had advanced to 84 gaps above 200 ms, nine above 500 ms, and four above
+1,000 ms (maximum 1,053 ms). Six 238–319 ms active-frame gaps followed the
+05:00:27 cold-build gap; the latest four were at 05:01:06–05:01:13. Their
+recorded refresh times were 8–20 ms, with 2–3 ms update times, so most of
+those intervals are outside refresh/update work. The run still has only one
+MQTT disconnect and no traceback, `ERROR`, or `FAIL` marker. A matched control
+is necessary to determine whether these pacing observations are a regression.
