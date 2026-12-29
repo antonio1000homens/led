@@ -472,6 +472,87 @@ class DisplayLayoutTests(unittest.TestCase):
             "Arsenal", "Chelsea", team_color,
         ))
 
+    def test_consecutive_football_fixture_pushes_reuse_both_scene_slots(self):
+        class Group:
+            def __init__(self):
+                self.children = []
+                self.hidden = False
+                self.x = 0
+
+            def append(self, child):
+                self.children.append(child)
+
+        class Bitmap:
+            def __init__(self, *args):
+                self.args = args
+
+        class BallGrid:
+            bitmap = None
+
+        class Label:
+            text = ""
+            x = 0
+
+        def make_scene():
+            return {
+                "group": Group(), "due_group": Group(), "countdown": Label(),
+                "ball_grid": BallGrid(), "frame": -1,
+                "content_signature": None,
+            }
+
+        display = object.__new__(led_display.MatrixDisplay)
+        display.display = types.SimpleNamespace(root_group=None)
+        display._football_group = None
+        display._football_current = None
+        display._football_screen_id = None
+        display._football_previous_phase = None
+        display._football_previous_animation_speed = None
+        display._football_outgoing = None
+        slots = (make_scene(), make_scene())
+        created = []
+
+        def new_scene():
+            scene = slots[len(created)]
+            created.append(scene)
+            return scene
+
+        display._new_football_scene = new_scene
+        display._set_football_content = mock.Mock(return_value=True)
+        display._animation_class = mock.Mock(return_value="football")
+        display._record_animation_update = mock.Mock()
+        display._refresh = mock.Mock(return_value=True)
+
+        def present(group):
+            display.display.root_group = group
+
+        display._present = present
+        fake_displayio = types.SimpleNamespace(Group=Group, Bitmap=Bitmap)
+        with mock.patch.dict(sys.modules, {"displayio": fake_displayio}), \
+                mock.patch.object(led_display, "draw_football_rolling_indexed"), \
+                mock.patch.object(led_display, "football_screen_lines", return_value=[]), \
+                mock.patch.object(led_display, "football_due_in", return_value="DUE"), \
+                mock.patch.object(led_display, "football_countdown_x", return_value=0):
+            first = {"id": "fixture-a", "status": "PRE", "animation_speed": 64}
+            second = {"id": "fixture-b", "status": "PRE", "animation_speed": 64}
+            third = {"id": "fixture-c", "status": "PRE", "animation_speed": 64}
+
+            display._show_football(first, 5.0, 1000)
+            self.assertIs(display._football_current, slots[0])
+
+            display._show_football(second, 0.0, 1001)
+            self.assertIs(display._football_current, slots[1])
+            self.assertIs(display._football_outgoing, slots[0])
+            self.assertFalse(slots[0]["group"].hidden)
+            self.assertFalse(slots[1]["group"].hidden)
+
+            display._show_football(third, 0.0, 1002)
+            self.assertIs(display._football_current, slots[0])
+            self.assertIsNone(display._football_outgoing)
+            self.assertFalse(slots[0]["group"].hidden)
+            self.assertTrue(slots[1]["group"].hidden)
+            self.assertIs(display._football_slots[0], slots[0])
+            self.assertIs(display._football_slots[1], slots[1])
+
     def test_inactive_scene_eviction_keeps_scheduled_and_visible_scene_owners(self):
         display = object.__new__(led_display.MatrixDisplay)
         visible_weather = object()
