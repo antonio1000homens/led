@@ -47,6 +47,18 @@ Single-root static scenes and the currently displayed root remain owned until a
 later presentation replaces them. Display snapshots and external payloads are
 not expired by this renderer lifecycle.
 
+On the board's CircuitPython 10.3 runtime, the electricity bitmap payload can
+be calculated from `displayio.Bitmap`'s 32-bit row stride. The previous 256x20
+bitmap had three possible values and therefore uses 2 bits per pixel: 16
+32-bit words per row, or 1,280 bytes. Each cropped 20x20 bitmap has two
+possible values and uses 1 bit per pixel: one 32-bit word per row, or 80
+bytes each. The two new bitmap buffers total 160 bytes, reducing bitmap
+payload by 1,120 bytes (87.5%). The new design adds one bitmap, palette, and
+TileGrid object compared with the previous single shared icon bitmap. Their
+CircuitPython object overhead is not included in this arithmetic; compare
+post-GC board heap under an identical workload before claiming a net
+retained-heap reduction.
+
 The HP printer dashboard was added to the retained-owner inventory after a
 final field audit found its group, content, bitmap, palette, labels, and key
 were not yet released by the first candidate. Both `hp_printer` and
