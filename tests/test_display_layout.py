@@ -623,6 +623,27 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIs(display._football_group, football_root)
         self.assertIs(display._football_slots, football_slots)
 
+    def test_each_intro_pair_is_kept_when_only_its_partner_is_active(self):
+        pairs = (
+            ("steam_train_intro", "rail_combined", "_steam_train_group"),
+            ("bus_intro", "bus_departures", "_bus_intro_group"),
+            ("bus_intro", "bus_departures_combined", "_bus_intro_group"),
+            ("christmas_tracker_intro", "christmas_tracker", "_christmas_intro_group"),
+            ("scouts_intro", "scouts_next_events", "_scouts_intro_group"),
+        )
+        for intro_kind, partner_kind, owner_name in pairs:
+            with self.subTest(intro=intro_kind, partner=partner_kind):
+                display = object.__new__(led_display.MatrixDisplay)
+                display.display = types.SimpleNamespace(root_group=None)
+                intro_group = object()
+                setattr(display, owner_name, intro_group)
+                display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+                evicted = display.evict_inactive_scenes([{"kind": partner_kind}])
+
+                self.assertNotIn(intro_kind, evicted)
+                self.assertIs(getattr(display, owner_name), intro_group)
+
     def test_timer_scene_stays_pinned_while_active_and_releases_after_completion(self):
         display = object.__new__(led_display.MatrixDisplay)
         display.display = types.SimpleNamespace(root_group=None)

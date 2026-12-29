@@ -433,8 +433,9 @@ which remains under the read-only 24-hour soak above.
   shared object identity, cache bounds, lifecycle pins/pairs, football
   clock/score updates and consecutive fixture pushes, brightness-overlay root
   moves, and release of expired flashes after root replacement across 20
-  repeated cycles without retained-owner growth.
-- Full repository tests passed (902 tests), including 67 display-layout tests
+  repeated cycles without retained-owner growth. Every paired intro is tested
+  with only its partner screen active.
+- Full repository tests passed (903 tests), including 68 display-layout tests
   and 11 matrix-runtime tests. CircuitPython compilation and staging passed;
   CI passed on `4c312fb`.
 - 2-bit current-master control and corrected-candidate observations are
