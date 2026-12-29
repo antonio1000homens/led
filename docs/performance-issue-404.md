@@ -1403,7 +1403,7 @@ and SHA-256 verify #408
 before its matched run; do not infer its baseline from this #407 capture.
 
 After #408 validation, restore #407 from this worktree's branch
-`codex/issue-404-performance-phase2` (docs head `90cfeca`, firmware code
+`codex/issue-404-performance-phase2` (current docs head `0b5bb50`, firmware code
 `16fa2b2`) using the upload script's staged-file SHA-256 verification:
 
 ```sh
