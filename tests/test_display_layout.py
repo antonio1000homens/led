@@ -584,6 +584,33 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIsNone(display._oven_preheat_text)
         self.assertIsNone(display._oven_preheat_label)
 
+    def test_expired_flash_scene_stays_visible_then_releases(self):
+        display = object.__new__(led_display.MatrixDisplay)
+        flash_group = object()
+        flash_motion = object()
+        flash_key = ("message-1", "page-1")
+        display.display = types.SimpleNamespace(root_group=None)
+        display._flash_group = flash_group
+        display._flash_motion = flash_motion
+        display._flash_key = flash_key
+        display.discard_prepared_rail_scene = mock.Mock(return_value=False)
+
+        active = display.evict_inactive_scenes([{"kind": "flash"}])
+        self.assertNotIn("flash", active)
+        self.assertIs(display._flash_group, flash_group)
+
+        display.display.root_group = flash_group
+        visible = display.evict_inactive_scenes([])
+        self.assertNotIn("flash", visible)
+        self.assertIs(display._flash_group, flash_group)
+
+        display.display.root_group = object()
+        expired = display.evict_inactive_scenes([])
+        self.assertIn("flash", expired)
+        self.assertIsNone(display._flash_group)
+        self.assertIsNone(display._flash_motion)
+        self.assertIsNone(display._flash_key)
+
     def test_hp_printer_scene_stays_pinned_then_releases_after_screen_inactive(self):
         display = object.__new__(led_display.MatrixDisplay)
         display.display = types.SimpleNamespace(root_group=None)

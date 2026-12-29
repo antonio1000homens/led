@@ -431,8 +431,9 @@ which remains under the read-only 24-hour soak above.
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
   shared object identity, cache bounds, lifecycle pins/pairs, football
-  clock/score updates, and moving the brightness overlay off the prior root.
-- Full repository tests passed (899 tests), including 64 display-layout tests
+  clock/score updates, brightness-overlay root moves, and releasing an expired
+  flash only after another root replaces it.
+- Full repository tests passed (900 tests), including 65 display-layout tests
   and 11 matrix-runtime tests. CircuitPython compilation and staging passed;
   CI passed on `4c312fb`.
 - 2-bit current-master control and corrected-candidate observations are
