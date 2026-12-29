@@ -1029,3 +1029,19 @@ pacing now totals 208 gaps above 200 ms, twenty-six above 500 ms, and twenty
 above 1,000 ms; maximum remains 1,400 ms. No error markers appeared. This
 candidate-only event does not establish regression without matched physical
 control.
+
+At 08:08:15 UTC, the capture had 796 successful screen presentations, 488
+successful fetches, and 379 MQTT poll summaries. Across 542 maintenance
+collections since 01:46:04, post-GC free heap ranged from 1,051,504 to
+1,198,352 bytes (median 1,161,256); this candidate-only repeated-cycle sample
+shows no downward drift in the observed post-GC range. It does not replace an
+identical-workload baseline. Rail pacing totals 214 gaps above 200 ms, 27
+above 500 ms, and 21 above 1,000 ms, with a 1,400 ms maximum. The latest
+one-second-plus gap was 1,077 ms at 08:07:04 after a cold rail rebuild; the
+rebuild took 585 ms and dropped free heap by 265,392 bytes, scene-ready-to-first
+refresh was 634 ms, and first refresh took 28 ms. Critical motion collections
+at 08:07:22 and 08:07:48 each took 128 ms and coincided with 321 ms and 318 ms
+gaps. The latest display inventory was 1,232 objects
+and 41,740 bitmap payload bytes. No error markers appeared. These candidate
+measurements do not establish a regression or improvement without matched
+physical control.
