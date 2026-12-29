@@ -337,6 +337,27 @@ The board-local bit-depth setting was not part of the upload and remained at
 the previously verified 2-bit value. The matched A/B, mixed-screen soak, and
 24-hour soak remain pending.
 
+A five-minute candidate-only capture of `68372d7` has SHA-256
+`6b5fe2b51b71d3fb554f578f8ab6c66195c538e223cc89a9429fa0710db40e10`. It
+recorded fourteen successful presentations, six HTTP 200 fetches in
+1.118–1.303 seconds, five MQTT poll summaries with zero connection failures,
+and no traceback, `ERROR`, or `FAIL` line. Three lifecycle summaries were
+recorded, with 14–15 eligible screens and 15 retained scene owners at the
+later summaries.
+
+- Eight `SCENE HEAP` records reported no evictions. Collections reclaimed
+  62,400–467,184 bytes and lasted 452–518 ms. Sampled heap low-water was
+  123,296 bytes.
+- Two rail frame gaps exceeded 200 ms; the maximum was 424 ms. The capture did
+  not include a cold rail build.
+
+This workload differed from the earlier `370f844` candidate capture, which
+showed 11 presentations and 96–142 ms maintenance collections. The difference
+is not a matched comparison: the screen mix, retained scene count, and timing
+differed, and the new capture included more eligible screens and an HP flash
+screen. It is a candidate-only observation and does not establish a regression
+or improvement. The matched A/B remains pending per owner instruction.
+
 ## Verification state
 
 - Deterministic renderer tests cover exact icon pixels, palette and position,
@@ -344,7 +365,7 @@ the previously verified 2-bit value. The matched A/B, mixed-screen soak, and
   clock/score updates.
 - Full repository tests passed (895 tests), including 60 display-layout tests
   and 11 matrix-runtime tests. CircuitPython compilation and staging passed;
-  CI passed on `68372d7`.
+  CI passed on `f169fcd`.
 - 2-bit current-master control and corrected-candidate observations are
   recorded above. Candidate-only post-GC heap values are now logged, but the
   matched post-GC comparison remains pending. The controlled identical-payload
