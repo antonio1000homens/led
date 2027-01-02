@@ -29,6 +29,7 @@ on:
       - 'tests/test_queue_cycle.py'
       - 'tests/test_mqtt_screen_update_batching.py'
       - 'tests/test_reminder_clock_loop.py'
+      - 'tests/test_lesson_screens.py'
       - 'tests/test_screen_client.py'
       - 'tests/test_timer_state.py'
       - 'tests/test_oven_timer.py'
@@ -56,6 +57,7 @@ on:
       - 'tests/test_presentation_priority.py'
       - 'tests/test_mqtt_screen_update_batching.py'
       - 'tests/test_reminder_clock_loop.py'
+      - 'tests/test_lesson_screens.py'
       - 'tests/test_timer_state.py'
       - 'tests/test_oven_timer.py'
       - 'tests/test_timer_visuals.py'
@@ -105,7 +107,7 @@ jobs:
           test -f /tmp/circuitpy/timer_state.py
 
       - name: Compile CircuitPython-compatible source
-        run: python -m compileall -q code.py hardware/matrixportal shared
+        run: python -m compileall -q code.py hardware/matrixportal/firmware shared
 
       - name: Run firmware and shared-renderer unit tests
         shell: bash
@@ -128,6 +130,7 @@ jobs:
             test_presentation_priority.py
             test_queue_cycle.py
             test_reminder_clock_loop.py
+            test_lesson_screens.py
             test_screen_client.py
             test_timer_state.py
             test_oven_timer.py

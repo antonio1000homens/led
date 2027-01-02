@@ -7061,11 +7061,12 @@ class MatrixDisplay:
 
         if not empty_state and kind == "lesson_sessions":
             import displayio
-            layout = _lesson_layout(screen)
-            key = tuple(layout)
+            # Parse timestamps and create glyphs only when the snapshot changes,
+            # not on every frame of an otherwise static screen.
+            key = tuple((item["id"], item["starts_at"]) for item in screen["sessions"])
             if getattr(self, "_lesson_key", None) != key:
                 group = displayio.Group()
-                for activity, x, label, date, color in layout:
+                for activity, x, label, date, color in _lesson_layout(screen):
                     bitmap = displayio.Bitmap(13, 9, 2)
                     palette = displayio.Palette(2)
                     palette[0] = 0

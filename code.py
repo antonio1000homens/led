@@ -243,7 +243,7 @@ def _mqtt_connection_allowed(now):
 
 def _sleep_interruptible(seconds, service_mqtt=False):
     """Sleep without changing render cadence, servicing requested I/O while idle."""
-    global mqtt_screens_changed, mqtt_screens_update_pending, timer_update_pending
+    global mqtt_screens_changed, mqtt_screens_update_pending, timer_update_pending, last_lesson_check
     seconds = max(0.0, float(seconds or 0))
     # A timer owns the display as soon as its retained snapshot is accepted.
     # Do not finish a static page's long idle sleep before selecting it.
@@ -280,10 +280,17 @@ def _sleep_interruptible(seconds, service_mqtt=False):
                 and football_state.staleness_changed(epoch_now)):
             mqtt_screens_update_pending = True
             mqtt_screens_changed = True
-        if epoch_now is not None and mqtt_screens.expire(epoch_now, bool(clock.date_text(now))):
-            mqtt_screens_changed = True
-            mqtt_screens_update_pending = True
-            return
+        if epoch_now is not None:
+            local_date = clock.date_text(now)
+            expired = mqtt_screens.expire(epoch_now, bool(local_date))
+            lesson_changed = False
+            if int(epoch_now) != last_lesson_check:
+                last_lesson_check = int(epoch_now)
+                lesson_changed = mqtt_screens.lesson_visibility_changed(epoch_now, local_date)
+            if expired or lesson_changed:
+                mqtt_screens_changed = True
+                mqtt_screens_update_pending = True
+                return
         if service_mqtt and _service_reminder_clock(now):
             return
         if service_mqtt and mqtt is not None and now >= next_mqtt_poll:
