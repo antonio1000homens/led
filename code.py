@@ -95,7 +95,7 @@ from wifi_isolation_window import WifiIsolationWindow
 from screen_client import ClockState, ScreenClient, ScreenRotation, attach_shared_weather
 from christmas_tracker import with_christmas_tracker
 from cron_schedule import cron_matches_local
-from mqtt_screens import MqttScreenState, recycling_policy, hp_printer_policy, energy_budgets_policy, _epoch
+from mqtt_screens import MqttScreenState, recycling_policy, hp_printer_policy, energy_budgets_policy, lesson_policy, _epoch
 from football_screens import (
     FootballPresentationQueue, FootballScreenState, football_post_expired,
     football_presentation_expired,
@@ -280,7 +280,7 @@ def _sleep_interruptible(seconds, service_mqtt=False):
                 and football_state.staleness_changed(epoch_now)):
             mqtt_screens_update_pending = True
             mqtt_screens_changed = True
-        if epoch_now is not None and mqtt_screens.expire(epoch_now):
+        if epoch_now is not None and mqtt_screens.expire(epoch_now, bool(clock.date_text(now))):
             mqtt_screens_changed = True
             mqtt_screens_update_pending = True
             return
@@ -387,6 +387,7 @@ football_rotation_resume = None
 football_pause_started = None
 football_presentation_sequence = 0
 last_recycling_date = None
+last_lesson_check = None
 timer_states = {
     "living-room-alexa": TimerState("living-room-alexa"),
     "hall-alexa": TimerState("hall-alexa"),
@@ -676,8 +677,9 @@ if settings.MQTT_ENABLED and settings.MQTT_ENABLE_EXPERIMENTAL and not steam_tra
                     football_screens.last_decision,
                 ))
             return
-        epoch_now = _reminder_epoch(now)
-        if epoch_now is None:
+        epoch_now = (clock.epoch(now) if topic == mqtt_screens.prefix + "homeassistant-next-lessons"
+                     else _reminder_epoch(now))
+        if epoch_now is None and topic != mqtt_screens.prefix + "homeassistant-next-lessons":
             print("MQTT screen ignored: clock not synchronized")
             return
         if mqtt_screens.accept(topic, payload, epoch_now):
@@ -1614,6 +1616,7 @@ while True:
                 board_health.fetch_result(fetch_completed, fetch_duration, screens)
             rotation.set_schedule_time(clock.date_text(fetch_completed), clock.text(fetch_completed))
             rotation.set_schedule_epoch(clock.epoch(fetch_completed))
+            mqtt_screens.configure_lessons(lesson_policy(payload))
             mqtt_screens.configure_recycling(recycling_policy(payload))
             mqtt_screens.configure_hp_printer(hp_printer_policy(payload))
             mqtt_screens.configure_energy_budgets(energy_budgets_policy(payload))
@@ -1777,8 +1780,12 @@ while True:
 
     epoch_now = _reminder_epoch(now)
     recycling_date = clock.date_text(now)
-    expired_mqtt = mqtt_screens.expire(epoch_now) if epoch_now is not None else []
-    if epoch_now is not None and (expired_mqtt or recycling_date != last_recycling_date):
+    expired_mqtt = mqtt_screens.expire(epoch_now, bool(recycling_date)) if epoch_now is not None else []
+    lesson_changed = False
+    if epoch_now is not None and int(epoch_now) != last_lesson_check:
+        last_lesson_check = int(epoch_now)
+        lesson_changed = mqtt_screens.lesson_visibility_changed(epoch_now, recycling_date)
+    if epoch_now is not None and (expired_mqtt or lesson_changed or recycling_date != last_recycling_date):
         mqtt_screens_update_pending = True
         mqtt_screens_changed = True
     last_recycling_date = recycling_date

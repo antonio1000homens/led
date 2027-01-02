@@ -1,0 +1,63 @@
+import copy
+import sys
+import types
+import unittest
+
+sys.modules.setdefault('board', types.SimpleNamespace(GP0=0))
+from mqtt_screens import MqttScreenState, _epoch
+from display import _lesson_layout
+
+TOPIC = 'led/screens/homeassistant-next-lessons'
+
+def sample():
+    return {'schema_version': 1, 'event': 'upsert', 'published_at': '2027-02-04T12:00:00Z',
+        'source': 'homeassistant', 'expires_at': '2027-02-06T12:00:00Z',
+        'screen': {'id':'homeassistant-next-lessons', 'kind':'lesson_sessions', 'title':'NEXT LESSONS', 'duration_seconds':20,
+            'sessions':[{'id':'swimming','label':'Swimming','starts_at':'2027-02-05T16:00:00Z','observed_at':'2027-02-04T12:00:00Z','stale':False},
+                        {'id':'trampolining','label':'Trampolining','starts_at':'2027-02-06T16:00:00Z','observed_at':'2027-02-04T12:00:00Z','stale':True}]}}
+
+def epoch(value):
+    return _epoch(value) // 1000
+
+class LessonScreensTest(unittest.TestCase):
+    def test_independent_expiry_and_clock_sync(self):
+        state = MqttScreenState()
+        msg = sample()
+        self.assertTrue(state.accept(TOPIC, msg, None))
+        self.assertEqual(state.effective_screens(None, ''), [])
+        now = epoch('2027-02-05T15:59:59Z')
+        self.assertEqual(len(state.effective_screens(now, '2027-02-05')[0]['sessions']), 2)
+        self.assertTrue(state.lesson_visibility_changed(now, '2027-02-05'))
+        self.assertTrue(state.lesson_visibility_changed(now + 1, '2027-02-05'))
+        self.assertEqual([i['id'] for i in state.effective_screens(now + 1, '2027-02-05')[0]['sessions']], ['trampolining'])
+        self.assertEqual(state.effective_screens(epoch('2027-02-06T12:00:00Z'), '2027-02-06'), [])
+
+    def test_invalid_and_out_of_order_never_replace_cache(self):
+        state = MqttScreenState(); msg = sample(); now = epoch('2027-02-04T12:00:00Z')
+        self.assertTrue(state.accept(TOPIC, msg, now))
+        for update in ('deadline', 'bad_time', 'duplicate', 'older', 'equal', 'source'):
+            bad = copy.deepcopy(msg)
+            if update == 'deadline': bad['expires_at'] = '2027-02-07T12:00:00Z'
+            if update == 'bad_time': bad['screen']['sessions'][0]['starts_at'] = 'not-a-date'
+            if update == 'duplicate': bad['screen']['sessions'][1]['id'] = 'swimming'
+            if update == 'older': bad['published_at'] = '2027-02-04T11:59:59Z'
+            if update == 'equal': bad['screen']['title'] = 'OTHER'
+            if update == 'source': bad['source'] = 'other'
+            self.assertFalse(state.accept(TOPIC, bad, now), update)
+        self.assertEqual(state.screens(now), [msg['screen']])
+
+    def test_policy_and_dst_layout(self):
+        state = MqttScreenState(); msg = sample(); now = epoch('2027-02-04T12:00:00Z')
+        state.accept(TOPIC, msg, now)
+        state.configure_lessons({'enabled':False})
+        self.assertEqual(state.effective_screens(now, '2027-02-04'), [])
+        state.configure_lessons({'visibility_days':0})
+        self.assertEqual(state.effective_screens(now, '2027-02-04'), [])
+        state.configure_lessons({'visibility_days':7, 'screen_duration_seconds':33})
+        self.assertEqual(state.effective_screens(now, '2027-02-04')[0]['duration_seconds'], 33)
+        data = {'sessions':[{'id':'swimming','starts_at':'2027-03-28T01:30:00Z'}]}
+        self.assertEqual(_lesson_layout(data)[0][3], 'SUN 28/03 02:30')
+        data['sessions'][0]['starts_at'] = '2027-10-31T01:30:00Z'
+        self.assertEqual(_lesson_layout(data)[0][3], 'SUN 31/10 01:30')
+
+if __name__ == '__main__': unittest.main()
