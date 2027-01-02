@@ -103,8 +103,14 @@ class LessonScreensTest(unittest.TestCase):
         clear = {'schema_version': 1, 'event': 'clear', 'source': 'homeassistant',
                  'published_at': '2027-02-04T12:04:00Z'}
         self.assertTrue(state.accept(TOPIC, clear, now))
+        # Repeated clear before clock synchronization keeps the same barrier.
+        repeated_clear = dict(clear, published_at='2027-02-04T12:04:30Z')
+        self.assertTrue(state.accept(TOPIC, repeated_clear, None))
         conflict['published_at'] = '2027-02-04T12:05:00Z'
         self.assertFalse(state.accept(TOPIC, conflict, now))
+        replay = copy.deepcopy(msg)
+        replay['published_at'] = '2027-02-04T12:05:00Z'
+        self.assertFalse(state.accept(TOPIC, replay, None))
         self.assertEqual(state.screens(now), [])
 
         # A genuinely newer observation can replace a prior lesson.
@@ -112,7 +118,11 @@ class LessonScreensTest(unittest.TestCase):
         fresh['published_at'] = '2027-02-04T12:06:00Z'
         fresh['screen']['sessions'][0]['observed_at'] = '2027-02-04T12:05:00Z'
         fresh['screen']['sessions'][0]['starts_at'] = '2027-02-05T17:00:00Z'
-        self.assertTrue(state.accept(TOPIC, fresh, now))
+        fresh['screen']['sessions'][1]['observed_at'] = '2027-02-04T12:05:00Z'
+        fresh['expires_at'] = '2027-02-06T12:05:00Z'
+        self.assertTrue(state.accept(TOPIC, fresh, None))
+        self.assertEqual(state.effective_screens(None, ''), [])
+        self.assertEqual(state.effective_screens(now, '2027-02-04')[0]['sessions'], fresh['screen']['sessions'])
 
     def test_observation_order_survives_slot_expiry(self):
         state = MqttScreenState(); msg = sample(); now = epoch('2027-02-04T12:00:00Z')

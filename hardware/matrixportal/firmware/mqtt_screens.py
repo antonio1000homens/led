@@ -374,6 +374,9 @@ class MqttScreenState:
         # upsert, or the slot is cleared or expires. A newer envelope alone
         # does not make an older observation authoritative.
         self._lesson_observations = {}
+        # A clear is authoritative for both activities. A session observation
+        # already known when it arrived must not resurrect the cleared screen.
+        self._lesson_cleared_observations = {}
         self._recycling = {
             "enabled": True, "screen_duration_seconds": 20,
             "slide_speed": 15, "schedule_windows": [],
@@ -497,6 +500,9 @@ class MqttScreenState:
                         observed = _epoch(item["observed_at"])
                         starts = _epoch(item["starts_at"])
                         previous_observation = self._lesson_observations.get(item["id"])
+                        cleared_observation = self._lesson_cleared_observations.get(item["id"])
+                        if cleared_observation is not None and observed <= cleared_observation:
+                            return False
                         if previous_observation is not None and (
                             observed < previous_observation[0] or
                             (observed == previous_observation[0] and starts != previous_observation[1])
@@ -517,6 +523,9 @@ class MqttScreenState:
             self._published[slot] = published
             if event == "clear":
                 self._slots.pop(slot, None)
+                if slot == "homeassistant-next-lessons":
+                    for activity, observation in self._lesson_observations.items():
+                        self._lesson_cleared_observations[activity] = observation[0]
             else:
                 self._slots[slot] = (expires, screen)
                 if slot == "homeassistant-next-lessons":

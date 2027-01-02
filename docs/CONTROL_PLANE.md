@@ -275,9 +275,11 @@ extends its deadline. Invalid or older snapshots cannot replace good cached
 state. Within a running board session, per-activity observation watermarks
 also reject an older observation or a changed start at the same observation
 time, including after an activity is omitted or the slot is cleared. A newer
-retained clear removes this slot; the clear does not carry per-activity
-observation times, so Home Assistant is responsible for authorizing it. The
-watermarks are in memory and are rebuilt from retained data after a restart.
+retained clear removes this slot and rejects replay of an observation already
+seen before that clear. Clear messages carry no per-activity observation
+times, so Home Assistant must authorize them and enforce source ordering. The
+watermarks are in memory: after restart, an upsert rebuilds them, but a retained
+clear cannot restore earlier observation times the board has forgotten.
 Other MQTT slots are separate.
 
 Deploy compatible LED software before enabling the Home Assistant publisher.
