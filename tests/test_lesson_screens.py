@@ -143,6 +143,48 @@ class LessonScreensTest(unittest.TestCase):
         self.assertFalse(state.accept(TOPIC, old, None))
         self.assertEqual(state.screens(epoch('2027-02-06T12:00:01Z')), [later['screen']])
 
+    def test_lesson_order_preserves_ha_microsecond_precision(self):
+        state = MqttScreenState()
+        message = sample()
+        now = epoch('2027-02-04T12:00:00Z')
+        message['published_at'] = '2027-02-04T12:00:00.123200Z'
+        message['screen']['sessions'][0]['observed_at'] = '2027-02-04T12:00:00.123100Z'
+        message['screen']['sessions'][0]['starts_at'] = '2027-02-08T16:00:00Z'
+        message['expires_at'] = '2027-02-06T12:00:00.123100Z'
+        self.assertTrue(state.accept(TOPIC, message, now))
+
+        # Two valid HA publications and observations can share one millisecond.
+        newer = copy.deepcopy(message)
+        newer['published_at'] = '2027-02-04T12:00:00.123500Z'
+        newer['screen']['sessions'][0]['observed_at'] = '2027-02-04T12:00:00.123400Z'
+        newer['screen']['sessions'][0]['starts_at'] = '2027-02-08T17:00:00Z'
+        newer['expires_at'] = '2027-02-06T12:00:00.123400Z'
+        self.assertTrue(state.accept(TOPIC, newer, now))
+
+        older = copy.deepcopy(newer)
+        older['published_at'] = '2027-02-04T12:00:00.123600Z'
+        older['screen']['sessions'][0]['observed_at'] = '2027-02-04T12:00:00.123300Z'
+        older['expires_at'] = '2027-02-06T12:00:00.123300Z'
+        self.assertFalse(state.accept(TOPIC, older, now))
+        future_observation = copy.deepcopy(newer)
+        future_observation['published_at'] = '2027-02-04T12:00:00.123800Z'
+        future_observation['screen']['sessions'][0]['observed_at'] = '2027-02-04T12:00:00.123900Z'
+        future_observation['expires_at'] = '2027-02-06T12:00:00.123900Z'
+        self.assertFalse(state.accept(TOPIC, future_observation, now))
+
+        # A later publication can carry a stale-only update at the same
+        # observation, while a replay or conflicting equal observation cannot.
+        stale = copy.deepcopy(newer)
+        stale['published_at'] = '2027-02-04T12:00:00.123501Z'
+        stale['screen']['sessions'][0]['stale'] = True
+        self.assertTrue(state.accept(TOPIC, stale, now))
+        self.assertFalse(state.accept(TOPIC, newer, now))
+        conflict = copy.deepcopy(stale)
+        conflict['published_at'] = '2027-02-04T12:00:00.123502Z'
+        conflict['screen']['sessions'][0]['starts_at'] = '2027-02-08T18:00:00Z'
+        self.assertFalse(state.accept(TOPIC, conflict, now))
+        self.assertEqual(state.screens(now), [stale['screen']])
+
     def test_policy_and_dst_layout(self):
         state = MqttScreenState(); msg = sample(); now = epoch('2027-02-04T12:00:00Z')
         state.accept(TOPIC, msg, now)

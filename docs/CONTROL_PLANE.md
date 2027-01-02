@@ -272,7 +272,9 @@ is the earlier of the start and observation plus 48 hours. The board hides
 individual sessions at their deadline, outside the configured horizon, or while
 the clock is unsynchronized. `stale` may mark a cached observation but never
 extends its deadline. Invalid or older snapshots cannot replace good cached
-state. Within a running board session, per-activity observation watermarks
+state. Lesson publication and observation ordering preserves up to the six
+fractional digits emitted by Home Assistant, even within the same millisecond;
+expiry checks continue to use milliseconds. Within a running board session, per-activity observation watermarks
 also reject an older observation or a changed start at the same observation
 time, including after an activity is omitted or the slot is cleared. A newer
 retained clear removes this slot and rejects replay of an observation already

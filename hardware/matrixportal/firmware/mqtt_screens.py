@@ -133,6 +133,19 @@ def _positive_finite(value):
         return False
 
 
+def _lesson_timestamp_order(value):
+    """Order lesson timestamps to microseconds without changing expiry units."""
+    milliseconds = _epoch(value)
+    suffix = value[19:] if len(value) >= 19 and value[16] == ":" else value[16:]
+    if suffix[:1] not in (".", ","):
+        return milliseconds, 0
+    end = 1
+    while end < len(suffix) and suffix[end].isdigit():
+        end += 1
+    fraction = suffix[1:end]
+    return milliseconds, int((fraction[3:] + "000")[:3])
+
+
 def _valid_screen(screen, slot):
     if not isinstance(screen, dict):
         return False
@@ -187,7 +200,7 @@ def _valid_lessons(screen):
         if type(item.get("stale")) is not bool:
             return False
         try:
-            if _epoch(item.get("starts_at")) <= _epoch(item.get("observed_at")):
+            if _lesson_timestamp_order(item.get("starts_at")) <= _lesson_timestamp_order(item.get("observed_at")):
                 return False
         except ValueError:
             return False
@@ -377,6 +390,7 @@ class MqttScreenState:
         # A clear is authoritative for both activities. A session observation
         # already known when it arrived must not resurrect the cleared screen.
         self._lesson_cleared_observations = {}
+        self._lesson_published_order = None
         self._recycling = {
             "enabled": True, "screen_duration_seconds": 20,
             "slide_speed": 15, "schedule_windows": [],
@@ -478,6 +492,11 @@ class MqttScreenState:
                 return False
             if slot == "homeassistant-next-lessons" and message.get("source") != "homeassistant":
                 return False
+            lesson_published = None
+            if slot == "homeassistant-next-lessons":
+                lesson_published = _lesson_timestamp_order(message.get("published_at"))
+                if self._lesson_published_order is not None and lesson_published <= self._lesson_published_order:
+                    return False
             screen = None
             expires = None
             if event == "upsert":
@@ -494,11 +513,11 @@ class MqttScreenState:
                 if slot == "homeassistant-next-lessons":
                     if expires != max(_lesson_deadline(item) for item in screen["sessions"]):
                         return False
-                    if any(_epoch(item["observed_at"]) > published for item in screen["sessions"]):
+                    if any(_lesson_timestamp_order(item["observed_at"]) > lesson_published for item in screen["sessions"]):
                         return False
                     for item in screen["sessions"]:
-                        observed = _epoch(item["observed_at"])
-                        starts = _epoch(item["starts_at"])
+                        observed = _lesson_timestamp_order(item["observed_at"])
+                        starts = _lesson_timestamp_order(item["starts_at"])
                         previous_observation = self._lesson_observations.get(item["id"])
                         cleared_observation = self._lesson_cleared_observations.get(item["id"])
                         if cleared_observation is not None and observed <= cleared_observation:
@@ -509,18 +528,20 @@ class MqttScreenState:
                         ):
                             return False
             previous = self._slots.get(slot)
-            if slot == "homeassistant-next-lessons" and published == self._published.get(slot):
-                return False
             if event == "upsert" and previous is not None and previous[1] == screen:
                 self._slots[slot] = (expires, screen)
                 self._published[slot] = published
+                if lesson_published is not None:
+                    self._lesson_published_order = lesson_published
                 return False
-            if published == self._published.get(slot) and (
+            if slot != "homeassistant-next-lessons" and published == self._published.get(slot) and (
                 previous is None and screen is None
                 or previous is not None and previous == (expires, screen)
             ):
                 return False
             self._published[slot] = published
+            if lesson_published is not None:
+                self._lesson_published_order = lesson_published
             if event == "clear":
                 self._slots.pop(slot, None)
                 if slot == "homeassistant-next-lessons":
@@ -531,7 +552,7 @@ class MqttScreenState:
                 if slot == "homeassistant-next-lessons":
                     for item in screen["sessions"]:
                         self._lesson_observations[item["id"]] = (
-                            _epoch(item["observed_at"]), _epoch(item["starts_at"])
+                            _lesson_timestamp_order(item["observed_at"]), _lesson_timestamp_order(item["starts_at"])
                         )
             return True
         except (ValueError, TypeError, UnicodeError, OverflowError):
