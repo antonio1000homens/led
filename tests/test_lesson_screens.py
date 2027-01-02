@@ -67,6 +67,69 @@ class LessonScreensTest(unittest.TestCase):
         self.assertFalse(state.accept('led/screens/another-slot', other, now))
         self.assertEqual(state.screens(now), [payload['screen']])
 
+    def test_observation_order_survives_partial_snapshots_and_clear(self):
+        state = MqttScreenState(); msg = sample(); now = epoch('2027-02-04T12:00:00Z')
+        self.assertTrue(state.accept(TOPIC, msg, now))
+
+        # A newer publication cannot roll one activity back or change its
+        # session at the same observation time, even if the other is newer.
+        older = copy.deepcopy(msg)
+        older['published_at'] = '2027-02-04T12:01:00Z'
+        older['screen']['sessions'][0]['observed_at'] = '2027-02-04T11:59:00Z'
+        self.assertFalse(state.accept(TOPIC, older, now))
+        conflict = copy.deepcopy(msg)
+        conflict['published_at'] = '2027-02-04T12:01:00Z'
+        conflict['screen']['sessions'][0]['starts_at'] = '2027-02-05T17:00:00Z'
+        self.assertFalse(state.accept(TOPIC, conflict, now))
+        self.assertEqual(state.screens(now), [msg['screen']])
+
+        # Identical observations may be republished with a changed stale flag.
+        stale = copy.deepcopy(msg)
+        stale['published_at'] = '2027-02-04T12:01:00Z'
+        stale['screen']['sessions'][0]['stale'] = True
+        self.assertTrue(state.accept(TOPIC, stale, now))
+
+        # A single-activity snapshot and a clear do not forget the other
+        # activity's watermark; neither carries an absence observation.
+        partial = copy.deepcopy(stale)
+        partial['published_at'] = '2027-02-04T12:02:00Z'
+        partial['screen']['sessions'] = [partial['screen']['sessions'][1]]
+        self.assertTrue(state.accept(TOPIC, partial, now))
+        older['published_at'] = '2027-02-04T12:03:00Z'
+        self.assertFalse(state.accept(TOPIC, older, now))
+        clear = {'schema_version': 1, 'event': 'clear', 'source': 'homeassistant',
+                 'published_at': '2027-02-04T12:04:00Z'}
+        self.assertTrue(state.accept(TOPIC, clear, now))
+        conflict['published_at'] = '2027-02-04T12:05:00Z'
+        self.assertFalse(state.accept(TOPIC, conflict, now))
+        self.assertEqual(state.screens(now), [])
+
+        # A genuinely newer observation can replace a prior lesson.
+        fresh = copy.deepcopy(msg)
+        fresh['published_at'] = '2027-02-04T12:06:00Z'
+        fresh['screen']['sessions'][0]['observed_at'] = '2027-02-04T12:05:00Z'
+        fresh['screen']['sessions'][0]['starts_at'] = '2027-02-05T17:00:00Z'
+        self.assertTrue(state.accept(TOPIC, fresh, now))
+
+    def test_observation_order_survives_slot_expiry(self):
+        state = MqttScreenState(); msg = sample(); now = epoch('2027-02-04T12:00:00Z')
+        self.assertTrue(state.accept(TOPIC, msg, now))
+        self.assertEqual(state.screens(epoch('2027-02-06T12:00:00Z')), [])
+        later = copy.deepcopy(msg)
+        later['published_at'] = '2027-02-06T12:00:01Z'
+        later['expires_at'] = '2027-02-07T12:00:00Z'
+        later['screen']['sessions'] = [dict(later['screen']['sessions'][0],
+            starts_at='2027-02-08T16:00:00Z', observed_at='2027-02-05T12:00:00Z')]
+        self.assertTrue(state.accept(TOPIC, later, epoch('2027-02-06T12:00:01Z')))
+        old = copy.deepcopy(later)
+        old['published_at'] = '2027-02-06T12:00:02Z'
+        old['screen']['sessions'][0]['observed_at'] = '2027-02-04T12:00:00Z'
+        old['expires_at'] = '2027-02-06T12:00:00Z'
+        # Even while the clock is unavailable (and expiry cannot be checked),
+        # an old observation cannot replace the newer retained value.
+        self.assertFalse(state.accept(TOPIC, old, None))
+        self.assertEqual(state.screens(epoch('2027-02-06T12:00:01Z')), [later['screen']])
+
     def test_policy_and_dst_layout(self):
         state = MqttScreenState(); msg = sample(); now = epoch('2027-02-04T12:00:00Z')
         state.accept(TOPIC, msg, now)

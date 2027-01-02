@@ -272,7 +272,13 @@ is the earlier of the start and observation plus 48 hours. The board hides
 individual sessions at their deadline, outside the configured horizon, or while
 the clock is unsynchronized. `stale` may mark a cached observation but never
 extends its deadline. Invalid or older snapshots cannot replace good cached
-state. A newer retained clear removes this slot. Other MQTT slots are separate.
+state. Within a running board session, per-activity observation watermarks
+also reject an older observation or a changed start at the same observation
+time, including after an activity is omitted or the slot is cleared. A newer
+retained clear removes this slot; the clear does not carry per-activity
+observation times, so Home Assistant is responsible for authorizing it. The
+watermarks are in memory and are rebuilt from retained data after a restart.
+Other MQTT slots are separate.
 
 Deploy compatible LED software before enabling the Home Assistant publisher.
 No board flash is performed by this change. After owner approval, check the

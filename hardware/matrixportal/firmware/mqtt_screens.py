@@ -370,6 +370,10 @@ class MqttScreenState:
         self.prefix = topic_filter[:-1]
         self._slots = {}
         self._published = {}
+        # Keep per-activity ordering even when an activity is omitted from an
+        # upsert, or the slot is cleared or expires. A newer envelope alone
+        # does not make an older observation authoritative.
+        self._lesson_observations = {}
         self._recycling = {
             "enabled": True, "screen_duration_seconds": 20,
             "slide_speed": 15, "schedule_windows": [],
@@ -489,6 +493,15 @@ class MqttScreenState:
                         return False
                     if any(_epoch(item["observed_at"]) > published for item in screen["sessions"]):
                         return False
+                    for item in screen["sessions"]:
+                        observed = _epoch(item["observed_at"])
+                        starts = _epoch(item["starts_at"])
+                        previous_observation = self._lesson_observations.get(item["id"])
+                        if previous_observation is not None and (
+                            observed < previous_observation[0] or
+                            (observed == previous_observation[0] and starts != previous_observation[1])
+                        ):
+                            return False
             previous = self._slots.get(slot)
             if slot == "homeassistant-next-lessons" and published == self._published.get(slot):
                 return False
@@ -506,6 +519,11 @@ class MqttScreenState:
                 self._slots.pop(slot, None)
             else:
                 self._slots[slot] = (expires, screen)
+                if slot == "homeassistant-next-lessons":
+                    for item in screen["sessions"]:
+                        self._lesson_observations[item["id"]] = (
+                            _epoch(item["observed_at"]), _epoch(item["starts_at"])
+                        )
             return True
         except (ValueError, TypeError, UnicodeError, OverflowError):
             return False
