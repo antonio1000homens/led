@@ -257,7 +257,9 @@ The `football_fixtures` feed is separate from Todoist `calendar`. Its normal ver
 The independent **Next lessons** admin card controls enablement, screen duration,
 visibility horizon (default seven 24-hour days) and optional schedule windows.
 These settings only affect the board and do not change Home Assistant or other
-screens. The simulator's **Preview lessons screen** button uses synthetic data.
+screens. The simulator's **Preview lessons screen** button uses synthetic data;
+see the [captured simulator preview](lessons-simulator-preview.png). This is
+browser simulator evidence, not a photograph or physical-board validation.
 
 Home Assistant publishes a retained QoS 1 message to
 `led/screens/homeassistant-next-lessons`. The version 1 upsert has
