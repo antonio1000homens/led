@@ -14,6 +14,11 @@ def recycling_policy(payload):
     return legacy if isinstance(legacy, dict) else None
 
 
+def lesson_policy(payload):
+    mqtt = payload.get("mqtt") if isinstance(payload, dict) else None
+    return mqtt.get("lessons") if isinstance(mqtt, dict) and isinstance(mqtt.get("lessons"), dict) else None
+
+
 def hp_printer_policy(payload):
     if not isinstance(payload, dict):
         return None
@@ -128,11 +133,26 @@ def _positive_finite(value):
         return False
 
 
+def _lesson_timestamp_order(value):
+    """Order lesson timestamps to microseconds without changing expiry units."""
+    milliseconds = _epoch(value)
+    suffix = value[19:] if len(value) >= 19 and value[16] == ":" else value[16:]
+    if suffix[:1] not in (".", ","):
+        return milliseconds, 0
+    end = 1
+    while end < len(suffix) and suffix[end].isdigit():
+        end += 1
+    fraction = suffix[1:end]
+    return milliseconds, int((fraction[3:] + "000")[:3])
+
+
 def _valid_screen(screen, slot):
     if not isinstance(screen, dict):
         return False
     if not isinstance(screen.get("id"), str) or not screen["id"].strip() or screen["id"] != slot:
         return False
+    if screen.get("kind") == "lesson_sessions":
+        return slot == "homeassistant-next-lessons" and _valid_lessons(screen)
     if screen.get("kind") == "electricity":
         return slot == "electricity" and _valid_electricity(screen)
     if screen.get("kind") == "hp_printer":
@@ -162,6 +182,34 @@ def _valid_screen(screen, slot):
         collection_ids.append(item["id"])
     return isinstance(screen.get("title"), str) and bool(screen["title"].strip())
 
+
+
+def _valid_lessons(screen):
+    if (not _positive_finite(screen.get("duration_seconds")) or
+            not isinstance(screen.get("title"), str) or not screen["title"].strip()):
+        return False
+    sessions = screen.get("sessions")
+    if not isinstance(sessions, list) or not 1 <= len(sessions) <= 2:
+        return False
+    seen = set()
+    for item in sessions:
+        if not isinstance(item, dict) or item.get("id") not in ("swimming", "trampolining"):
+            return False
+        if item["id"] in seen or not isinstance(item.get("label"), str) or not 1 <= len(item["label"]) <= 20:
+            return False
+        if type(item.get("stale")) is not bool:
+            return False
+        try:
+            if _lesson_timestamp_order(item.get("starts_at")) <= _lesson_timestamp_order(item.get("observed_at")):
+                return False
+        except ValueError:
+            return False
+        seen.add(item["id"])
+    return True
+
+
+def _lesson_deadline(item):
+    return min(_epoch(item["starts_at"]), _epoch(item["observed_at"]) + 48 * 3600000)
 
 def _valid_electricity(screen):
     """Validate independent readings; unknown is never a numeric zero."""
@@ -335,10 +383,20 @@ class MqttScreenState:
         self.prefix = topic_filter[:-1]
         self._slots = {}
         self._published = {}
+        # Keep per-activity ordering even when an activity is omitted from an
+        # upsert, or the slot is cleared or expires. A newer envelope alone
+        # does not make an older observation authoritative.
+        self._lesson_observations = {}
+        # A clear is authoritative for both activities. A session observation
+        # already known when it arrived must not resurrect the cleared screen.
+        self._lesson_cleared_observations = {}
+        self._lesson_published_order = None
         self._recycling = {
             "enabled": True, "screen_duration_seconds": 20,
             "slide_speed": 15, "schedule_windows": [],
         }
+        self._lesson_visibility = None
+        self._lessons = {"enabled": True, "screen_duration_seconds": 20, "visibility_days": 7, "schedule_windows": []}
         self._hp_printer = {"enabled": True, "screen_duration_seconds": 20, "schedule_windows": []}
         self._energy_budgets = {
             "daily_electricity_budget_gbp": None,
@@ -367,6 +425,19 @@ class MqttScreenState:
             if isinstance(config.get("schedule_windows"), list):
                 policy["schedule_windows"] = config["schedule_windows"]
         self._recycling = policy
+
+    def configure_lessons(self, config):
+        policy = {"enabled": True, "screen_duration_seconds": 20, "visibility_days": 7, "schedule_windows": []}
+        if isinstance(config, dict):
+            if isinstance(config.get("enabled"), bool):
+                policy["enabled"] = config["enabled"]
+            for key, low, high in (("screen_duration_seconds", 2, 300), ("visibility_days", 0, 365)):
+                value = config.get(key)
+                if type(value) is int and low <= value <= high:
+                    policy[key] = value
+            if isinstance(config.get("schedule_windows"), list):
+                policy["schedule_windows"] = config["schedule_windows"]
+        self._lessons = policy
 
     def configure_hp_printer(self, config):
         policy = {"enabled": True, "screen_duration_seconds": 20, "schedule_windows": []}
@@ -419,54 +490,123 @@ class MqttScreenState:
             published = _epoch(message.get("published_at"))
             if slot in self._published and published < self._published[slot]:
                 return False
+            if slot == "homeassistant-next-lessons" and message.get("source") != "homeassistant":
+                return False
+            lesson_published = None
+            if slot == "homeassistant-next-lessons":
+                lesson_published = _lesson_timestamp_order(message.get("published_at"))
+                if self._lesson_published_order is not None and lesson_published <= self._lesson_published_order:
+                    return False
             screen = None
             expires = None
             if event == "upsert":
                 screen_kind = message.get("screen", {}).get("kind") if isinstance(message.get("screen"), dict) else None
+                if slot == "homeassistant-next-lessons" and screen_kind != "lesson_sessions":
+                    return False
                 persistent = "expires_at" not in message or message.get("expires_at") is None
                 if persistent and screen_kind not in ("bin_collection", "hp_printer", "electricity"):
                     return False
                 expires = None if persistent else _epoch(message.get("expires_at"))
-                if (expires is not None and expires <= int(now_epoch) * 1000) or not _valid_screen(message.get("screen"), slot):
+                if (expires is not None and now_epoch is not None and expires <= int(now_epoch) * 1000) or not _valid_screen(message.get("screen"), slot):
                     return False
                 screen = message["screen"]
+                if slot == "homeassistant-next-lessons":
+                    if expires != max(_lesson_deadline(item) for item in screen["sessions"]):
+                        return False
+                    if any(_lesson_timestamp_order(item["observed_at"]) > lesson_published for item in screen["sessions"]):
+                        return False
+                    for item in screen["sessions"]:
+                        observed = _lesson_timestamp_order(item["observed_at"])
+                        starts = _lesson_timestamp_order(item["starts_at"])
+                        previous_observation = self._lesson_observations.get(item["id"])
+                        cleared_observation = self._lesson_cleared_observations.get(item["id"])
+                        if cleared_observation is not None and observed <= cleared_observation:
+                            return False
+                        if previous_observation is not None and (
+                            observed < previous_observation[0] or
+                            (observed == previous_observation[0] and starts != previous_observation[1])
+                        ):
+                            return False
             previous = self._slots.get(slot)
             if event == "upsert" and previous is not None and previous[1] == screen:
                 self._slots[slot] = (expires, screen)
                 self._published[slot] = published
+                if lesson_published is not None:
+                    self._lesson_published_order = lesson_published
                 return False
-            if published == self._published.get(slot) and (
+            if slot != "homeassistant-next-lessons" and published == self._published.get(slot) and (
                 previous is None and screen is None
                 or previous is not None and previous == (expires, screen)
             ):
                 return False
             self._published[slot] = published
+            if lesson_published is not None:
+                self._lesson_published_order = lesson_published
             if event == "clear":
                 self._slots.pop(slot, None)
+                if slot == "homeassistant-next-lessons":
+                    for activity, observation in self._lesson_observations.items():
+                        self._lesson_cleared_observations[activity] = observation[0]
             else:
                 self._slots[slot] = (expires, screen)
+                if slot == "homeassistant-next-lessons":
+                    for item in screen["sessions"]:
+                        self._lesson_observations[item["id"]] = (
+                            _lesson_timestamp_order(item["observed_at"]), _lesson_timestamp_order(item["starts_at"])
+                        )
             return True
         except (ValueError, TypeError, UnicodeError, OverflowError):
             return False
 
-    def expire(self, now_epoch):
+    def lesson_visibility_changed(self, now_epoch, london_today):
+        """Detect per-session start, freshness and visibility-window boundaries."""
+        entry = self._slots.get("homeassistant-next-lessons")
+        visible = ()
+        if entry and now_epoch is not None and london_today and self._lessons["enabled"]:
+            now_ms = int(now_epoch * 1000)
+            visible = tuple(item["id"] for item in entry[1]["sessions"]
+                            if now_ms < _lesson_deadline(item)
+                            and _epoch(item["starts_at"]) <= now_ms + self._lessons["visibility_days"] * 86400000)
+        changed = visible != self._lesson_visibility
+        self._lesson_visibility = visible
+        return changed
+
+    def expire(self, now_epoch, expire_lessons=True):
         removed = []
         for slot, (expires, _) in tuple(self._slots.items()):
+            if slot == "homeassistant-next-lessons" and not expire_lessons:
+                continue
             if expires is not None and int(now_epoch) * 1000 >= expires:
                 del self._slots[slot]
                 removed.append(slot)
         return removed
 
-    def screens(self, now_epoch):
+    def screens(self, now_epoch, expire_lessons=True):
         """Expose retained validated MQTT snapshots, without presentation edits."""
-        self.expire(now_epoch)
+        if now_epoch is not None:
+            self.expire(now_epoch, expire_lessons)
         return [self._slots[slot][1] for slot in sorted(self._slots)]
 
     def effective_screens(self, now_epoch, london_today):
         """Apply presentation policy without altering MQTT state or expiry."""
         policy = self._recycling
         result = []
-        for screen in self.screens(now_epoch):
+        for screen in self.screens(now_epoch, bool(london_today)):
+            if screen.get("kind") == "lesson_sessions":
+                if not self._lessons["enabled"] or now_epoch is None or not london_today:
+                    continue
+                now_ms = int(now_epoch * 1000)
+                sessions = [item for item in screen["sessions"]
+                            if now_ms < _lesson_deadline(item)
+                            and _epoch(item["starts_at"]) <= now_ms + self._lessons["visibility_days"] * 86400000]
+                if not sessions:
+                    continue
+                effective = dict(screen)
+                effective["sessions"] = sessions
+                effective["duration_seconds"] = self._lessons["screen_duration_seconds"]
+                effective["schedule_windows"] = self._lessons["schedule_windows"]
+                result.append(effective)
+                continue
             if screen.get("kind") == "hp_printer":
                 if not self._hp_printer["enabled"]:
                     continue

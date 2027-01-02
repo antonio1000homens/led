@@ -42,7 +42,7 @@ DEFAULT_BUS_INTRO_WORDS = "Beep! Beep!..."
 SCREEN_SCHEDULE_FEEDS = (
     "steam_train", "departures", "queue_times", "weather", "dad_joke",
     "random_fact", "quotes", "insult_of_hour", "today", "calendar",
-    "recycling", "hp_printer", "sl7_bus", "christmas", "football_fixtures", "cubs",
+    "recycling", "hp_printer", "lessons", "sl7_bus", "christmas", "football_fixtures", "cubs",
 )
 MAX_SCHEDULE_WINDOWS = 16
 MAX_SCHEDULE_WINDOW_MINUTES = 31 * 24 * 60
@@ -315,6 +315,13 @@ FEED_REGISTRY = {
         "mutable_fields": ("enabled", "screen_duration_seconds", "slide_speed"),
         "screen_duration": True,
     },
+    "lessons": {
+        "label": "Next lessons",
+        "provider": "Home Assistant · local MQTT",
+        "virtual": True,
+        "mutable_fields": ("enabled", "screen_duration_seconds", "visibility_days"),
+        "screen_duration": True,
+    },
     "hp_printer": {
         "label": "HP Instant Ink · status screen",
         "provider": "Home Assistant · local MQTT",
@@ -553,6 +560,7 @@ def default_runtime_config(env: dict[str, str] | None = None) -> dict[str, Any]:
                 "slide_speed": DEFAULT_RECYCLING_SCROLL_SPEED,
             },
             "hp_printer": {"enabled": True, "screen_duration_seconds": 20},
+            "lessons": {"enabled": True, "screen_duration_seconds": 20, "visibility_days": 7},
             "energy_budgets": {
                 "daily_electricity_budget_gbp": None,
                 "daily_gas_budget_gbp": None,
@@ -664,6 +672,8 @@ def schema_metadata() -> dict[str, Any]:
                 "type": "integer", "minimum": MIN_FOOTBALL_ANIMATION_SPEED,
                 "maximum": MAX_FOOTBALL_ANIMATION_SPEED,
             }
+        if feed_id == "lessons":
+            fields["visibility_days"] = {"type": "integer", "minimum": 0, "maximum": 365}
         if feed_id == "recycling":
             fields["slide_speed"] = {"type": "integer", "minimum": MIN_RECYCLING_SCROLL_SPEED, "maximum": MAX_RECYCLING_SCROLL_SPEED}
         if feed_id == "energy_budgets":
@@ -953,6 +963,8 @@ def validate_feed_patch(
         result["lookahead_days"] = _validate_integer(
             feed_id, "lookahead_days", patch["lookahead_days"], 1, MAX_FOOTBALL_LOOKAHEAD_DAYS
         )
+    if feed_id == "lessons" and "visibility_days" in patch:
+        result["visibility_days"] = _validate_integer(feed_id, "visibility_days", patch["visibility_days"], 0, 365)
     if feed_id == "recycling":
         for field, minimum, maximum in (
             ("slide_speed", MIN_RECYCLING_SCROLL_SPEED, MAX_RECYCLING_SCROLL_SPEED),

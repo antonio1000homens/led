@@ -251,3 +251,43 @@ Reset is intentionally not exposed through the control API. An operator with sep
 ## Public Google Calendar football fixtures
 
 The `football_fixtures` feed is separate from Todoist `calendar`. Its normal versioned `PATCH /api/control/v1/feeds/football_fixtures` accepts `enabled`, `poll_seconds` (default 900), `screen_duration_seconds` (default 20), `lookahead_days` (1–180, default 45), and `animation_speed` (20–160 pixels per second, default 80) under Advanced. The speed controls the ball and fixture slide; lower values move more slowly. Per-team `sporting_cp_enabled` / `millwall_enabled` are true initially, and `portugal_enabled` / `england_enabled` are false initially. When the backend is configured with `LED_FOOTBALL_FIXTURE_SOURCE=public_ical`, no OAuth credentials are required and disabled teams are not fetched. Control status shows health/staleness but never exposes IDs or raw calendar events. See [the football source contract](football-mqtt.md#backend-sourced-pre-football-fixtures-275) for the four subscriptions and staged deployment.
+
+### Next lessons (local MQTT)
+
+The independent **Next lessons** admin card controls enablement, screen duration,
+visibility horizon (default seven 24-hour days) and optional schedule windows.
+These settings only affect the board and do not change Home Assistant or other
+screens. The simulator's **Preview lessons screen** button uses synthetic data;
+see the [captured simulator preview](lessons-simulator-preview.png). This is
+browser simulator evidence, not a photograph or physical-board validation.
+
+Home Assistant publishes a retained QoS 1 message to
+`led/screens/homeassistant-next-lessons`. The version 1 upsert has
+`source: homeassistant`, top-level `published_at` and `expires_at`, and a screen
+with id `homeassistant-next-lessons`, kind `lesson_sessions`, title, duration,
+and one or two sessions. Each session has id `swimming` or `trampolining`, a
+label, offset-qualified `starts_at` and `observed_at`, and boolean `stale`.
+The top-level expiry equals the latest individual deadline, where each deadline
+is the earlier of the start and observation plus 48 hours. The board hides
+individual sessions at their deadline, outside the configured horizon, or while
+the clock is unsynchronized. `stale` may mark a cached observation but never
+extends its deadline. Invalid or older snapshots cannot replace good cached
+state. Lesson publication and observation ordering preserves up to the six
+fractional digits emitted by Home Assistant, even within the same millisecond;
+expiry checks continue to use milliseconds. Within a running board session, per-activity observation watermarks
+also reject an older observation or a changed start at the same observation
+time, including after an activity is omitted or the slot is cleared. A newer
+retained clear removes this slot and rejects replay of an observation already
+seen before that clear. Clear messages carry no per-activity observation
+times, so Home Assistant must authorize them and enforce source ordering. The
+watermarks are in memory: after restart, an upsert rebuilds them, but a retained
+clear cannot restore earlier observation times the board has forgotten.
+Other MQTT slots are separate.
+
+Deploy compatible LED software before enabling the Home Assistant publisher.
+No board flash is performed by this change. After owner approval, check the
+synthetic simulator preview, both panels and a one-activity layout on the real
+256×32 board, clock sync/reconnect, expiry at the start and freshness deadline,
+admin controls, and unchanged recycling/other screens. Roll back the firmware
+and its runtime configuration using the normal release procedure if necessary;
+stop the Home Assistant publisher first to avoid feeding an older consumer.

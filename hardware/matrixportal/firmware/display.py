@@ -1108,6 +1108,39 @@ def _calendar_due_layout(screen, clock_date, clock_time):
     return text, max(0, right_edge - len(text) * WEATHER_FONT_WIDTH)
 
 
+
+def _lesson_layout(screen):
+    """Return compact London-local rows and small activity pictograms."""
+    from screen_client import _is_london_bst, _shift_date
+    layout = []
+    sessions = screen.get("sessions") or []
+    for index, session in enumerate(sessions):
+        base = 0 if len(sessions) == 2 and index == 0 else (128 if len(sessions) == 2 else 52)
+        stamp = session["starts_at"]
+        year, month, day = int(stamp[:4]), int(stamp[5:7]), int(stamp[8:10])
+        hour, minute = int(stamp[11:13]), int(stamp[14:16])
+        suffix = stamp[-6:]
+        offset = 0 if stamp.endswith("Z") else (int(suffix[1:3]) * 60 + int(suffix[4:6])) * (1 if suffix[0] == "+" else -1)
+        days, utc_minutes = divmod(hour * 60 + minute - offset, 1440)
+        utc_date = _shift_date(year, month, day, days)
+        bst = _is_london_bst(utc_date[0], utc_date[1], utc_date[2], utc_minutes // 60)
+        days, local_minutes = divmod(utc_minutes + (60 if bst else 0), 1440)
+        local_date = _shift_date(utc_date[0], utc_date[1], utc_date[2], days)
+        local = (local_date[0], local_date[1], local_date[2], local_minutes // 60, local_minutes % 60)
+        date = "{:04d}-{:02d}-{:02d}".format(local[0], local[1], local[2])
+        day = _today_date_label(date).split()[0][:3]
+        color = 0x39C5FF if session["id"] == "swimming" else 0xFFB449
+        label = "SWIMMING" if session["id"] == "swimming" else "TRAMPOLINE"
+        layout.append((session["id"], base, label, "{} {:02d}/{:02d} {:02d}:{:02d}".format(day, local[2], local[1], local[3], local[4]), color))
+    return layout
+
+
+def _lesson_icon_pixels(kind):
+    # 13x13, recognizable at native matrix resolution.
+    rows = ("....###......", "....###......", ".....#.......", "..#######....", ".#...#...##..", "......###....", ".............", "#..#..#..#..#", ".##.##.##.##.") if kind == "swimming" else (
+        ".....###.....", ".....###.....", "......#......", "..#########..", ".....#.#.....", "....#...#....", ".............", ".###########.", "...#.....#...")
+    return [(x, y) for y, row in enumerate(rows) for x, pixel in enumerate(row) if pixel == "#"]
+
 def _today_lines(screen, clock_time, clock_date):
     weather = screen.get("weather") or {}
     temperature = weather.get("temperature_c")
@@ -5984,6 +6017,9 @@ class MatrixDisplay:
             "_sun_group", "_sun_key", "_sun_icon_grids()", "_sun_label_grids()",
         )):
             evicted.append("weather_sun")
+        if "lesson_sessions" not in keep and release(("_lesson_group", "_lesson_key")):
+            evicted.append("lesson_sessions")
+
         if "bin_collection" not in keep and release((
             "_bin_group", "_bin_key", "_bin_weather", "_bin_header_kind", "_bin_label",
             "_bin_title", "_bin_date_group", "_bin_date", "_bin_footer_group", "_bin_stale",
@@ -7021,6 +7057,30 @@ class MatrixDisplay:
 
         if not empty_state and kind == "bus_intro":
             self._show_bus_intro(screen, phase)
+            return
+
+        if not empty_state and kind == "lesson_sessions":
+            import displayio
+            # Parse timestamps and create glyphs only when the snapshot changes,
+            # not on every frame of an otherwise static screen.
+            key = tuple((item["id"], item["starts_at"]) for item in screen["sessions"])
+            if getattr(self, "_lesson_key", None) != key:
+                group = displayio.Group()
+                for activity, x, label, date, color in _lesson_layout(screen):
+                    bitmap = displayio.Bitmap(13, 9, 2)
+                    palette = displayio.Palette(2)
+                    palette[0] = 0
+                    palette[1] = color
+                    palette.make_transparent(0)
+                    for px, py in _lesson_icon_pixels(activity):
+                        bitmap[px, py] = 1
+                    group.append(displayio.TileGrid(bitmap, pixel_shader=palette, x=x + 2, y=10))
+                    self._label(group, label, color, x + 18, 7)
+                    self._label(group, date, 0xFFFFFF, x + 18, 20)
+                self._lesson_group = group
+                self._lesson_key = key
+            if self.display.root_group is not self._lesson_group:
+                self._present(self._lesson_group)
             return
 
         if not empty_state and kind == "bin_collection":
@@ -8074,6 +8134,12 @@ class FixtureDisplay:
             for text, color, x, y, scale in _electricity_layout(screen, now_epoch):
                 if text:
                     self._text(text, x, y + 1, _rgb_tuple(color), scale=scale)
+        elif kind == "lesson_sessions":
+            for activity, x, label, date, color in _lesson_layout(screen):
+                for px, py in _lesson_icon_pixels(activity):
+                    self._pixel(x + px + 2, py + 10, _rgb_tuple(color))
+                self._text(label, x + 18, 4, _rgb_tuple(color))
+                self._text(date, x + 18, 17, (255, 255, 255))
         elif kind == "bin_collection":
             self._bin_collection(screen, phase, clock_date)
         elif kind in ("hp_printer", "hp_printer_flash"):
@@ -8425,6 +8491,9 @@ class FixtureDisplay:
                 screen.get("total_remaining", "unknown"), screen.get("monthly_remaining", "unknown"),
                 screen.get("monthly_allowance", "unknown"), screen.get("rollover_remaining", "unknown"),
                 screen.get("renewal_date", "unknown")))
+        elif kind == "lesson_sessions":
+            for _, _, label, date, _ in _lesson_layout(screen):
+                print(label + " " + date)
         elif kind == "bin_collection":
             for item in screen.get("collections") or []:
                 print(str(item.get("label") or ""))

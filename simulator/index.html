@@ -44,6 +44,7 @@
       <button id="previous" type="button">Previous screen</button>
       <button id="next" type="button">Next screen</button>
       <button id="bin-preview" type="button">Preview recycling screen</button>
+      <button id="lesson-preview" type="button">Preview lessons screen</button>
       <button id="electricity-preview" type="button">Preview electricity usage</button>
       <button id="hp-printer-preview" type="button">Preview HP Instant Ink</button>
       <button id="hp-printer-flash-preview" type="button">Preview HP allowance notification</button>
@@ -2542,6 +2543,20 @@
         drawSunWeather(screen, phase);
         suppressHeader = true;
         status.dataset.detail = 'Today sunrise and sunset';
+      } else if (screen.kind === 'lesson_sessions') {
+        suppressHeader = true;
+        screen.sessions.forEach((session, index) => {
+          const x = screen.sessions.length === 2 ? index * 128 : 52;
+          const swimming = session.id === 'swimming';
+          const rows = swimming ? ['....###......','....###......','.....#.......','..#######....','.#...#...##..','......###....','.............','#..#..#..#..#','.##.##.##.##.'] : ['.....###.....','.....###.....','......#......','..#########..','.....#.#.....','....#...#....','.............','.###########.','...#.....#...'];
+          context.fillStyle = swimming ? '#39c5ff' : '#ffb449';
+          rows.forEach((row, y) => [...row].forEach((v, px) => { if (v === '#') context.fillRect((x + 2 + px) * FONT_PIXEL_SCALE, (10 + y) * FONT_PIXEL_SCALE, FONT_PIXEL_SCALE, FONT_PIXEL_SCALE); }));
+          drawLedText(swimming ? 'SWIMMING' : 'TRAMPOLINE', (x + 18) * FONT_PIXEL_SCALE, 7 * FONT_PIXEL_SCALE);
+          const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone:'Europe/London', weekday:'short', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'}).formatToParts(new Date(session.starts_at)).map(v => [v.type,v.value]));
+          context.fillStyle = '#ffffff';
+          drawLedText(`${parts.weekday.toUpperCase()} ${parts.day}/${parts.month} ${parts.hour}:${parts.minute}`, (x + 18) * FONT_PIXEL_SCALE, 20 * FONT_PIXEL_SCALE);
+        });
+        status.dataset.detail = 'Synthetic lessons fixture';
       } else if (screen.kind === 'bin_collection') {
         drawBinCollection(screen, phase);
       } else if (screen.kind === 'electricity') {
@@ -2987,6 +3002,12 @@
         reason: 'printed', delta_pages: 2, duration_seconds: 10 }];
       screenOffset = 0; paused = false; pauseStarted = performance.now();
       status.dataset.detail = 'HP allowance notification animation fixture';
+    });
+    document.getElementById('lesson-preview').addEventListener('click', () => {
+      screens = [{id:'homeassistant-next-lessons', kind:'lesson_sessions', duration_seconds:20,
+        sessions:[{id:'swimming', starts_at:'2027-02-05T16:00:00Z'}, {id:'trampolining', starts_at:'2027-02-06T11:30:00Z'}]}];
+      screenOffset = 0; paused = false; pauseStarted = performance.now();
+      status.dataset.detail = 'Synthetic lessons fixture';
     });
     document.getElementById('bin-preview').addEventListener('click', () => {
       const tomorrow = new Date(Date.now() + 86400000);

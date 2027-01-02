@@ -283,7 +283,7 @@ def _status_payload(config: dict[str, Any], status_store: StatusStore) -> dict[s
         state = feed_state.get("weather" if feed_id == "today" else feed_id) or {}
         health = (
             "disabled" if not effective["enabled"] else "unavailable"
-        ) if feed_id == "recycling" else (
+        ) if feed_id in ("recycling", "lessons") else (
             ("disabled" if not effective["enabled"] else "ok")
             if definition.get("virtual") and feed_id != "today"
             else _feed_health(effective["enabled"], state)
