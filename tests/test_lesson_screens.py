@@ -1,4 +1,6 @@
 import copy
+import json
+from pathlib import Path
 import sys
 import types
 import unittest
@@ -45,6 +47,25 @@ class LessonScreensTest(unittest.TestCase):
             if update == 'source': bad['source'] = 'other'
             self.assertFalse(state.accept(TOPIC, bad, now), update)
         self.assertEqual(state.screens(now), [msg['screen']])
+
+    def test_real_ha_template_output_and_reserved_slot(self):
+        payload = json.loads((Path(__file__).parent / 'fixtures/ha_lessons_rendered.json').read_text())
+        state = MqttScreenState()
+        now = epoch('2027-03-27T12:00:00Z')
+        self.assertTrue(state.accept(TOPIC, payload, now))
+        visible = state.effective_screens(now, '2027-03-27')[0]
+        self.assertEqual(_lesson_layout(visible)[0][3], 'SAT 27/03 20:00')
+        self.assertEqual(_lesson_layout(visible)[1][3], 'TUE 30/03 13:00')
+        other = copy.deepcopy(payload)
+        other['published_at'] = '2027-03-27T12:00:01Z'
+        other['screen'] = {'id':'homeassistant-next-lessons','kind':'bin_collection',
+            'title':'NEXT COLLECTION','duration_seconds':20,'slide_speed':15,
+            'collection_date':'2027-03-30','collections':[{'id':'paper','label':'Paper'}]}
+        self.assertFalse(state.accept(TOPIC, other, now))
+        other = copy.deepcopy(payload)
+        other['screen']['id'] = 'another-slot'
+        self.assertFalse(state.accept('led/screens/another-slot', other, now))
+        self.assertEqual(state.screens(now), [payload['screen']])
 
     def test_policy_and_dst_layout(self):
         state = MqttScreenState(); msg = sample(); now = epoch('2027-02-04T12:00:00Z')

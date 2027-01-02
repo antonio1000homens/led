@@ -1,0 +1,29 @@
+{
+  "event": "upsert",
+  "expires_at": "2027-03-29T10:59:59.345679+00:00",
+  "published_at": "2027-03-27T12:00:00+00:00",
+  "schema_version": 1,
+  "screen": {
+    "duration_seconds": 20,
+    "id": "homeassistant-next-lessons",
+    "kind": "lesson_sessions",
+    "sessions": [
+      {
+        "id": "swimming",
+        "label": "SWIMMING",
+        "observed_at": "2027-03-27T11:59:58.876544+00:00",
+        "stale": false,
+        "starts_at": "2027-03-27T20:00:00+00:00"
+      },
+      {
+        "id": "trampolining",
+        "label": "TRAMPOLINING",
+        "observed_at": "2027-03-27T10:59:59.345679+00:00",
+        "stale": true,
+        "starts_at": "2027-03-30T12:00:00+00:00"
+      }
+    ],
+    "title": "NEXT LESSONS"
+  },
+  "source": "homeassistant"
+}

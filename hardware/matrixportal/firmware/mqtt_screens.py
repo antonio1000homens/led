@@ -475,6 +475,8 @@ class MqttScreenState:
             expires = None
             if event == "upsert":
                 screen_kind = message.get("screen", {}).get("kind") if isinstance(message.get("screen"), dict) else None
+                if slot == "homeassistant-next-lessons" and screen_kind != "lesson_sessions":
+                    return False
                 persistent = "expires_at" not in message or message.get("expires_at") is None
                 if persistent and screen_kind not in ("bin_collection", "hp_printer", "electricity"):
                     return False
