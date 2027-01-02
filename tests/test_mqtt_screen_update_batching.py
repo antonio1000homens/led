@@ -9,7 +9,7 @@ CODE_PATH = Path(__file__).resolve().parents[1] / "code.py"
 
 
 def _call_name(statement):
-    if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+    if not isinstance(statement, (ast.Expr, ast.Assign)) or not isinstance(statement.value, ast.Call):
         return None
     function = statement.value.func
     if isinstance(function, ast.Name):

@@ -297,7 +297,7 @@ def _sleep_interruptible(seconds, service_mqtt=False):
             if hasattr(mqtt, "set_live_match"):
                 mqtt.set_live_match(football_screens.has_live_match(_reminder_epoch(now)), now)
             mqtt.poll(now, allow_connect=_mqtt_connection_allowed(now))
-            _apply_pending_mqtt_screen_updates(now)
+            screens_applied = _apply_pending_mqtt_screen_updates(now)
             if hasattr(mqtt, "set_live_match"):
                 mqtt.set_live_match(football_screens.has_live_match(_reminder_epoch(now)), now)
             next_mqtt_poll = now + _MQTT_SLEEP_POLL_SECONDS
@@ -308,7 +308,7 @@ def _sleep_interruptible(seconds, service_mqtt=False):
             if timer_update_pending:
                 timer_update_pending = False
                 return
-            if mqtt_screens_changed:
+            if screens_applied or mqtt_screens_changed:
                 return
             if flash.active(now):
                 return

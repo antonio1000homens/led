@@ -110,6 +110,27 @@ class ReminderClockLoopTests(unittest.TestCase):
         self.assertLess(self.now, 1.06)
         self.assertTrue(self.scope["mqtt_screens_update_pending"])
 
+    def test_static_sleep_wakes_after_applying_preexisting_screen_update(self):
+        # The main loop can stage an expiry just before rendering, then clear
+        # its changed flag before this sleep. Applying the pending rotation
+        # update must wake the display rather than leave the expired page up.
+        self.scope["mqtt_screens_update_pending"] = True
+        self.scope["mqtt_screens_changed"] = False
+        self.scope["_service_reminder_clock"] = lambda now: False
+        applied = []
+
+        def apply(now):
+            if self.scope["mqtt_screens_update_pending"]:
+                self.scope["mqtt_screens_update_pending"] = False
+                applied.append(now)
+                return True
+            return False
+
+        self.scope["_apply_pending_mqtt_screen_updates"] = apply
+        self.scope["_sleep_interruptible"](20, service_mqtt=True)
+        self.assertEqual(len(applied), 1)
+        self.assertLess(self.now, 0.1)
+
     def test_pending_timer_snapshot_skips_static_sleep(self):
         self.scope["timer_update_pending"] = True
         self.scope["_sleep_interruptible"](30, service_mqtt=True)
