@@ -6,8 +6,11 @@ import types
 import unittest
 
 sys.modules.setdefault('board', types.SimpleNamespace(GP0=0))
-from mqtt_screens import MqttScreenState, _epoch
+from mqtt_screens import MqttScreenState, _epoch, lesson_policy, recycling_policy
 from display import _lesson_layout
+from publisher import Publisher, PublisherConfig
+from runtime_config import default_runtime_config, validate_feed_patch, validate_runtime_config
+from datetime import datetime, timezone
 
 TOPIC = 'led/screens/homeassistant-next-lessons'
 
@@ -143,5 +146,38 @@ class LessonScreensTest(unittest.TestCase):
         self.assertEqual(_lesson_layout(data)[0][3], 'SUN 28/03 02:30')
         data['sessions'][0]['starts_at'] = '2027-10-31T01:30:00Z'
         self.assertEqual(_lesson_layout(data)[0][3], 'SUN 31/10 01:30')
+
+    def test_admin_policy_reaches_board_without_affecting_recycling(self):
+        # Exercise the actual backend validation and publisher envelope, not a
+        # hand-built board configuration. These are independent MQTT feeds.
+        config = default_runtime_config({})
+        config['feeds']['lessons'].update(validate_feed_patch('lessons', {
+            'enabled': True, 'screen_duration_seconds': 33, 'visibility_days': 1,
+            'schedule_windows': [{'cron': '0 8 * * *', 'duration_minutes': 90}],
+        }))
+        config['feeds']['recycling']['screen_duration_seconds'] = 17
+        config = validate_runtime_config(config)
+        publisher = Publisher(PublisherConfig(bucket='test', national_rail_token='test',
+                              thorpe_park_source='off', weather_source='off'), None)
+        payload = publisher._screens({}, datetime(2027, 2, 5, 12, tzinfo=timezone.utc), config)
+        state = MqttScreenState()
+        state.configure_lessons(lesson_policy(payload))
+        state.configure_recycling(recycling_policy(payload))
+        now = epoch('2027-02-05T12:00:00Z')
+        self.assertTrue(state.accept(TOPIC, sample(), now))
+        recycling = {'schema_version': 1, 'event': 'upsert', 'published_at': '2027-02-04T12:00:00Z',
+                     'source': 'homeassistant', 'screen': {'id': 'recycling', 'kind': 'bin_collection',
+                     'title': 'NEXT COLLECTION', 'duration_seconds': 8, 'slide_speed': 20,
+                     'collection_date': '2027-02-06', 'collections': [{'id': 'mixed', 'label': 'Mixed'}],
+                     'source': 'homeassistant', 'stale': False}}
+        self.assertTrue(state.accept('led/screens/recycling', recycling, now))
+        visible = {screen['id']: screen for screen in state.effective_screens(now, '2027-02-05')}
+        self.assertEqual([item['id'] for item in visible['homeassistant-next-lessons']['sessions']], ['swimming'])
+        self.assertEqual(visible['homeassistant-next-lessons']['duration_seconds'], 33)
+        self.assertEqual(visible['homeassistant-next-lessons']['schedule_windows'],
+                         [{'cron': '0 8 * * *', 'duration_minutes': 90}])
+        self.assertEqual(visible['recycling']['duration_seconds'], 17)
+        state.configure_lessons(dict(lesson_policy(payload), enabled=False))
+        self.assertEqual([screen['id'] for screen in state.effective_screens(now, '2027-02-05')], ['recycling'])
 
 if __name__ == '__main__': unittest.main()
